@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db import get_db, set_system_bypass, set_tenant_context
+from app.api.v1.schemas import DemoLoginRequest, GuestExchangeRequest
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.security import (
+    GUEST_COOKIE_NAME,
+    STAFF_COOKIE_NAME,
+    sign_session,
+    verify_session,
+)
+from app.services.booking_service import resolve_guest_grant
+from app.services.tx import Actor
+
+router = APIRouter(tags=["auth"])
+
+
+def _set_cookie(response: Response, name: str, value: str, max_age: int = 86400) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        key=name,
+        value=value,
+        httponly=True,
+        samesite="lax",
+        secure=settings.is_production,
+        max_age=max_age,
+        path="/",
+    )
+
+
+def get_optional_staff_actor(request: Request) -> Actor | None:
+    token = request.cookies.get(STAFF_COOKIE_NAME)
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer staff."):
+            token = auth.removeprefix("Bearer staff.")
+    if not token:
+        return None
+    data = verify_session(token)
+    if not data or data.get("kind") != "staff":
+        return None
+    return Actor(
+        user_id=str(data["user_id"]),
+        role=str(data["role"]),
+        outlet_id=UUID(str(data["outlet_id"])),
+        section_scope=data.get("section_scope"),
+    )
+
+
+def get_optional_guest_actor(request: Request) -> Actor | None:
+    token = request.cookies.get(GUEST_COOKIE_NAME)
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer guest."):
+            token = auth.removeprefix("Bearer guest.")
+    if not token:
+        return None
+    data = verify_session(token)
+    if not data or data.get("kind") != "guest":
+        return None
+    return Actor(
+        user_id=f"grant:{data['grant_id']}",
+        role="guest",
+        outlet_id=UUID(str(data["outlet_id"])),
+        grant_resource_type=str(data["resource_type"]),
+        grant_resource_id=UUID(str(data["resource_id"])),
+    )
+
+
+async def require_staff_actor(request: Request) -> Actor:
+    actor = get_optional_staff_actor(request)
+    if actor is None:
+        raise AppError(401, "UNAUTHORIZED", "Staff sign-in required.")
+    return actor
+
+
+async def require_booking_actor(request: Request) -> Actor:
+    guest = get_optional_guest_actor(request)
+    if guest is not None:
+        return guest
+    staff = get_optional_staff_actor(request)
+    if staff is not None:
+        return staff
+    raise AppError(401, "UNAUTHORIZED", "Authentication or private management link required.")
+
+
+@router.get("/health")
+async def health(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+    await db.execute(text("SELECT 1"))
+    settings = get_settings()
+    return {
+        "status": "ok",
+        "app_env": settings.APP_ENV,
+        "provider_mode": settings.PROVIDER_MODE,
+        "demo_features_enabled": settings.demo_features_enabled,
+    }
+
+
+@router.post("/auth/demo-login")
+async def demo_login(
+    body: DemoLoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    settings = get_settings()
+    if settings.is_production or not settings.demo_features_enabled:
+        raise AppError(404, "NOT_FOUND", "Demo authentication is disabled in production.")
+
+    async with db.begin():
+        await set_system_bypass(db)
+        outlet = (
+            await db.execute(
+                text("SELECT id, code, slug, name FROM outlets WHERE upper(code) = upper(:code)"),
+                {"code": body.outlet_code},
+            )
+        ).mappings().first()
+        if outlet is None:
+            raise AppError(404, "OUTLET_NOT_FOUND", "Outlet not found.")
+
+        membership = (
+            await db.execute(
+                text(
+                    """
+                    SELECT user_id, display_name, role, section_scope
+                    FROM memberships
+                    WHERE outlet_id = :oid AND role = :role AND active = true
+                    ORDER BY created_at
+                    LIMIT 1
+                    """
+                ),
+                {"oid": outlet["id"], "role": body.role},
+            )
+        ).mappings().first()
+        if membership is None:
+            raise AppError(404, "MEMBERSHIP_NOT_FOUND", "No seeded staff account for this role.")
+
+    payload = {
+        "kind": "staff",
+        "user_id": membership["user_id"],
+        "display_name": membership["display_name"],
+        "role": membership["role"],
+        "outlet_id": str(outlet["id"]),
+        "outlet_code": outlet["code"],
+        "outlet_slug": outlet["slug"],
+        "section_scope": membership["section_scope"],
+    }
+    signed = sign_session(payload)
+    _set_cookie(response, STAFF_COOKIE_NAME, signed)
+    return {
+        "user_id": membership["user_id"],
+        "display_name": membership["display_name"],
+        "role": membership["role"],
+        "outlet_id": str(outlet["id"]),
+        "outlet_code": outlet["code"],
+        "outlet_slug": outlet["slug"],
+        "outlet_name": outlet["name"],
+        "section_scope": membership["section_scope"],
+        "session_token": f"staff.{signed}",
+    }
+
+
+@router.post("/auth/logout")
+async def logout(response: Response) -> dict[str, str]:
+    response.delete_cookie(STAFF_COOKIE_NAME, path="/")
+    response.delete_cookie(GUEST_COOKIE_NAME, path="/")
+    return {"status": "signed_out"}
+
+
+@router.get("/auth/me")
+async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+    actor = get_optional_staff_actor(request)
+    if actor is None or actor.outlet_id is None:
+        raise AppError(401, "UNAUTHORIZED", "Not signed in.")
+    async with db.begin():
+        await set_tenant_context(db, actor.outlet_id)
+        row = (
+            await db.execute(
+                text(
+                    """
+                    SELECT m.user_id, m.display_name, m.role, m.section_scope,
+                           o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug, o.name AS outlet_name
+                    FROM memberships m
+                    JOIN outlets o ON o.id = m.outlet_id
+                    WHERE m.outlet_id = :oid AND m.user_id = :uid AND m.active = true
+                    """
+                ),
+                {"oid": actor.outlet_id, "uid": actor.user_id},
+            )
+        ).mappings().first()
+    if row is None:
+        raise AppError(403, "MEMBERSHIP_REVOKED", "Your outlet access has been revoked.")
+    return {
+        "user_id": row["user_id"],
+        "display_name": row["display_name"],
+        "role": row["role"],
+        "section_scope": row["section_scope"],
+        "outlet_id": str(row["outlet_id"]),
+        "outlet_code": row["outlet_code"],
+        "outlet_slug": row["outlet_slug"],
+        "outlet_name": row["outlet_name"],
+    }
+
+
+@router.post("/guest/sessions/exchange")
+async def exchange_guest_grant(
+    body: GuestExchangeRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    grant = await resolve_guest_grant(db, body.token)
+    payload = {
+        "kind": "guest",
+        "grant_id": str(grant["id"]),
+        "outlet_id": str(grant["outlet_id"]),
+        "resource_type": grant["resource_type"],
+        "resource_id": str(grant["resource_id"]),
+    }
+    signed = sign_session(payload, ttl_seconds=86400 * 7)
+    _set_cookie(response, GUEST_COOKIE_NAME, signed, max_age=86400 * 7)
+    return {
+        "resource_type": grant["resource_type"],
+        "resource_id": str(grant["resource_id"]),
+        "outlet_id": str(grant["outlet_id"]),
+        "guest_session_token": f"guest.{signed}",
+    }
