@@ -53,3 +53,12 @@ P1 restaurant redesign items 06–18 remain open.
 | 10 | Fixed | Two-timeline compatibility-aware wait simulation engine across tables & approved combinations; earlier incompatible parties no longer block open smaller tables. |
 | 12 | Fixed | `NewReservationSheet` & `modify_staff_booking` use outlet-local service date, preserve entered drafts on conflict, and maintain stable idempotency keys across retries. |
 | 15–18 | Open (R5+) | Interactive floor-plan builder moves to R5; advanced demand/staffing attribution remains tracked for next iteration. |
+
+## R5 Interactive Floor-Plan Builder · 27 December 2026 (`feature/r5-floor-plan-builder`)
+
+| ID | Status | What changed |
+| --- | --- | --- |
+| 15 | Fixed | Full interactive SVG Floor-Plan Builder (`editor/page.tsx`, `components/floor-builder/*`) with drag/resize/rotate, snap/guides, multi-floor sections, non-bookable architectural/accessibility markers, approved combinations, starter templates, manual PNG/JPEG tracing (`<= 2 MB`), undo/redo, keyboard shortcuts, debounced autosave, version history, restore-to-draft, optimistic concurrency (`draft_revision` / `409 DRAFT_CONFLICT`), and Publish Preview stranding checks (`007_r5_floor_builder.py`). |
+| 16–18 | Open | Advanced demand forecasting and staffing attribution remain open for a future iteration. |
+
+- Verification: `ruff`, `mypy` (52 files), `50/50` pytest (`test_r5_floor_builder.py` 3/3), `eslint --max-warnings=0`, `tsc --noEmit`, `next build`, and Playwright E2E green (100-table tablet drag perf: `0.07 ms` avg / `0.2 ms` max, `0` network requests during `pointermove`). See `qa/r5/REPORT.md`, `docs/FLOOR_EDITOR_ARCHITECTURE.md`, and `docs/FLOOR_VERSIONING.md`.

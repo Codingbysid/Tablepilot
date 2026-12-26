@@ -36,6 +36,9 @@ export interface FloorSection {
   code: string;
   name: string;
   min_coverage: number;
+  floor_name?: string;
+  color?: string;
+  unavailable?: boolean;
 }
 
 export interface FloorTableSession {
@@ -72,6 +75,11 @@ export interface FloorTable {
   section_code: string;
   section_name: string;
   seats: number;
+  min_party_size?: number;
+  shape?: string;
+  rotation?: number;
+  floor_name?: string;
+  locked?: boolean;
   x: number;
   y: number;
   width: number;
@@ -195,6 +203,7 @@ export interface FloorSnapshot {
   actor_role: StaffRole;
   section_scope?: string | null;
   floor_version_number?: number;
+  layout_metadata?: Record<string, unknown>;
   sections: FloorSection[];
   tables: FloorTable[];
   combinations: FloorCombination[];

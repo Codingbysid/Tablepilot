@@ -348,6 +348,11 @@ export function FloorCanvas({
                         onSelectTable(t.id);
                       }
                     }}
+                    transform={
+                      t.rotation
+                        ? `rotate(${t.rotation} ${t.x + t.width / 2} ${t.y + t.height / 2})`
+                        : undefined
+                    }
                     opacity={dimmed ? 0.42 : 1}
                     style={{ cursor: "pointer" }}
                   >
@@ -357,23 +362,35 @@ export function FloorCanvas({
                         y={t.y - 4}
                         width={t.width + 8}
                         height={t.height + 8}
-                        rx={14}
+                        rx={t.shape === "circle" ? Math.max(t.width, t.height) / 2 : 14}
                         fill="none"
                         stroke="#0F766E"
                         strokeWidth={2.5}
                         strokeDasharray="5 3"
                       />
                     )}
-                    <rect
-                      x={t.x}
-                      y={t.y}
-                      width={t.width}
-                      height={t.height}
-                      rx={10}
-                      fill={st.fill}
-                      stroke={isSelected ? "#0F766E" : st.stroke}
-                      strokeWidth={isSelected ? 3.2 : 1.5}
-                    />
+                    {t.shape === "circle" ? (
+                      <ellipse
+                        cx={t.x + t.width / 2}
+                        cy={t.y + t.height / 2}
+                        rx={t.width / 2}
+                        ry={t.height / 2}
+                        fill={st.fill}
+                        stroke={isSelected ? "#0F766E" : st.stroke}
+                        strokeWidth={isSelected ? 3.2 : 1.5}
+                      />
+                    ) : (
+                      <rect
+                        x={t.x}
+                        y={t.y}
+                        width={t.width}
+                        height={t.height}
+                        rx={t.shape === "booth" ? 16 : 10}
+                        fill={st.fill}
+                        stroke={isSelected ? "#0F766E" : st.stroke}
+                        strokeWidth={isSelected ? 3.2 : 1.5}
+                      />
+                    )}
                     <text
                       x={t.x + 10}
                       y={t.y + 20}

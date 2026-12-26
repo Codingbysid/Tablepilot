@@ -534,7 +534,7 @@ async def get_floor_snapshot(
             await session.execute(
                 text(
                     """
-                    SELECT id, version_number FROM floor_versions
+                    SELECT id, version_number, layout_metadata FROM floor_versions
                     WHERE outlet_id = :oid AND status = 'PUBLISHED'
                     LIMIT 1
                     """
@@ -554,7 +554,7 @@ async def get_floor_snapshot(
                 await session.execute(
                     text(
                         """
-                        SELECT id, code, name, min_coverage, sort_order
+                        SELECT id, code, name, min_coverage, sort_order, floor_name, color, unavailable
                         FROM sections
                         WHERE outlet_id = :oid AND floor_version_id = :fid
                         ORDER BY sort_order, code
@@ -569,6 +569,9 @@ async def get_floor_snapshot(
                     "code": r["code"],
                     "name": r["name"],
                     "min_coverage": int(r["min_coverage"]),
+                    "floor_name": r["floor_name"] or "Ground Floor",
+                    "color": r["color"] or "#0F766E",
+                    "unavailable": bool(r["unavailable"]),
                 }
                 for r in sec_rows
                 if not is_server or not section_scope or r["code"] == section_scope
@@ -751,6 +754,11 @@ async def get_floor_snapshot(
                         "section_code": tr["section_code"],
                         "section_name": tr["section_name"],
                         "seats": int(tr["seats"]),
+                        "min_party_size": int(tr.get("min_party_size") or 1),
+                        "shape": tr.get("shape") or "rect",
+                        "rotation": int(tr.get("rotation") or 0),
+                        "floor_name": tr.get("floor_name") or "Ground Floor",
+                        "locked": bool(tr.get("locked") or False),
                         "x": int(tr["x"]),
                         "y": int(tr["y"]),
                         "width": int(tr["width"]),
@@ -1137,6 +1145,7 @@ async def get_floor_snapshot(
         "actor_role": member["role"],
         "section_scope": section_scope,
         "floor_version_number": int(floor["version_number"]) if floor else 0,
+        "layout_metadata": dict(floor["layout_metadata"] or {}) if floor else {},
         "sections": sections_list,
         "tables": tables_list,
         "combinations": combos_list,

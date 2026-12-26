@@ -4,7 +4,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Body, Depends, Header, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +13,14 @@ from app.adapters.db import get_db
 from app.api.v1.auth import require_staff_actor
 from app.core.security import parse_if_match
 from app.services.actions_service import execute_team_action
-from app.services.floor_editor_service import publish_floor_draft, save_floor_draft
+from app.services.floor_editor_service import (
+    get_floor_draft,
+    list_floor_versions,
+    preview_floor_publish,
+    publish_floor_draft,
+    restore_floor_version,
+    save_floor_draft,
+)
 from app.services.operations_service import get_floor_snapshot, get_recommendations
 from app.services.r4_queries import get_reservations_and_timeline, get_walkin_preview
 from app.services.tx import Actor
@@ -30,6 +37,14 @@ class FloorDraftRequest(BaseModel):
     sections: list[dict[str, Any]]
     tables: list[dict[str, Any]]
     combinations: list[dict[str, Any]] = Field(default_factory=list)
+    layout_metadata: dict[str, Any] | None = None
+    expected_draft_revision: int | None = None
+    notes: str | None = None
+
+
+class PublishFloorRequest(BaseModel):
+    draft_id: UUID | None = None
+    expected_draft_revision: int | None = None
 
 
 @router.get("/outlets/{outlet_id}/floor")
@@ -136,6 +151,15 @@ async def outlet_actions(
     return JSONResponse(status_code=outcome.status_code, content=outcome.body)
 
 
+@router.get("/outlets/{outlet_id}/floor-draft")
+async def fetch_floor_draft(
+    outlet_id: UUID,
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await get_floor_draft(db, outlet_id=outlet_id, actor=actor)
+
+
 @router.put("/outlets/{outlet_id}/floor-draft")
 async def update_floor_draft(
     outlet_id: UUID,
@@ -151,6 +175,45 @@ async def update_floor_draft(
         sections=body.sections,
         tables=body.tables,
         combinations=body.combinations,
+        layout_metadata=body.layout_metadata,
+        expected_draft_revision=body.expected_draft_revision,
+        notes=body.notes,
+        idempotency_key=idempotency_key,
+    )
+    return JSONResponse(status_code=outcome.status_code, content=outcome.body)
+
+
+@router.post("/outlets/{outlet_id}/floor-draft/preview")
+async def preview_floor_draft(
+    outlet_id: UUID,
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await preview_floor_publish(db, outlet_id=outlet_id, actor=actor)
+
+
+@router.get("/outlets/{outlet_id}/floor-versions")
+async def get_floor_versions(
+    outlet_id: UUID,
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await list_floor_versions(db, outlet_id=outlet_id, actor=actor)
+
+
+@router.post("/outlets/{outlet_id}/floor-versions/{version_id}/restore")
+async def restore_version_to_draft(
+    outlet_id: UUID,
+    version_id: UUID,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    outcome = await restore_floor_version(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        version_id=version_id,
         idempotency_key=idempotency_key,
     )
     return JSONResponse(status_code=outcome.status_code, content=outcome.body)
@@ -160,6 +223,7 @@ async def update_floor_draft(
 async def publish_floor(
     outlet_id: UUID,
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    body: PublishFloorRequest | None = Body(default=None),
     actor: Actor = Depends(require_staff_actor),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
@@ -168,5 +232,7 @@ async def publish_floor(
         outlet_id=outlet_id,
         actor=actor,
         idempotency_key=idempotency_key,
+        draft_id=body.draft_id if body else None,
+        expected_draft_revision=body.expected_draft_revision if body else None,
     )
     return JSONResponse(status_code=outcome.status_code, content=outcome.body)
