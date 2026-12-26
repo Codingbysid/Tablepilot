@@ -26,6 +26,7 @@ os.environ["DEMO_CLOCK_ENABLED"] = "true"
 os.environ["PROVIDER_MODE"] = "fake"
 
 from app.adapters.db import dispose_engine  # noqa: E402
+from app.core.rate_limit import reset_rate_limiter  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.scripts.seed_demo import seed_demo_data  # noqa: E402
 
@@ -55,10 +56,12 @@ async def session_factory(
 
 @pytest_asyncio.fixture()
 async def client(reset_db: AsyncEngine) -> AsyncGenerator[AsyncClient, None]:
+    reset_rate_limiter()
     app = create_app()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
         yield ac
+    reset_rate_limiter()
     await dispose_engine()
 
 

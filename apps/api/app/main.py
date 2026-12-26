@@ -37,17 +37,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 def create_app() -> FastAPI:
+    app_settings = get_settings()
     app = FastAPI(
         title="TablePilot AI API",
         version="0.1.0",
         lifespan=lifespan,
     )
 
-    if settings.is_production:
-        allowed_origins = [settings.PUBLIC_APP_URL]
+    if app_settings.is_production:
+        allowed_origins = [app_settings.PUBLIC_APP_URL]
     else:
         allowed_origins = [
-            settings.PUBLIC_APP_URL,
+            app_settings.PUBLIC_APP_URL,
             "http://localhost:3000",
             "http://127.0.0.1:3000",
         ]
