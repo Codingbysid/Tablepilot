@@ -1,0 +1,295 @@
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db import set_system_bypass, set_tenant_context
+from app.adapters.providers import get_messaging_adapter
+from app.adapters.sse import notify_outlet_revision
+from app.core.clock import effective_now_utc
+from app.domain.wait_estimator import estimate_wait_for_party
+from app.services.tx import (
+    load_outlet_snapshot,
+    record_event,
+    sweep_due_holds_and_offers,
+    Actor,
+)
+
+logger = logging.getLogger("tablepilot.worker")
+
+
+async def recompute_outlet_wait_estimates(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    now_utc: datetime,
+    current_revision: int,
+) -> tuple[int, int]:
+    """Recompute active queue wait ranges and overrun alerts for one outlet."""
+    snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
+    updated = 0
+    rev = current_revision
+    sys_actor = Actor(user_id="system:worker", role="system", outlet_id=outlet_id)
+
+    # Flag overdue occupied sessions (overrun_flagged = true)
+    live_rows = (
+        await session.execute(
+            text(
+                """
+                SELECT id, table_id, expected_ready_high_utc, overrun_flagged, meal_stage
+                FROM table_sessions
+                WHERE outlet_id = :oid AND reset_at IS NULL
+                """
+            ),
+            {"oid": outlet_id},
+        )
+    ).mappings().all()
+
+    for sr in live_rows:
+        high = sr["expected_ready_high_utc"]
+        if high is not None and now_utc >= high.astimezone(UTC) and not sr["overrun_flagged"]:
+            await session.execute(
+                text(
+                    """
+                    UPDATE table_sessions
+                    SET overrun_flagged = true, version = version + 1, updated_at = :now
+                    WHERE outlet_id = :oid AND id = :sid
+                    """
+                ),
+                {"oid": outlet_id, "sid": sr["id"], "now": now_utc},
+            )
+            rev += 1
+            updated += 1
+            await record_event(
+                session,
+                outlet_id=outlet_id,
+                revision=rev,
+                actor=sys_actor,
+                source="worker",
+                action="OVERRUN_FLAGGED",
+                entity_type="TABLE_SESSION",
+                entity_id=sr["id"],
+                reason="EXPECTED_READY_PASSED",
+                occurred_at=now_utc,
+            )
+
+    if updated > 0:
+        snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
+
+    waiting_rows = (
+        await session.execute(
+            text(
+                """
+                SELECT id, party_size, required_features, optional_preferences,
+                       wait_low_minutes, wait_high_minutes, estimate_status, explanation_text
+                FROM queue_entries
+                WHERE outlet_id = :oid AND state = 'WAITING'
+                ORDER BY joined_at, id
+                """
+            ),
+            {"oid": outlet_id},
+        )
+    ).mappings().all()
+
+    for idx, qr in enumerate(waiting_rows):
+        est = estimate_wait_for_party(
+            snapshot,
+            party_size=int(qr["party_size"]),
+            required_features=list(qr["required_features"] or []),
+            optional_preferences=list(qr["optional_preferences"] or []),
+            prior_queue_count=idx,
+        )
+        changed = (
+            est.range_low_minutes != qr["wait_low_minutes"]
+            or est.range_high_minutes != qr["wait_high_minutes"]
+            or est.estimate_status != qr["estimate_status"]
+            or est.explanation != qr["explanation_text"]
+        )
+        await session.execute(
+            text(
+                """
+                UPDATE queue_entries
+                SET wait_low_minutes = :low,
+                    wait_high_minutes = :high,
+                    estimate_status = :estatus,
+                    explanation_text = :expl,
+                    reason_codes = CAST(:rcodes AS jsonb),
+                    estimate_as_of_utc = :now,
+                    version = CASE WHEN :changed THEN version + 1 ELSE version END,
+                    updated_at = :now
+                WHERE outlet_id = :oid AND id = :qid
+                """
+            ),
+            {
+                "oid": outlet_id,
+                "qid": qr["id"],
+                "low": est.range_low_minutes,
+                "high": est.range_high_minutes,
+                "estatus": est.estimate_status,
+                "expl": est.explanation,
+                "rcodes": json.dumps(list(est.reason_codes)),
+                "now": now_utc,
+                "changed": changed,
+            },
+        )
+        if changed:
+            updated += 1
+
+    if updated > 0:
+        await session.execute(
+            text("UPDATE outlet_state SET revision = :rev, updated_at = :now WHERE outlet_id = :oid"),
+            {"oid": outlet_id, "rev": rev, "now": now_utc},
+        )
+
+    return rev, updated
+
+
+async def process_outbox_for_outlet(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    now_utc: datetime,
+) -> int:
+    adapter = get_messaging_adapter()
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT id, delivery_key, channel, event_type, entity_type, entity_id, payload, attempts
+                FROM outbox
+                WHERE outlet_id = :oid
+                  AND status = 'PENDING'
+                  AND next_run_at <= :now
+                ORDER BY created_at
+                LIMIT 20
+                """
+            ),
+            {"oid": outlet_id, "now": now_utc},
+        )
+    ).mappings().all()
+
+    processed = 0
+    for row in rows:
+        try:
+            res = await adapter.send(
+                delivery_key=row["delivery_key"],
+                channel=row["channel"],
+                event_type=row["event_type"],
+                recipient=None,
+                payload=dict(row["payload"] or {}),
+            )
+            # In fake mode we mark DELIVERED with simulated metadata clearly in payload/error note
+            new_status = "DELIVERED" if res.provider == "fake" or res.delivered else "NEEDS_REVIEW"
+            await session.execute(
+                text(
+                    """
+                    UPDATE outbox
+                    SET status = :status,
+                        attempts = attempts + 1,
+                        last_error = :note,
+                        delivered_at = :now
+                    WHERE outlet_id = :oid AND id = :id
+                    """
+                ),
+                {
+                    "oid": outlet_id,
+                    "id": row["id"],
+                    "status": new_status,
+                    "note": res.reason,
+                    "now": now_utc,
+                },
+            )
+            processed += 1
+        except Exception as exc:
+            attempts = int(row["attempts"]) + 1
+            new_status = "NEEDS_REVIEW" if attempts >= 5 else "PENDING"
+            next_run = now_utc + timedelta(seconds=min(300, 15 * (2**attempts)))
+            await session.execute(
+                text(
+                    """
+                    UPDATE outbox
+                    SET status = :status,
+                        attempts = :att,
+                        last_error = :err,
+                        next_run_at = :nra
+                    WHERE outlet_id = :oid AND id = :id
+                    """
+                ),
+                {
+                    "oid": outlet_id,
+                    "id": row["id"],
+                    "status": new_status,
+                    "att": attempts,
+                    "err": str(exc)[:300],
+                    "nra": next_run,
+                },
+            )
+    return processed
+
+
+async def run_worker_once(session: AsyncSession) -> dict[str, Any]:
+    """Run one deterministic sweep + recomputation + outbox pass across all active outlets."""
+    async with session.begin():
+        await set_system_bypass(session)
+        outlet_ids = list(
+            (await session.execute(text("SELECT id FROM outlets WHERE active = true"))).scalars().all()
+        )
+
+    total_expired = 0
+    total_recomputed = 0
+    total_outbox = 0
+    notifications: list[tuple[UUID, int]] = []
+
+    for oid in outlet_ids:
+        async with session.begin():
+            await set_tenant_context(session, oid)
+            state = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT revision, demo_clock_utc
+                        FROM outlet_state
+                        WHERE outlet_id = :oid
+                        FOR UPDATE
+                        """
+                    ),
+                    {"oid": oid},
+                )
+            ).mappings().first()
+            if state is None:
+                continue
+            now_utc = effective_now_utc(state["demo_clock_utc"])
+            rev = int(state["revision"])
+
+            rev, expired = await sweep_due_holds_and_offers(
+                session, outlet_id=oid, now_utc=now_utc, current_revision=rev
+            )
+            has_queue = await session.scalar(text("SELECT to_regclass('public.queue_entries') IS NOT NULL"))
+            recomputed = 0
+            if has_queue:
+                rev, recomputed = await recompute_outlet_wait_estimates(
+                    session, outlet_id=oid, now_utc=now_utc, current_revision=rev
+                )
+            outbox_done = await process_outbox_for_outlet(session, outlet_id=oid, now_utc=now_utc)
+
+            total_expired += expired
+            total_recomputed += recomputed
+            total_outbox += outbox_done
+            if expired > 0 or recomputed > 0:
+                notifications.append((oid, rev))
+
+    for oid, rev in notifications:
+        await notify_outlet_revision(oid, rev)
+
+    return {
+        "outlets": len(outlet_ids),
+        "expired": total_expired,
+        "recomputed": total_recomputed,
+        "outbox_processed": total_outbox,
+    }

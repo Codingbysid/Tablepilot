@@ -516,7 +516,7 @@ async def sweep_due_holds_and_offers(
                     SELECT id, queue_entry_id, allocation_id
                     FROM offers
                     WHERE outlet_id = :oid
-                      AND status = 'ACTIVE'
+                      AND status IN ('ACTIVE', 'ACKNOWLEDGED')
                       AND expires_at <= :now
                     ORDER BY expires_at, id
                     """

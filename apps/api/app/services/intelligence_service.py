@@ -1,0 +1,887 @@
+from __future__ import annotations
+
+import csv
+import io
+import json
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db import set_tenant_context
+from app.core.clock import effective_now_utc, format_local_iso
+from app.core.errors import AppError
+from app.domain.forecasting import SectionStaffState, compute_staffing_recommendations, compute_walkin_baseline
+from app.domain.reporting import metric_box, percentile
+from app.services.booking_service import verify_staff_membership
+from app.services.tx import Actor, record_event
+
+
+async def get_shift_report(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    actor: Actor,
+    service_date: date,
+    shift_name: str = "Dinner",
+    section_code: str | None = None,
+) -> dict[str, Any]:
+    """Compute O01 shift metrics + O02 bill coverage. Never turn missing data into zero."""
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        await verify_staff_membership(session, actor, outlet_id, min_role="manager")
+
+        outlet = (
+            await session.execute(
+                text(
+                    """
+                    SELECT o.code, o.name, o.timezone, o.currency, s.demo_clock_utc, s.revision
+                    FROM outlets o JOIN outlet_state s ON s.outlet_id = o.id
+                    WHERE o.id = :oid
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().one()
+        now_utc = effective_now_utc(outlet["demo_clock_utc"])
+        tz_name = str(outlet["timezone"])
+        period_local = f"{service_date.isoformat()} · {shift_name} ({tz_name})"
+        as_of_iso = now_utc.isoformat()
+
+        # Service hours for available seat-hours
+        svc = (
+            await session.execute(
+                text(
+                    """
+                    SELECT opens_at_utc, closes_at_utc, is_closed
+                    FROM services
+                    WHERE outlet_id = :oid AND service_date = :sdate AND lower(name) = lower(:sname)
+                    LIMIT 1
+                    """
+                ),
+                {"oid": outlet_id, "sdate": service_date, "sname": shift_name},
+            )
+        ).mappings().first()
+
+        # Published tables & physical seats
+        floor = (
+            await session.execute(
+                text("SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'PUBLISHED' LIMIT 1"),
+                {"oid": outlet_id},
+            )
+        ).mappings().first()
+        total_seats = 0
+        if floor is not None:
+            if section_code:
+                total_seats = int(
+                    await session.scalar(
+                        text(
+                            """
+                            SELECT COALESCE(SUM(t.seats), 0)
+                            FROM tables t JOIN sections s ON s.outlet_id = t.outlet_id AND s.id = t.section_id
+                            WHERE t.outlet_id = :oid AND t.floor_version_id = :fid AND t.active = true AND upper(s.code) = upper(:sec)
+                            """
+                        ),
+                        {"oid": outlet_id, "fid": floor["id"], "sec": section_code},
+                    )
+                    or 0
+                )
+            else:
+                total_seats = int(
+                    await session.scalar(
+                        text(
+                            "SELECT COALESCE(SUM(seats), 0) FROM tables WHERE outlet_id = :oid AND floor_version_id = :fid AND active = true"
+                        ),
+                        {"oid": outlet_id, "fid": floor["id"]},
+                    )
+                    or 0
+                )
+
+        open_hours: float | None = None
+        available_seat_hours: float | None = None
+        if svc is not None and not svc["is_closed"]:
+            open_hours = (svc["closes_at_utc"] - svc["opens_at_utc"]).total_seconds() / 3600.0
+            if open_hours > 0 and total_seats > 0:
+                available_seat_hours = round(total_seats * open_hours, 2)
+
+        # Visits for service date (filter section if specified)
+        v_sql = "SELECT * FROM visits WHERE outlet_id = :oid AND service_date = :sdate"
+        v_params: dict[str, Any] = {"oid": outlet_id, "sdate": service_date}
+        if section_code:
+            v_sql += " AND upper(section_code) = upper(:sec)"
+            v_params["sec"] = section_code
+        visits = [dict(r) for r in (await session.execute(text(v_sql), v_params)).mappings().all()]
+
+        # Bookings cancellations / no-shows
+        cancellations = int(
+            await session.scalar(
+                text("SELECT count(*) FROM bookings WHERE outlet_id = :oid AND service_date = :sdate AND status = 'CANCELLED'"),
+                {"oid": outlet_id, "sdate": service_date},
+            )
+            or 0
+        )
+        no_shows = int(
+            await session.scalar(
+                text("SELECT count(*) FROM bookings WHERE outlet_id = :oid AND service_date = :sdate AND status = 'NO_SHOW'"),
+                {"oid": outlet_id, "sdate": service_date},
+            )
+            or 0
+        )
+        abandoned_waits = int(
+            await session.scalar(
+                text("SELECT count(*) FROM queue_entries WHERE outlet_id = :oid AND service_date = :sdate AND state = 'LEFT'"),
+                {"oid": outlet_id, "sdate": service_date},
+            )
+            or 0
+        )
+        joined_waits = int(
+            await session.scalar(
+                text("SELECT count(*) FROM queue_entries WHERE outlet_id = :oid AND service_date = :sdate"),
+                {"oid": outlet_id, "sdate": service_date},
+            )
+            or 0
+        )
+
+        seated_visits = [v for v in visits if v["status"] in {"SEATED", "COMPLETED"}]
+        booked_covers = sum(int(v["party_size"]) for v in seated_visits if v["source"] in {"WEB", "PHONE", "EXTERNAL"})
+        walkin_covers = sum(int(v["party_size"]) for v in seated_visits if v["source"] == "WALK_IN")
+        total_covers = booked_covers + walkin_covers
+
+        # Walk-in wait distribution
+        walkin_waits = [float(v["wait_minutes"]) for v in seated_visits if v["source"] == "WALK_IN" and v["wait_minutes"] is not None]
+        # Reservation delay & on-time seating
+        res_delays = [
+            float(v["reservation_delay_minutes"])
+            for v in seated_visits
+            if v["source"] in {"WEB", "PHONE", "EXTERNAL"} and v["reservation_delay_minutes"] is not None
+        ]
+        on_time_eligible = [v for v in visits if v["on_time_eligible"] or v["status"] == "NO_SHOW"]
+        on_time_ok = [v for v in on_time_eligible if v["on_time_seated"] is True]
+
+        # Seat utilization: occupied guest-hours (excluding cleaning) / available seat-hours
+        sess_rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT ts.party_size, ts.seated_at, ts.departed_at, ts.reset_at, ts.section_code
+                    FROM table_sessions ts
+                    WHERE ts.outlet_id = :oid
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().all()
+
+        occupied_guest_hours = 0.0
+        missing_events: list[dict[str, str]] = []
+        shift_start = svc["opens_at_utc"].astimezone(UTC) if svc else None
+        shift_end = svc["closes_at_utc"].astimezone(UTC) if svc else None
+
+        for sr in sess_rows:
+            if section_code and sr["section_code"].upper() != section_code.upper():
+                continue
+            s_start = sr["seated_at"].astimezone(UTC)
+            s_end = (sr["departed_at"] or now_utc).astimezone(UTC)
+            if shift_start and shift_end:
+                clip_start = max(s_start, shift_start)
+                clip_end = min(s_end, shift_end)
+                if clip_end > clip_start:
+                    occupied_guest_hours += int(sr["party_size"]) * (
+                        (clip_end - clip_start).total_seconds() / 3600.0
+                    )
+            if sr["departed_at"] is None and now_utc > s_start + timedelta(hours=3):
+                missing_events.append(
+                    {"type": "MISSING_DEPARTURE", "detail": f"Session in {sr['section_code']} open > 3h"}
+                )
+
+        utilization: float | None = None
+        util_status = "UNAVAILABLE"
+        if available_seat_hours and available_seat_hours > 0:
+            utilization = round(occupied_guest_hours / available_seat_hours, 4)
+            util_status = "COMPLETE" if not missing_events else "PARTIAL"
+
+        # O02 Bill reconciliation from canonical checks
+        total_visits_count = len(seated_visits)
+        check_rows = (
+            await session.execute(
+                text("SELECT * FROM checks WHERE outlet_id = :oid AND service_date = :sdate"),
+                {"oid": outlet_id, "sdate": service_date},
+            )
+        ).mappings().all()
+
+        checks_by_visit: dict[UUID, list[dict[str, Any]]] = {}
+        for cr in check_rows:
+            checks_by_visit.setdefault(cr["visit_id"], []).append(dict(cr))
+
+        matched_visits = 0
+        matched_covers = 0
+        net_sales_paise = 0
+        for v in seated_visits:
+            v_checks = checks_by_visit.get(v["id"], [])
+            if not v_checks:
+                missing_events.append(
+                    {"type": "MISSING_BILL", "detail": f"Visit {v['visit_ref']} has no finalized bill"}
+                )
+                continue
+            if all(bool(c["finalized"]) for c in v_checks):
+                matched_visits += 1
+                matched_covers += int(v["party_size"])
+                for c in v_checks:
+                    net_sales_paise += int(c["net_paise"]) - int(c["refund_paise"])
+            else:
+                missing_events.append(
+                    {"type": "UNFINALIZED_BILL", "detail": f"Visit {v['visit_ref']} has open bill"}
+                )
+
+        if len(check_rows) == 0:
+            bill_status = "UNAVAILABLE"
+            coverage_pct: float | None = None
+            reported_sales: int | None = None
+            avg_per_cover: float | None = None
+            sales_per_seat_hr: float | None = None
+        else:
+            coverage_pct = (
+                round((matched_visits / total_visits_count) * 100.0, 2)
+                if total_visits_count > 0
+                else None
+            )
+            bill_status = (
+                "COMPLETE"
+                if total_visits_count > 0 and matched_visits == total_visits_count
+                else "PARTIAL"
+            )
+            reported_sales = net_sales_paise
+            avg_per_cover = round(net_sales_paise / matched_covers, 2) if matched_covers > 0 else None
+            sales_per_seat_hr = (
+                round(net_sales_paise / available_seat_hours, 2)
+                if available_seat_hours and available_seat_hours > 0
+                else None
+            )
+
+    return {
+        "outlet": {"id": str(outlet_id), "code": outlet["code"], "name": outlet["name"], "currency": outlet["currency"]},
+        "service_date": service_date.isoformat(),
+        "shift": shift_name,
+        "section_filter": section_code,
+        "period_local": period_local,
+        "as_of_utc": as_of_iso,
+        "metrics": {
+            "booked_covers": metric_box(value=booked_covers, numerator=booked_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
+            "walkin_covers": metric_box(value=walkin_covers, numerator=walkin_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
+            "cancellations": metric_box(value=cancellations, numerator=cancellations, denominator=None, count=cancellations, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
+            "no_shows": metric_box(value=no_shows, numerator=no_shows, denominator=None, count=no_shows, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
+            "abandoned_waits": metric_box(value=abandoned_waits, numerator=abandoned_waits, denominator=joined_waits or None, count=joined_waits, status="COMPLETE" if joined_waits > 0 else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="parties"),
+            "seat_utilization": metric_box(value=utilization, numerator=round(occupied_guest_hours, 2), denominator=available_seat_hours, count=total_seats, status=util_status, period_local=period_local, as_of_utc=as_of_iso, unit="ratio"),
+            "walkin_wait_median_min": metric_box(value=percentile(walkin_waits, 0.5), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
+            "walkin_wait_p90_min": metric_box(value=percentile(walkin_waits, 0.9), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_iso=as_of_iso, unit="min"),
+            "reservation_delay_median_min": metric_box(value=percentile(res_delays, 0.5), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
+            "reservation_delay_p90_min": metric_box(value=percentile(res_delays, 0.9), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
+            "on_time_seating_pct": metric_box(value=round((len(on_time_ok) / len(on_time_eligible)) * 100.0, 2) if on_time_eligible else None, numerator=len(on_time_ok), denominator=len(on_time_eligible) or None, count=len(on_time_eligible), status="COMPLETE" if on_time_eligible else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="%"),
+            "bill_coverage_pct": metric_box(value=coverage_pct, numerator=matched_visits, denominator=total_visits_count or None, count=total_visits_count, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="%"),
+            "net_sales_paise": metric_box(value=reported_sales, numerator=reported_sales, denominator=matched_visits if bill_status != "UNAVAILABLE" else None, count=matched_visits, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
+            "avg_per_matched_cover_paise": metric_box(value=avg_per_cover, numerator=reported_sales, denominator=matched_covers or None, count=matched_covers, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
+            "sales_per_available_seat_hour_paise": metric_box(value=sales_per_seat_hr, numerator=reported_sales, denominator=available_seat_hours, count=total_seats, status=bill_status if available_seat_hours else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="paise/seat-hr"),
+        },
+        "missing_events": missing_events,
+    }
+
+
+EXPECTED_CSV_FIELDS = ["outlet_code", "visit_ref", "source", "bill_id", "revision", "net_paise", "refund_paise", "finalized"]
+
+
+async def process_bill_import(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    actor: Actor,
+    mode: str,  # "PREVIEW" | "COMMIT" | "MANUAL"
+    csv_text: str | None = None,
+    manual_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Validated CSV/manual bill reconciliation (O02). Idempotent on identical revision."""
+    norm_mode = mode.upper()
+    if norm_mode not in {"PREVIEW", "COMMIT", "MANUAL"}:
+        raise AppError(422, "INVALID_MODE", "Mode must be PREVIEW, COMMIT, or MANUAL.")
+
+    raw_rows: list[dict[str, Any]] = []
+    if csv_text is not None:
+        reader = csv.DictReader(io.StringIO(csv_text.strip()))
+        if not reader.fieldnames or [f.strip() for f in reader.fieldnames] != EXPECTED_CSV_FIELDS:
+            raise AppError(
+                422,
+                "INVALID_CSV_HEADER",
+                f"CSV header must be exactly: {','.join(EXPECTED_CSV_FIELDS)}",
+            )
+        raw_rows = [{k.strip(): (v.strip() if v is not None else "") for k, v in r.items()} for r in reader]
+    elif manual_rows is not None:
+        raw_rows = manual_rows
+    else:
+        raise AppError(422, "MISSING_DATA", "Provide csv_text or manual_rows.")
+
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        await verify_staff_membership(session, actor, outlet_id, min_role="manager")
+        outlet = (
+            await session.execute(
+                text("SELECT code FROM outlets WHERE id = :oid"),
+                {"oid": outlet_id},
+            )
+        ).mappings().one()
+        outlet_code = str(outlet["code"])
+
+        results: list[dict[str, Any]] = []
+        applied = 0
+        noops = 0
+        rejected = 0
+        seen_in_batch: dict[tuple[str, str], tuple[int, int, int, bool]] = {}
+
+        import_id = uuid4()
+        if norm_mode in {"COMMIT", "MANUAL"}:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO imports (id, outlet_id, source, mode, row_count, status, created_by)
+                    VALUES (:id, :oid, 'manual_csv', :imode, :rc, 'PREVIEW', :by)
+                    """
+                ),
+                {
+                    "id": import_id,
+                    "oid": outlet_id,
+                    "imode": "CSV" if csv_text is not None else "MANUAL",
+                    "rc": len(raw_rows),
+                    "by": actor.user_id,
+                },
+            )
+
+        for idx, row in enumerate(raw_rows, start=1):
+            row_code = str(row.get("outlet_code", "")).strip()
+            visit_ref = str(row.get("visit_ref", "")).strip()
+            source = str(row.get("source", "")).strip().lower()
+            bill_id = str(row.get("bill_id", "")).strip()
+
+            if row_code.upper() != outlet_code.upper():
+                rejected += 1
+                results.append({"row": idx, "status": "REJECTED", "error": f"OUTLET_MISMATCH: expected {outlet_code}"})
+                continue
+            try:
+                rev = int(row["revision"])
+                net_paise = int(row["net_paise"])
+                refund_paise = int(row.get("refund_paise", 0))
+                fin_raw = str(row.get("finalized", "false")).strip().lower()
+                finalized = fin_raw in {"true", "1", "yes"}
+            except Exception:
+                rejected += 1
+                results.append({"row": idx, "status": "REJECTED", "error": "INVALID_NUMERIC_FIELD"})
+                continue
+
+            if rev <= 0 or net_paise < 0 or refund_paise < 0 or refund_paise > net_paise:
+                rejected += 1
+                results.append({"row": idx, "status": "REJECTED", "error": "INVALID_AMOUNT_OR_REVISION"})
+                continue
+
+            bkey = (source, bill_id)
+            sig = (rev, net_paise, refund_paise, finalized)
+            if bkey in seen_in_batch:
+                if seen_in_batch[bkey][0] == rev and seen_in_batch[bkey] != sig:
+                    rejected += 1
+                    results.append({"row": idx, "status": "REJECTED", "error": "CONFLICTING_DUPLICATE_REVISION"})
+                    continue
+                if seen_in_batch[bkey] == sig:
+                    noops += 1
+                    results.append({"row": idx, "status": "NOOP", "bill_id": bill_id})
+                    continue
+            seen_in_batch[bkey] = sig
+
+            visit = (
+                await session.execute(
+                    text("SELECT id, service_date FROM visits WHERE outlet_id = :oid AND visit_ref = :vref"),
+                    {"oid": outlet_id, "vref": visit_ref},
+                )
+            ).mappings().first()
+            if visit is None:
+                rejected += 1
+                results.append({"row": idx, "status": "REJECTED", "error": f"UNKNOWN_VISIT: {visit_ref}"})
+                continue
+
+            existing = (
+                await session.execute(
+                    text("SELECT * FROM checks WHERE outlet_id = :oid AND source = :src AND bill_id = :bid"),
+                    {"oid": outlet_id, "src": source, "bid": bill_id},
+                )
+            ).mappings().first()
+
+            if existing is not None:
+                if rev < int(existing["revision"]):
+                    rejected += 1
+                    results.append({"row": idx, "status": "REJECTED", "error": "STALE_REVISION"})
+                    continue
+                if rev == int(existing["revision"]):
+                    if (
+                        int(existing["net_paise"]) == net_paise
+                        and int(existing["refund_paise"]) == refund_paise
+                        and bool(existing["finalized"]) == finalized
+                    ):
+                        noops += 1
+                        results.append({"row": idx, "status": "NOOP", "bill_id": bill_id})
+                        continue
+                    rejected += 1
+                    results.append({"row": idx, "status": "REJECTED", "error": "CONFLICTING_SAME_REVISION"})
+                    continue
+
+                if norm_mode in {"COMMIT", "MANUAL"}:
+                    await session.execute(
+                        text(
+                            """
+                            UPDATE checks
+                            SET revision = :rev, net_paise = :net, refund_paise = :ref,
+                                finalized = :fin, import_id = :iid, updated_at = now()
+                            WHERE outlet_id = :oid AND id = :cid
+                            """
+                        ),
+                        {
+                            "oid": outlet_id,
+                            "cid": existing["id"],
+                            "rev": rev,
+                            "net": net_paise,
+                            "ref": refund_paise,
+                            "fin": finalized,
+                            "iid": import_id,
+                        },
+                    )
+                applied += 1
+                results.append({"row": idx, "status": "UPDATE", "bill_id": bill_id, "revision": rev})
+            else:
+                if norm_mode in {"COMMIT", "MANUAL"}:
+                    await session.execute(
+                        text(
+                            """
+                            INSERT INTO checks (
+                                id, outlet_id, visit_id, source, bill_id, revision,
+                                net_paise, refund_paise, finalized, service_date, import_id
+                            ) VALUES (
+                                :id, :oid, :vid, :src, :bid, :rev,
+                                :net, :ref, :fin, :sdate, :iid
+                            )
+                            """
+                        ),
+                        {
+                            "id": uuid4(),
+                            "oid": outlet_id,
+                            "vid": visit["id"],
+                            "src": source,
+                            "bid": bill_id,
+                            "rev": rev,
+                            "net": net_paise,
+                            "ref": refund_paise,
+                            "fin": finalized,
+                            "sdate": visit["service_date"],
+                            "iid": import_id,
+                        },
+                    )
+                applied += 1
+                results.append({"row": idx, "status": "INSERT", "bill_id": bill_id, "revision": rev})
+
+        if norm_mode in {"COMMIT", "MANUAL"}:
+            await session.execute(
+                text(
+                    """
+                    UPDATE imports
+                    SET applied_count = :app, noop_count = :nop, rejected_count = :rej,
+                        status = :st, summary = CAST(:sum AS jsonb)
+                    WHERE outlet_id = :oid AND id = :iid
+                    """
+                ),
+                {
+                    "oid": outlet_id,
+                    "iid": import_id,
+                    "app": applied,
+                    "nop": noops,
+                    "rej": rejected,
+                    "st": "COMMITTED" if rejected == 0 or applied > 0 else "REJECTED",
+                    "sum": json.dumps({"applied": applied, "noops": noops, "rejected": rejected}),
+                },
+            )
+
+    return {
+        "mode": norm_mode,
+        "import_id": str(import_id) if norm_mode in {"COMMIT", "MANUAL"} else None,
+        "row_count": len(raw_rows),
+        "applied_count": applied,
+        "noop_count": noops,
+        "rejected_count": rejected,
+        "rows": results,
+    }
+
+
+async def get_demand_and_staffing_forecast(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    actor: Actor,
+    service_date: date | None = None,
+) -> dict[str, Any]:
+    """O03 demand baseline + O04 workload/staffing recommendations. Zero future data leakage."""
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        await verify_staff_membership(session, actor, outlet_id, min_role="manager")
+        outlet = (
+            await session.execute(
+                text(
+                    """
+                    SELECT o.code, o.timezone, s.demo_clock_utc, s.revision
+                    FROM outlets o JOIN outlet_state s ON s.outlet_id = o.id
+                    WHERE o.id = :oid
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().one()
+        now_utc = effective_now_utc(outlet["demo_clock_utc"])
+        tz_name = str(outlet["timezone"])
+        tz = ZoneInfo(tz_name)
+        target_date = service_date or now_utc.astimezone(tz).date()
+
+        pol = (
+            await session.execute(
+                text("SELECT workload_points, points_per_server FROM policies WHERE outlet_id = :oid ORDER BY version DESC LIMIT 1"),
+                {"oid": outlet_id},
+            )
+        ).mappings().one()
+        wp = dict(pol["workload_points"] or {})
+        pts_per_server = int(pol["points_per_server"])
+
+        # Sections and capacity
+        floor = (
+            await session.execute(
+                text("SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'PUBLISHED' LIMIT 1"),
+                {"oid": outlet_id},
+            )
+        ).mappings().first()
+        sections: list[dict[str, Any]] = []
+        cap_by_section: dict[str, int] = {}
+        if floor is not None:
+            sec_rows = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT s.code, s.name, s.min_coverage, COALESCE(SUM(t.seats), 0) AS seats
+                        FROM sections s
+                        LEFT JOIN tables t ON t.outlet_id = s.outlet_id AND t.section_id = s.id AND t.active = true
+                        WHERE s.outlet_id = :oid AND s.floor_version_id = :fid
+                        GROUP BY s.code, s.name, s.min_coverage, s.sort_order
+                        ORDER BY s.sort_order, s.code
+                        """
+                    ),
+                    {"oid": outlet_id, "fid": floor["id"]},
+                )
+            ).mappings().all()
+            for sr in sec_rows:
+                sections.append(dict(sr))
+                cap_by_section[sr["code"]] = int(sr["seats"])
+
+        # Historical comparable prior weekdays (STRICTLY service_date < target_date -> NO future leakage!)
+        target_dow = target_date.weekday()
+        hist_dates_rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT DISTINCT service_date
+                    FROM visits
+                    WHERE outlet_id = :oid
+                      AND service_date < :tdate
+                      AND EXTRACT(ISODOW FROM service_date) = :isodow
+                    ORDER BY service_date DESC
+                    LIMIT 8
+                    """
+                ),
+                {"oid": outlet_id, "tdate": target_date, "isodow": target_dow + 1},
+            )
+        ).scalars().all()
+
+        # Total walk-in covers per comparable prior weekday
+        hist_walkin_totals: dict[str, list[int]] = {s["code"]: [] for s in sections}
+        for hd in hist_dates_rows:
+            for sc in cap_by_section:
+                cnt = int(
+                    await session.scalar(
+                        text(
+                            """
+                            SELECT COALESCE(SUM(party_size), 0)
+                            FROM visits
+                            WHERE outlet_id = :oid AND service_date = :d
+                              AND upper(section_code) = upper(:sec) AND source = 'WALK_IN'
+                            """
+                        ),
+                        {"oid": outlet_id, "d": hd, "sec": sc},
+                    )
+                    or 0
+                )
+                hist_walkin_totals[sc].append(cnt)
+
+        # Upcoming confirmed bookings (excluding checked-in/seated already counted on floor)
+        upcoming_bookings = (
+            await session.execute(
+                text(
+                    """
+                    SELECT id, party_size, scheduled_start_utc, scheduled_end_utc
+                    FROM bookings
+                    WHERE outlet_id = :oid AND service_date = :sdate AND status = 'CONFIRMED'
+                    """
+                ),
+                {"oid": outlet_id, "sdate": target_date},
+            )
+        ).mappings().all()
+
+        # Build 6 x 15-minute buckets for next 90 minutes
+        buckets: list[dict[str, Any]] = []
+        mode_overall = "booked-only"
+        obs_count = len(hist_dates_rows)
+        for i in range(6):
+            b_start = now_utc + timedelta(minutes=i * 15)
+            b_end = b_start + timedelta(minutes=15)
+            booked_covers = sum(
+                int(b["party_size"])
+                for b in upcoming_bookings
+                if b_start <= b["scheduled_start_utc"].astimezone(UTC) < b_end
+            )
+            est_walkins = 0.0
+            for sc in cap_by_section:
+                med, mode, _ = compute_walkin_baseline(hist_walkin_totals[sc])
+                if med is not None:
+                    # Spread historical shift walk-ins evenly across 20 15-min dinner buckets
+                    est_walkins += round(med / 20.0, 2)
+                    mode_overall = mode
+            total_cap = sum(cap_by_section.values())
+            pred_demand = round(booked_covers + est_walkins, 2)
+            proj_seated = min(pred_demand, float(total_cap))
+            unmet = round(max(0.0, pred_demand - float(total_cap)), 2)
+            buckets.append(
+                {
+                    "bucket_start_utc": b_start.isoformat(),
+                    "local_label": format_local_iso(b_start, tz_name)[11:16],
+                    "booked_covers": booked_covers,
+                    "expected_walkin_covers": round(est_walkins, 2),
+                    "predicted_demand": pred_demand,
+                    "projected_seated_covers": proj_seated,
+                    "unmet_demand": unmet,
+                    "capacity": total_cap,
+                }
+            )
+
+        # Compute current workload points per section from active sessions + arriving bookings
+        stage_point_map = {
+            "NEWLY_SEATED": int(wp.get("newly_seated", 3)),
+            "ORDERING": int(wp.get("ordering", 2)),
+            "DINING": int(wp.get("dining", 1)),
+            "DESSERT": int(wp.get("finishing", 1)),
+            "PAYMENT": int(wp.get("finishing", 1)),
+            "FINISHING": int(wp.get("finishing", 1)),
+            "CLEANING": int(wp.get("resetting", 1)),
+        }
+        load_by_section: dict[str, int] = {s["code"]: 0 for s in sections}
+        live_sess = (
+            await session.execute(
+                text("SELECT section_code, meal_stage FROM table_sessions WHERE outlet_id = :oid AND reset_at IS NULL"),
+                {"oid": outlet_id},
+            )
+        ).mappings().all()
+        for sr in live_sess:
+            sc = sr["section_code"]
+            if sc in load_by_section:
+                load_by_section[sc] += stage_point_map.get(sr["meal_stage"], 1)
+
+        # Add arriving booking points within next 30m to primary section
+        if sections:
+            first_sec = sections[0]["code"]
+            for b in upcoming_bookings:
+                if now_utc <= b["scheduled_start_utc"].astimezone(UTC) < now_utc + timedelta(minutes=30):
+                    load_by_section[first_sec] += int(wp.get("arriving", 3))
+
+        # Load roster
+        roster_rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT section_code, eligible_donor
+                    FROM roster
+                    WHERE outlet_id = :oid AND service_date = :sdate AND active = true
+                    """
+                ),
+                {"oid": outlet_id, "sdate": target_date},
+            )
+        ).mappings().all()
+        assigned_by_sec: dict[str, int] = {s["code"]: 0 for s in sections}
+        donors_by_sec: dict[str, int] = {s["code"]: 0 for s in sections}
+        for rr in roster_rows:
+            sc = rr["section_code"]
+            if sc in assigned_by_sec:
+                assigned_by_sec[sc] += 1
+                if rr["eligible_donor"]:
+                    donors_by_sec[sc] += 1
+
+        staff_states = [
+            SectionStaffState(
+                section_code=s["code"],
+                workload_points=load_by_section.get(s["code"], 0),
+                assigned_servers=assigned_by_sec.get(s["code"], 0),
+                eligible_donors=donors_by_sec.get(s["code"], 0),
+                min_coverage=int(s["min_coverage"]),
+            )
+            for s in sections
+        ]
+        staffing = compute_staffing_recommendations(staff_states, points_per_server=pts_per_server)
+
+        # Recent staffing decisions
+        dec_rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT id, decision, decision_reason, decided_by, decided_at, section_loads, recommendations
+                    FROM workload_snapshots
+                    WHERE outlet_id = :oid AND service_date = :sdate AND decision IS NOT NULL
+                    ORDER BY decided_at DESC LIMIT 10
+                    """
+                ),
+                {"oid": outlet_id, "sdate": target_date},
+            )
+        ).mappings().all()
+
+    return {
+        "outlet_code": outlet["code"],
+        "service_date": target_date.isoformat(),
+        "as_of_utc": now_utc.isoformat(),
+        "mode": mode_overall,
+        "historical_observations": obs_count,
+        "buckets_90m": buckets,
+        "next_shift_preview": {
+            "service_date": (target_date + timedelta(days=1)).isoformat(),
+            "mode": mode_overall,
+        },
+        "staffing": staffing,
+        "decisions": [
+            {
+                "id": str(d["id"]),
+                "decision": d["decision"],
+                "reason": d["decision_reason"],
+                "decided_by": d["decided_by"],
+                "decided_at": d["decided_at"].isoformat() if d["decided_at"] else None,
+            }
+            for d in dec_rows
+        ],
+    }
+
+
+async def upsert_roster(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    actor: Actor,
+    service_date: date,
+    shift_name: str,
+    assignments: list[dict[str, Any]],
+) -> dict[str, Any]:
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        await verify_staff_membership(session, actor, outlet_id, min_role="manager")
+        await session.execute(
+            text("DELETE FROM roster WHERE outlet_id = :oid AND service_date = :sdate AND shift_name = :sn"),
+            {"oid": outlet_id, "sdate": service_date, "sn": shift_name},
+        )
+        for a in assignments:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO roster (
+                        id, outlet_id, service_date, shift_name, staff_user_id,
+                        staff_name, section_code, role, eligible_donor, active
+                    ) VALUES (
+                        :id, :oid, :sdate, :sn, :uid,
+                        :name, :sec, :role, :donor, true
+                    )
+                    """
+                ),
+                {
+                    "id": uuid4(),
+                    "oid": outlet_id,
+                    "sdate": service_date,
+                    "sn": shift_name,
+                    "uid": str(a["staff_user_id"]),
+                    "name": str(a["staff_name"]),
+                    "sec": str(a["section_code"]).upper(),
+                    "role": str(a.get("role", "server")),
+                    "donor": bool(a.get("eligible_donor", False)),
+                },
+            )
+    return {"service_date": service_date.isoformat(), "shift_name": shift_name, "count": len(assignments)}
+
+
+async def log_staffing_decision(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    actor: Actor,
+    service_date: date,
+    decision: str,
+    reason: str,
+    recommendation_summary: dict[str, Any],
+) -> dict[str, Any]:
+    norm = decision.upper()
+    if norm not in {"ACCEPTED", "DISMISSED"}:
+        raise AppError(422, "INVALID_DECISION", "Decision must be ACCEPTED or DISMISSED.")
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        await verify_staff_membership(session, actor, outlet_id, min_role="manager")
+        state = (
+            await session.execute(
+                text("SELECT revision, demo_clock_utc FROM outlet_state WHERE outlet_id = :oid FOR UPDATE"),
+                {"oid": outlet_id},
+            )
+        ).mappings().one()
+        now_utc = effective_now_utc(state["demo_clock_utc"])
+        snap_id = uuid4()
+        await session.execute(
+            text(
+                """
+                INSERT INTO workload_snapshots (
+                    id, outlet_id, service_date, shift_name, as_of_utc,
+                    section_loads, recommendations, uncovered_positions,
+                    decision, decision_reason, decided_by, decided_at
+                ) VALUES (
+                    :id, :oid, :sdate, 'Dinner', :now,
+                    '{}'::jsonb, CAST(:rec AS jsonb), '[]'::jsonb,
+                    :dec, :reason, :by, :now
+                )
+                """
+            ),
+            {
+                "id": snap_id,
+                "oid": outlet_id,
+                "sdate": service_date,
+                "now": now_utc,
+                "rec": json.dumps(recommendation_summary, default=str),
+                "dec": norm,
+                "reason": reason,
+                "by": actor.user_id,
+            },
+        )
+        rev = int(state["revision"]) + 1
+        await session.execute(
+            text("UPDATE outlet_state SET revision = :rev, updated_at = :now WHERE outlet_id = :oid"),
+            {"oid": outlet_id, "rev": rev, "now": now_utc},
+        )
+        await record_event(
+            session,
+            outlet_id=outlet_id,
+            revision=rev,
+            actor=actor,
+            source="manager",
+            action=f"STAFFING_MOVE_{norm}",
+            entity_type="WORKLOAD_SNAPSHOT",
+            entity_id=snap_id,
+            reason=reason,
+            occurred_at=now_utc,
+        )
+    return {"id": str(snap_id), "decision": norm, "reason": reason}
