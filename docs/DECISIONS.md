@@ -43,6 +43,11 @@ Dated log of assumptions, environment adaptations, trade-offs, and unresolved pi
 - **Decision**: `apps/api/app/worker/retention.py` clears `service_notes` post-service (completed/cancelled/no-show/expired/reset) and redacts `contacts` 30 days after creation when no active booking references them.
 - **Affected IDs**: Data retention & security.
 
+## 2026-12-26 · Gemini API Key & Read-Only Scoped Assistant
+- **Context**: User supplied a Gemini API authorization key for local integration.
+- **Decision**: Stored `GEMINI_API_KEY` solely in gitignored local `.env` (empty placeholder in `.env.example`; never in `apps/web/` or `NEXT_PUBLIC_*`). Installed `google-genai==3.12.0` using the `Interactions API` (`gemini-helium`) with strictly read-only, tenant-scoped function tools (`check_availability` for guests; PII-redacted `get_floor_summary` & `get_recommendations` for authenticated staff). No model can decide inventory, write bookings, run SQL, or issue overrides.
+- **Affected IDs**: I01 (read-only preview), security & tenant isolation (A09).
+
 ## 2026-12-26 · Open Pilot Decisions (Carried from `PRD.md`)
 - Confirm each outlet's booking sources and sync access.
 - Confirm dining times by party size and actual reset practices.

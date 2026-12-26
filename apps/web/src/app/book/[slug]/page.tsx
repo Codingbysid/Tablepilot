@@ -9,6 +9,7 @@ import {
   formatIstDateTime,
   newIdempotencyKey,
 } from "@/lib/api";
+import { AssistantPanel } from "@/components/AssistantPanel";
 
 interface SlotItem {
   start_utc: string;
@@ -544,6 +545,13 @@ export default function BookOutletPage() {
               </p>
             </div>
           </section>
+
+          <AssistantPanel
+            endpoint={`/public/${slug}/assistant`}
+            title="Ask TablePilot AI"
+            placeholder="e.g. Is a step-free table for 4 free on 2027-01-09?"
+            helperText="Checks live availability only. Cannot book, modify, or guarantee food safety."
+          />
 
           <section aria-labelledby="slots-heading" className="space-y-3">
             <div className="flex items-center justify-between">

@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     PROVIDER_MODE: str = "fake"
     LOG_LEVEL: str = "INFO"
     DEMO_CLOCK_ENABLED: bool = True
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-helium"
 
     @property
     def is_production(self) -> bool:
@@ -33,6 +35,10 @@ class Settings(BaseSettings):
     @property
     def demo_features_enabled(self) -> bool:
         return not self.is_production and self.DEMO_CLOCK_ENABLED
+
+    @property
+    def gemini_configured(self) -> bool:
+        return bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY.strip())
 
 
 def get_settings() -> Settings:

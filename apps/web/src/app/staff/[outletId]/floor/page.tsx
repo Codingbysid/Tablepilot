@@ -10,6 +10,7 @@ import {
   formatIstTime,
   newIdempotencyKey,
 } from "@/lib/api";
+import { AssistantPanel } from "@/components/AssistantPanel";
 
 interface FloorTable {
   id: string;
@@ -353,6 +354,13 @@ export default function HostFloorPage() {
           ))}
         </section>
       )}
+
+      <AssistantPanel
+        endpoint={`/outlets/${outletId}/assistant`}
+        title="Ask TablePilot AI (Floor Assistant)"
+        placeholder="e.g. Why can't we seat a walk-in of 4 right now?"
+        helperText="Tenant-scoped read-only summary with guest contact details redacted. Use floor controls for actions."
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Floor SVG + Slider + Keyboard-accessible Table List */}

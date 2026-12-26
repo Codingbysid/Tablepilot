@@ -100,6 +100,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
         "app_env": settings.APP_ENV,
         "provider_mode": settings.PROVIDER_MODE,
         "demo_features_enabled": settings.demo_features_enabled,
+        "gemini_configured": settings.gemini_configured,
     }
 
 
