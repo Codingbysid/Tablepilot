@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,7 @@ from app.adapters.db import get_db, set_tenant_context
 from app.api.v1.auth import require_staff_actor
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.rate_limit import rate_limit_dependency
 from app.services.aggregator_service import (
     get_aggregator_secret,
     ingest_external_booking,
@@ -27,6 +28,7 @@ from app.services.booking_service import verify_staff_membership
 from app.services.tx import Actor
 
 router = APIRouter(tags=["aggregators"])
+_webhook_rl = rate_limit_dependency("webhook", lambda: get_settings().RATE_LIMIT_WEBHOOK_PER_MINUTE)
 
 
 class ParseImportRequest(BaseModel):
@@ -52,7 +54,7 @@ class SimulateAggregatorRequest(BaseModel):
     external_booking_id: str | None = None
 
 
-@router.post("/webhooks/aggregators/{source}")
+@router.post("/webhooks/aggregators/{source}", dependencies=[Depends(_webhook_rl)])
 async def aggregator_webhook(
     source: AggregatorSource,
     request: Request,
@@ -64,9 +66,20 @@ async def aggregator_webhook(
     if not verify_aggregator_signature(raw_body, x_aggregator_signature, secret):
         raise AppError(401, "INVALID_SIGNATURE", f"Invalid X-Aggregator-Signature for {source.value}.")
 
-    body = await request.json()
+    try:
+        body = await request.json()
+    except (ValueError, TypeError) as exc:
+        raise AppError(422, "INVALID_WEBHOOK_PAYLOAD", "Malformed JSON body.") from exc
+    if not isinstance(body, dict):
+        raise AppError(422, "INVALID_WEBHOOK_PAYLOAD", "Webhook payload must be a JSON object.")
+
     body["source"] = source.value
-    payload = ExternalBookingPayload(**body)
+    try:
+        payload = ExternalBookingPayload(**body)
+    except ValidationError as exc:
+        raise AppError(
+            422, "INVALID_WEBHOOK_PAYLOAD", f"Invalid aggregator payload: {exc.errors()}"
+        ) from exc
     outcome = await ingest_external_booking(db, payload=payload)
     return JSONResponse(status_code=outcome.status_code, content=outcome.body)
 
@@ -130,7 +143,7 @@ async def resolve_commitment_endpoint(
     outlet_id: UUID,
     commitment_id: UUID,
     body: ResolveCommitmentRequest,
-    idempotency_key: str = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     actor: Actor = Depends(require_staff_actor),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:

@@ -19,7 +19,9 @@ from app.api.v1.schemas import (
     CreateHoldRequest,
     ModifyBookingRequest,
 )
+from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.rate_limit import rate_limit_dependency
 from app.core.security import GUEST_COOKIE_NAME, parse_if_match, sign_session
 from app.services.booking_service import (
     cancel_booking,
@@ -33,9 +35,10 @@ from app.services.booking_service import (
 from app.services.tx import Actor
 
 router = APIRouter(tags=["bookings"])
+_public_rl = rate_limit_dependency("public", lambda: get_settings().RATE_LIMIT_PUBLIC_PER_MINUTE)
 
 
-@router.get("/public/{slug}/availability")
+@router.get("/public/{slug}/availability", dependencies=[Depends(_public_rl)])
 async def public_availability(
     slug: str,
     service_date: date = Query(..., alias="date"),
@@ -54,7 +57,7 @@ async def public_availability(
     )
 
 
-@router.post("/public/{slug}/holds", status_code=201)
+@router.post("/public/{slug}/holds", status_code=201, dependencies=[Depends(_public_rl)])
 async def public_create_hold(
     slug: str,
     body: CreateHoldRequest,
@@ -96,7 +99,7 @@ async def public_create_hold(
     return resp
 
 
-@router.post("/holds/{hold_id}/confirm")
+@router.post("/holds/{hold_id}/confirm", dependencies=[Depends(_public_rl)])
 async def confirm_hold_endpoint(
     hold_id: UUID,
     body: ConfirmHoldRequest,

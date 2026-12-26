@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     AGGREGATOR_WEBHOOK_SECRET_ZOMATO: str = "local-zomato-secret"
     AGGREGATOR_WEBHOOK_SECRET_DISTRICT: str = "local-district-secret"
 
+    # Security: Per-minute sliding-window rate limits (public kept above A01 50-conn race)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_PUBLIC_PER_MINUTE: int = 120
+    RATE_LIMIT_AUTH_PER_MINUTE: int = 60
+    RATE_LIMIT_ASSISTANT_PER_MINUTE: int = 30
+    RATE_LIMIT_WEBHOOK_PER_MINUTE: int = 180
+
     @property
     def is_production(self) -> bool:
         return self.APP_ENV.lower() == "production"

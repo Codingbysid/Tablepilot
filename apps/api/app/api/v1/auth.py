@@ -10,6 +10,7 @@ from app.adapters.db import get_db, set_system_bypass, set_tenant_context
 from app.api.v1.schemas import DemoLoginRequest, GuestExchangeRequest
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.rate_limit import rate_limit_dependency
 from app.core.security import (
     GUEST_COOKIE_NAME,
     STAFF_COOKIE_NAME,
@@ -20,6 +21,7 @@ from app.services.booking_service import resolve_guest_grant
 from app.services.tx import Actor
 
 router = APIRouter(tags=["auth"])
+_auth_rl = rate_limit_dependency("auth", lambda: get_settings().RATE_LIMIT_AUTH_PER_MINUTE)
 
 
 def _set_cookie(response: Response, name: str, value: str, max_age: int = 86400) -> None:
@@ -104,7 +106,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
     }
 
 
-@router.post("/auth/demo-login")
+@router.post("/auth/demo-login", dependencies=[Depends(_auth_rl)])
 async def demo_login(
     body: DemoLoginRequest,
     response: Response,
@@ -209,7 +211,7 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
     }
 
 
-@router.post("/guest/sessions/exchange")
+@router.post("/guest/sessions/exchange", dependencies=[Depends(_auth_rl)])
 async def exchange_guest_grant(
     body: GuestExchangeRequest,
     response: Response,

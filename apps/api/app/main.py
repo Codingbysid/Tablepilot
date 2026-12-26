@@ -43,33 +43,51 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    allowed_origins = [
-        settings.PUBLIC_APP_URL,
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ]
+    if settings.is_production:
+        allowed_origins = [settings.PUBLIC_APP_URL]
+    else:
+        allowed_origins = [
+            settings.PUBLIC_APP_URL,
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ]
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(dict.fromkeys(allowed_origins)),
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["ETag", "X-Correlation-ID", "X-Idempotent-Replay"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "Idempotency-Key",
+            "If-Match",
+            "X-Correlation-ID",
+            "X-Hub-Signature-256",
+            "X-Aggregator-Signature",
+        ],
+        expose_headers=["ETag", "X-Correlation-ID", "X-Idempotent-Replay", "Retry-After"],
     )
 
     @app.middleware("http")
-    async def correlation_id_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
+    async def security_and_correlation_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
         corr_id = request.headers.get("X-Correlation-ID") or str(uuid4())
         request.state.correlation_id = corr_id
         response = await call_next(request)
         response.headers["X-Correlation-ID"] = corr_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     @app.exception_handler(AppError)
     async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
         corr_id = getattr(request.state, "correlation_id", None)
+        headers: dict[str, str] = {}
+        if exc.status_code == 429 and "retry_after_seconds" in exc.details:
+            headers["Retry-After"] = str(exc.details["retry_after_seconds"])
         return JSONResponse(
             status_code=exc.status_code,
+            headers=headers,
             content={
                 "error": {
                     "code": exc.code,

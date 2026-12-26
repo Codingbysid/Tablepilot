@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,11 +16,13 @@ from app.adapters.whatsapp import verify_meta_signature
 from app.api.v1.auth import require_staff_actor
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.rate_limit import rate_limit_dependency
 from app.services.booking_service import verify_staff_membership
 from app.services.tx import Actor
 from app.services.whatsapp_agent import get_whatsapp_dashboard, handle_inbound_whatsapp
 
 router = APIRouter(tags=["whatsapp"])
+_webhook_rl = rate_limit_dependency("webhook", lambda: get_settings().RATE_LIMIT_WEBHOOK_PER_MINUTE)
 
 
 class SimulateWhatsAppRequest(BaseModel):
@@ -41,7 +43,7 @@ async def verify_whatsapp_webhook(
     raise AppError(403, "INVALID_VERIFY_TOKEN", "WhatsApp webhook verification failed.")
 
 
-@router.post("/webhooks/whatsapp")
+@router.post("/webhooks/whatsapp", dependencies=[Depends(_webhook_rl)])
 async def inbound_whatsapp_webhook(
     request: Request,
     x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
@@ -53,24 +55,46 @@ async def inbound_whatsapp_webhook(
         if not verify_meta_signature(raw_body, x_hub_signature_256, settings.WHATSAPP_APP_SECRET or ""):
             raise AppError(401, "INVALID_SIGNATURE", "Invalid X-Hub-Signature-256 header.")
 
-    body = await request.json()
+    try:
+        body = await request.json()
+    except (ValueError, TypeError) as exc:
+        raise AppError(422, "INVALID_WEBHOOK_PAYLOAD", "Malformed JSON body.") from exc
+    if not isinstance(body, dict):
+        raise AppError(422, "INVALID_WEBHOOK_PAYLOAD", "Webhook payload must be a JSON object.")
+
     # Support normalized WhatsAppInboundMessage OR Meta Cloud API webhook payload
     if "provider_message_id" in body and "outlet_slug" in body:
-        msg = WhatsAppInboundMessage(**body)
+        try:
+            msg = WhatsAppInboundMessage(**body)
+        except ValidationError as exc:
+            raise AppError(
+                422, "INVALID_WEBHOOK_PAYLOAD", f"Invalid WhatsApp message payload: {exc.errors()}"
+            ) from exc
     else:
         try:
             entry = body["entry"][0]["changes"][0]["value"]
             raw_msg = entry["messages"][0]
-            outlet_slug = str(entry.get("metadata", {}).get("outlet_slug") or "blr-01")
+            # Never default to a specific tenant slug to avoid cross-outlet misrouting.
+            outlet_slug = entry.get("metadata", {}).get("outlet_slug")
+            if not outlet_slug or not str(outlet_slug).strip():
+                raise AppError(
+                    422,
+                    "INVALID_WEBHOOK_PAYLOAD",
+                    "Missing outlet_slug in webhook metadata.",
+                )
             msg = WhatsAppInboundMessage(
                 provider_message_id=str(raw_msg["id"]),
                 from_phone_e164=f"+{str(raw_msg['from']).lstrip('+')}",
-                outlet_slug=outlet_slug,
+                outlet_slug=str(outlet_slug).strip(),
                 text=str(raw_msg["text"]["body"]),
                 received_at=datetime.now(UTC),
             )
+        except AppError:
+            raise
         except Exception as exc:
-            raise AppError(422, "INVALID_WEBHOOK_PAYLOAD", f"Could not parse WhatsApp webhook: {exc}") from exc
+            raise AppError(
+                422, "INVALID_WEBHOOK_PAYLOAD", f"Could not parse WhatsApp webhook: {exc}"
+            ) from exc
 
     return await handle_inbound_whatsapp(db, msg=msg)
 
