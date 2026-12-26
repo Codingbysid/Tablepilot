@@ -4,15 +4,20 @@ import hashlib
 import hmac
 import json
 
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.adapters.db import set_tenant_context
 from app.core.config import get_settings
 from app.core.rate_limit import reset_rate_limiter
 from app.main import create_app
 from app.scripts.seed_demo import BLR01_ID
+from app.worker.runner import run_worker_once
 
 
 def _sign_aggregator(raw_body: bytes, secret: str) -> str:
@@ -247,3 +252,86 @@ async def test_webhook_malformed_payloads_return_422_not_500(
     )
     assert agg_incomplete.status_code == 422
     assert agg_incomplete.json()["error"]["code"] == "INVALID_WEBHOOK_PAYLOAD"
+
+
+@pytest.mark.asyncio
+async def test_worker_once_sweeps_expired_hold_and_processes_outbox(
+    client: AsyncClient,
+    reset_db: AsyncEngine,
+) -> None:
+    # Seed a pending fake outbox row and create a hold that we immediately expire.
+    hold_res = await client.post(
+        "/v1/public/blr-01/holds",
+        json={
+            "start_utc": "2027-01-09T15:30:00Z",
+            "party_size": 2,
+            "required_features": [],
+            "optional_preferences": [],
+        },
+        headers={"Idempotency-Key": f"worker-hold-{uuid4()}"},
+    )
+    assert hold_res.status_code == 201
+    hold_id = hold_res.json()["booking_id"]
+
+    outbox_id = uuid4()
+    delivery_key = f"worker-outbox-{outbox_id}"
+    async with AsyncSession(reset_db) as session:
+        async with session.begin():
+            await set_tenant_context(session, BLR01_ID)
+            # Backdate hold expiry before the BLR-01 demo clock (2027-01-09 14:00Z).
+            await session.execute(
+                text(
+                    """
+                    UPDATE bookings
+                    SET hold_expires_at = :expired_at
+                    WHERE outlet_id = :oid AND id = :bid
+                    """
+                ),
+                {
+                    "oid": BLR01_ID,
+                    "bid": hold_id,
+                    "expired_at": datetime(2027, 1, 9, 13, 55, tzinfo=UTC) - timedelta(minutes=1),
+                },
+            )
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO outbox (
+                        id, outlet_id, delivery_key, channel, event_type,
+                        entity_type, entity_id, payload, status, attempts, next_run_at
+                    ) VALUES (
+                        :id, :oid, :dkey, 'email', 'HOLD_REMINDER_TEST',
+                        'BOOKING', :bid, '{}'::jsonb, 'PENDING', 0, :due
+                    )
+                    """
+                ),
+                {
+                    "id": outbox_id,
+                    "oid": BLR01_ID,
+                    "dkey": delivery_key,
+                    "bid": hold_id,
+                    "due": datetime(2027, 1, 9, 13, 50, tzinfo=UTC),
+                },
+            )
+
+    async with AsyncSession(reset_db) as session:
+        summary = await run_worker_once(session)
+
+    assert summary["outlets"] >= 2
+    assert summary["expired"] >= 1
+    assert summary["outbox_processed"] >= 1
+
+    async with AsyncSession(reset_db) as session:
+        async with session.begin():
+            await set_tenant_context(session, BLR01_ID)
+            booking_status = await session.scalar(
+                text("SELECT status FROM bookings WHERE outlet_id = :oid AND id = :bid"),
+                {"oid": BLR01_ID, "bid": hold_id},
+            )
+            outbox_status = await session.scalar(
+                text("SELECT status FROM outbox WHERE outlet_id = :oid AND id = :id"),
+                {"oid": BLR01_ID, "id": outbox_id},
+            )
+
+    assert booking_status == "EXPIRED"
+    assert outbox_status == "DELIVERED"
