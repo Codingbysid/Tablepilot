@@ -271,7 +271,7 @@ async def test_worker_once_sweeps_expired_hold_and_processes_outbox(
         headers={"Idempotency-Key": f"worker-hold-{uuid4()}"},
     )
     assert hold_res.status_code == 201
-    hold_id = hold_res.json()["booking_id"]
+    hold_id = hold_res.json()["id"]
 
     outbox_id = uuid4()
     delivery_key = f"worker-outbox-{outbox_id}"
