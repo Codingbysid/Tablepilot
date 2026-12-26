@@ -5,6 +5,17 @@ An AI-assisted restaurant floor manager for busy dining rooms. It helps guests r
 **Status · Milestones M1–M5 (Revised) + Full Security Audit Complete · Draft 0.1 · 26 December 2026**  
 TablePilot AI is a working name. Milestones M1–M3 (core booking integrity, live floor, QR waitlist, owner intelligence, P0 audit), M4 (WhatsApp Cloud API + Gemini `gemini-helium` receptionist + I03 evaluation gate), M5 Revised (Swiggy Dineout, Zomato, District ingestion & conflict reconciliation), and security hardening (`CODING_AND_SECURITY_RULES.md`, strict CORS, security headers, rate limiting, webhook validation, `pip-audit` clean) are implemented and verified on PostgreSQL 16 + Playwright (`31/31` pytest, `5/5` Playwright E2E, `infra/test_recovery.sh` pass, Next.js `15.5.31`, `pip-audit` 0 advisories). See [qa/2026-12-26/REPORT.md](qa/2026-12-26/REPORT.md) and [docs/TRACEABILITY.md](docs/TRACEABILITY.md). GitHub Actions workflow is deferred pending `workflow` OAuth scope; voice remains deferred; live Meta Cloud / partner aggregator APIs remain simulated/unverified until real partner credentials are connected.
 
+## Live staging URLs
+
+| Surface | URL |
+| --- | --- |
+| Web (Vercel Production) | https://tablepilot-web.vercel.app |
+| API (Cloud Run, `asia-south1`) | https://tablepilot-api-r3v7dzt2ja-el.a.run.app |
+| API health | https://tablepilot-api-r3v7dzt2ja-el.a.run.app/v1/health |
+| Worker | Cloud Run worker pool `tablepilot-worker` (`asia-south1`) |
+
+Staging uses Supabase Postgres in Mumbai, `APP_ENV=staging`, and seeded `BLR-01` / `BLR-02` demo fixtures. Server secrets stay on Cloud Run. The Vercel project only has `NEXT_PUBLIC_API_URL`.
+
 ## Start here
 
 Put all three files side by side at the repository root. Attach them together when starting a Gemini session.

@@ -4,7 +4,21 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
+
+def _repo_root() -> Path:
+    """Resolve the repo root locally, and the image workdir in Cloud Run.
+
+    Local layout is `<repo>/apps/api/app/core/config.py`. The container layout is
+    `/app/app/core/config.py`, which has fewer parents, so indexing `[4]` crashes.
+    """
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "apps" / "api").is_dir() or (parent / ".env").is_file():
+            return parent
+    return here.parents[2] if len(here.parents) > 2 else here.parent
+
+
+REPO_ROOT = _repo_root()
 
 
 class Settings(BaseSettings):

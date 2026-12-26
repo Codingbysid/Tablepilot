@@ -28,3 +28,9 @@ test-results/
 *.log
 *.bak
 *.dump
+
+# Deploy secrets and temp env files
+.deploy-secrets/
+.env.deploy
+*.env.yaml
+cloud-run-env.yaml
