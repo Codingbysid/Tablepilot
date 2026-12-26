@@ -14,7 +14,7 @@ TablePilot AI is a working name. Milestones M1–M3 (core booking integrity, liv
 | API health | https://tablepilot-api-r3v7dzt2ja-el.a.run.app/v1/health |
 | Worker | Cloud Run worker pool `tablepilot-worker` (`asia-south1`) |
 
-Staging uses Supabase Postgres in Mumbai, `APP_ENV=staging`, and seeded `BLR-01` / `BLR-02` demo fixtures. Server secrets stay on Cloud Run. The Vercel project only has `NEXT_PUBLIC_API_URL`.
+Staging uses Supabase Postgres in Mumbai, `APP_ENV=staging`, and seeded `BLR-01` / `BLR-02` demo fixtures. Server secrets stay on Cloud Run. The browser talks to same-origin `/api/v1`; Vercel proxies that path to Cloud Run with server-only `API_PROXY_TARGET`. `NEXT_PUBLIC_API_URL` is `/api/v1` so staff cookies stay first-party.
 
 ## Start here
 

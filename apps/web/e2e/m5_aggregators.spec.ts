@@ -12,6 +12,7 @@ test("M5: Conflicting District booking triggers reconciliation banner and resolv
   await page.waitForURL(`**/staff/${BLR01_ID}/floor`);
 
   await page.getByRole("button", { name: /Reset Fixture/i }).click();
+  await expect(page.getByText(/Demo fixture reset to 19:30 IST/i)).toBeVisible();
 
   // Trigger simulated conflicting District booking at 20:00 IST step-free
   await page.getByRole("button", { name: /Simulate Conflicting District Booking/i }).click();

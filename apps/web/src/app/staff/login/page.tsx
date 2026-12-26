@@ -12,6 +12,11 @@ interface LoginResponse {
   display_name: string;
 }
 
+interface MeResponse {
+  outlet_id: string;
+  role: "owner" | "manager" | "host" | "server";
+}
+
 export default function StaffLoginPage() {
   const router = useRouter();
   const [outletCode, setOutletCode] = useState<"BLR-01" | "BLR-02">("BLR-01");
@@ -28,10 +33,14 @@ export default function StaffLoginPage() {
         method: "POST",
         body: JSON.stringify({ outlet_code: outletCode, role }),
       });
-      const oid = res.data.outlet_id;
-      if (role === "server") {
+      const me = await apiFetch<MeResponse>("/auth/me");
+      if (me.data.outlet_id !== res.data.outlet_id || me.data.role !== role) {
+        throw new ApiError(401, "SESSION_NOT_ESTABLISHED", "Sign-in succeeded but the staff session was not stored.");
+      }
+      const oid = me.data.outlet_id;
+      if (me.data.role === "server") {
         router.push(`/staff/${oid}/server`);
-      } else if (role === "owner") {
+      } else if (me.data.role === "owner") {
         router.push(`/staff/${oid}/owner`);
       } else {
         router.push(`/staff/${oid}/floor`);

@@ -491,7 +491,7 @@ async def _handle_issue_offer(state: _ActionState) -> CommandOutcome:
         required_features=list(q["required_features"] or []),
         optional_preferences=list(q["optional_preferences"] or []),
         immediate=True,
-        check_service_hours=False,
+        check_service_hours=True,
     )
     matched = next((c for c in plan.feasible if c.table_ids == (table_id,)), None)
     if matched is None:
@@ -635,7 +635,7 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
         optional_preferences=list(b["optional_preferences"] or []),
         immediate=True,
         exclude_allocation_ids=exclude,
-        check_service_hours=False,
+        check_service_hours=True,
     )
     chosen = (
         next((c for c in plan.feasible if c.table_ids == (requested_tid,)), None)
@@ -862,7 +862,7 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
         optional_preferences=list(q["optional_preferences"] or []),
         immediate=True,
         exclude_allocation_ids=exclude_ids,
-        check_service_hours=False,
+        check_service_hours=True,
     )
     chosen = (
         next((c for c in plan.feasible if c.table_ids == (target_tid,)), None)
@@ -1046,7 +1046,7 @@ async def _handle_seat_walkin(state: _ActionState) -> CommandOutcome:
         window=seat_window,
         required_features=req,
         immediate=True,
-        check_service_hours=False,
+        check_service_hours=True,
     )
     chosen = next((c for c in plan.feasible if c.table_ids == (table_id,)), None)
     if chosen is None:
@@ -1294,14 +1294,46 @@ async def _handle_mark_departed(state: _ActionState) -> CommandOutcome:
             "clean_high": now + timedelta(minutes=snapshot.policy.reset_minutes + 5),
         },
     )
+    remaining_diners = 0
     if sess["visit_id"] is not None:
-        await session.execute(
-            text("UPDATE visits SET departed_at = :now, status = 'COMPLETED', completed_at = :now WHERE outlet_id = :oid AND id = :vid"),
-            {"oid": outlet_id, "vid": sess["visit_id"], "now": now},
+        remaining_diners = int(
+            await session.scalar(
+                text(
+                    """
+                    SELECT count(*)
+                    FROM table_sessions
+                    WHERE outlet_id = :oid
+                      AND visit_id = :vid
+                      AND id <> :sid
+                      AND reset_at IS NULL
+                      AND departed_at IS NULL
+                      AND meal_stage <> 'CLEANING'
+                    """
+                ),
+                {"oid": outlet_id, "vid": sess["visit_id"], "sid": sid},
+            )
+            or 0
         )
-    if sess["booking_id"] is not None:
+        if remaining_diners == 0:
+            await session.execute(
+                text(
+                    """
+                    UPDATE visits
+                    SET departed_at = COALESCE(departed_at, :now)
+                    WHERE outlet_id = :oid AND id = :vid
+                    """
+                ),
+                {"oid": outlet_id, "vid": sess["visit_id"], "now": now},
+            )
+    if sess["booking_id"] is not None and remaining_diners == 0:
         await session.execute(
-            text("UPDATE bookings SET status = 'COMPLETED', completed_at = :now, version = version + 1 WHERE outlet_id = :oid AND id = :bid"),
+            text(
+                """
+                UPDATE bookings
+                SET status = 'COMPLETED', completed_at = :now, version = version + 1
+                WHERE outlet_id = :oid AND id = :bid
+                """
+            ),
             {"oid": outlet_id, "bid": sess["booking_id"], "now": now},
         )
     rev += 1
@@ -1343,6 +1375,12 @@ async def _handle_reset_table(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if sess is None:
         raise AppError(404, "SESSION_NOT_FOUND", "Active table session not found.")
+    if sess["departed_at"] is None and sess["meal_stage"] != "CLEANING":
+        raise AppError(
+            409,
+            "TABLE_STILL_OCCUPIED",
+            "Cannot reset a table while guests are still seated. Record departure first.",
+        )
     await session.execute(
         text(
             """
@@ -1367,18 +1405,44 @@ async def _handle_reset_table(state: _ActionState) -> CommandOutcome:
         {"oid": outlet_id, "sid": sid, "now": now},
     )
     if sess["visit_id"] is not None:
-        await session.execute(
+        remaining_diners = await session.scalar(
             text(
                 """
-                UPDATE visits
-                SET departed_at = COALESCE(departed_at, :now),
-                    completed_at = COALESCE(completed_at, :now),
-                    status = 'COMPLETED'
-                WHERE outlet_id = :oid AND id = :vid
+                SELECT count(*)
+                FROM table_sessions
+                WHERE outlet_id = :oid
+                  AND visit_id = :vid
+                  AND reset_at IS NULL
+                  AND departed_at IS NULL
+                  AND meal_stage <> 'CLEANING'
                 """
             ),
-            {"oid": outlet_id, "vid": sess["visit_id"], "now": now},
+            {"oid": outlet_id, "vid": sess["visit_id"]},
         )
+        if int(remaining_diners or 0) == 0:
+            still_open = await session.scalar(
+                text(
+                    """
+                    SELECT count(*)
+                    FROM table_sessions
+                    WHERE outlet_id = :oid AND visit_id = :vid AND reset_at IS NULL
+                    """
+                ),
+                {"oid": outlet_id, "vid": sess["visit_id"]},
+            )
+            if int(still_open or 0) == 0:
+                await session.execute(
+                    text(
+                        """
+                        UPDATE visits
+                        SET departed_at = COALESCE(departed_at, :now),
+                            completed_at = COALESCE(completed_at, :now),
+                            status = 'COMPLETED'
+                        WHERE outlet_id = :oid AND id = :vid
+                        """
+                    ),
+                    {"oid": outlet_id, "vid": sess["visit_id"], "now": now},
+                )
     rev += 1
     await record_event(
         session,

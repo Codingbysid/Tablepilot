@@ -19,7 +19,7 @@ test.describe("BLR-01 Reference Demo (Two Browsers) & BLR-02 Isolation", () => {
     await hostPage.getByRole("button", { name: /Sign in/i }).click();
     await hostPage.waitForURL(`**/staff/${BLR01_ID}/floor`);
     await hostPage.getByRole("button", { name: /Reset Fixture/i }).click();
-    await expect(hostPage.getByText(/Reset/i).first()).toBeVisible();
+    await expect(hostPage.getByText(/Demo fixture reset to 19:30 IST/i)).toBeVisible();
 
     // Confirm T2 shows Ready now · protected at 8 pm
     await expect(hostPage.getByText(/Ready now · protected at 8 pm/i).first()).toBeVisible();
@@ -39,19 +39,22 @@ test.describe("BLR-01 Reference Demo (Two Browsers) & BLR-02 Isolation", () => {
 
     // Advance to 19:40 (+10m), select T3, mark departed
     await hostPage.getByRole("button", { name: "+10 min" }).click();
+    await expect(hostPage.getByTestId("outlet-clock")).toHaveText("07:40 pm IST");
     await hostPage.getByRole("button", { name: /T3 · 4 seats/i }).click();
-    await hostPage.getByRole("button", { name: /Mark Departed \(T3\)/i }).click();
+    await hostPage.getByRole("button", { name: /Guests left \(T3\)/i }).click();
     await expect(hostPage.getByText(/CLEANING/i).first()).toBeVisible();
 
     // Advance to 19:45 (+5m), seat T4 booking
     await hostPage.getByRole("button", { name: "+5 min" }).click();
+    await expect(hostPage.getByTestId("outlet-clock")).toHaveText("07:45 pm IST");
     await hostPage.getByRole("button", { name: /Check In \(BLR01-ROOF6\)/i }).click();
     await hostPage.getByRole("button", { name: /Seat \(BLR01-ROOF6\)/i }).click();
 
     // Advance to 19:50 (+5m), reset T3 and issue offer
     await hostPage.getByRole("button", { name: "+5 min" }).click();
+    await expect(hostPage.getByTestId("outlet-clock")).toHaveText("07:50 pm IST");
     await hostPage.getByRole("button", { name: /T3 · 4 seats/i }).click();
-    await hostPage.getByRole("button", { name: /Reset Table Ready \(T3\)/i }).click();
+    await hostPage.getByRole("button", { name: /Table ready \(T3\)/i }).click();
     await hostPage.getByRole("button", { name: /T3 · 4 seats/i }).click();
     await hostPage.getByRole("button", { name: /Offer T3/i }).click();
 
@@ -62,6 +65,7 @@ test.describe("BLR-01 Reference Demo (Two Browsers) & BLR-02 Isolation", () => {
 
     // Advance to 19:52 (+2m), seat walk-in
     await hostPage.getByRole("button", { name: "+2 min" }).click();
+    await expect(hostPage.getByTestId("outlet-clock")).toHaveText("07:52 pm IST");
     await hostPage.getByRole("button", { name: /Seat Offered Party/i }).click();
     await expect(guestPage.getByTestId("queue-state-badge")).toHaveText("You are seated");
 
@@ -83,6 +87,7 @@ test.describe("BLR-01 Reference Demo (Two Browsers) & BLR-02 Isolation", () => {
     await hostPage.getByRole("button", { name: /Sign in/i }).click();
     await hostPage.waitForURL(`**/staff/${BLR01_ID}/floor`);
     await hostPage.getByRole("button", { name: /Reset Fixture/i }).click();
+    await expect(hostPage.getByText(/Demo fixture reset to 19:30 IST/i)).toBeVisible();
 
     await guestPage.goto("/queue/blr-01");
     await guestPage.getByLabel("Your name").fill("Branch2 Guest");
@@ -93,8 +98,11 @@ test.describe("BLR-01 Reference Demo (Two Browsers) & BLR-02 Isolation", () => {
 
     // Advance 25 min -> 19:55 IST with T3 still occupied
     await hostPage.getByRole("button", { name: "+10 min" }).click();
+    await expect(hostPage.getByTestId("outlet-clock")).toHaveText("07:40 pm IST");
     await hostPage.getByRole("button", { name: "+10 min" }).click();
+    await expect(hostPage.getByTestId("outlet-clock")).toHaveText("07:50 pm IST");
     await hostPage.getByRole("button", { name: "+5 min" }).click();
+    await expect(hostPage.getByTestId("outlet-clock")).toHaveText("07:55 pm IST");
 
     await expect(hostPage.getByText(/OVERRUN/i).first()).toBeVisible();
     await expect(guestPage.getByText(/Host checking/i).first()).toBeVisible();

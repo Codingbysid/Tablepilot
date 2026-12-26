@@ -12,6 +12,7 @@ from app.domain.planner import (
     build_planning_window,
     classify_requirements,
     evaluate_candidates,
+    find_enclosing_service,
 )
 
 
@@ -83,8 +84,20 @@ def estimate_wait_for_party(
         required_features=required_features,
         optional_preferences=optional_preferences,
         immediate=True,
-        check_service_hours=False,
+        check_service_hours=True,
     )
+    if immediate_plan.review_reason == "OUTSIDE_SERVICE_HOURS":
+        return WaitEstimate(
+            action="HOST_CHECKING",
+            range_low_minutes=None,
+            range_high_minutes=None,
+            estimate_status="HOST_CHECKING",
+            reason_codes=("OUTSIDE_SERVICE_HOURS",),
+            explanation="Service is closed, so a new party cannot be seated now.",
+            candidate_table_ids=(),
+            candidate_labels=(),
+            next_review_at_utc=next_review,
+        )
     if immediate_plan.feasible and prior_queue_count == 0:
         best = immediate_plan.feasible[0]
         return WaitEstimate(
@@ -149,9 +162,16 @@ def estimate_wait_for_party(
         other_claims = [
             c for c in snapshot.claims if c.table_id == tbl.physical_table_id and c.owner_type != "VISIT"
         ]
-        if not any(c.window.overlaps(cand_low_win) for c in other_claims):
+        table_closures = [c for c in snapshot.closures if c.table_id == tbl.physical_table_id]
+        low_blocked = any(c.window.overlaps(cand_low_win) for c in other_claims) or any(
+            c.window.overlaps(cand_low_win) for c in table_closures
+        ) or find_enclosing_service(snapshot, cand_low_win) is None
+        high_blocked = any(c.window.overlaps(cand_high_win) for c in other_claims) or any(
+            c.window.overlaps(cand_high_win) for c in table_closures
+        ) or find_enclosing_service(snapshot, cand_high_win) is None
+        if not low_blocked:
             low_candidates.append((_minutes_between(cand_low_start, now), tbl.label, cand_low_start))
-        if not any(c.window.overlaps(cand_high_win) for c in other_claims):
+        if not high_blocked:
             high_candidates.append((_minutes_between(cand_high_start, now), tbl.label, cand_high_start))
 
     if low_candidates and high_candidates and not uncertain_tables:

@@ -66,6 +66,11 @@ class Settings(BaseSettings):
         return self.APP_ENV.lower() == "production"
 
     @property
+    def cookie_secure(self) -> bool:
+        # Local HTTP cannot set Secure cookies; staging/production are HTTPS.
+        return self.APP_ENV.lower() not in {"local", "test"}
+
+    @property
     def demo_features_enabled(self) -> bool:
         return not self.is_production and self.DEMO_CLOCK_ENABLED
 

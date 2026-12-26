@@ -228,6 +228,11 @@ async def test_a03_concurrent_offers_ack_and_expiry_to_review(
     # Reset T3 so it is READY and compatible for a party of 4
     await client.post(
         f"/v1/outlets/{BLR01_ID}/actions",
+        headers={**host_hdr, "Idempotency-Key": f"dep-a03-{uuid4()}"},
+        json={"action": "mark_departed", "payload": {"session_id": str(BLR01_SESSION_T3_ID)}},
+    )
+    await client.post(
+        f"/v1/outlets/{BLR01_ID}/actions",
         headers={**host_hdr, "Idempotency-Key": f"rst-a03-{uuid4()}"},
         json={"action": "reset_table", "payload": {"session_id": str(BLR01_SESSION_T3_ID)}},
     )

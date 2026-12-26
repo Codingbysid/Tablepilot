@@ -176,22 +176,26 @@ export default function ServerSectionPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 border-t border-stone-100 pt-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => act("mark_departed", { session_id: t.session!.id })}
-                    className="min-h-[40px] rounded-lg bg-amber-700 px-3 text-xs font-semibold text-white"
-                  >
-                    Mark Departed (Start Cleaning)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => act("reset_table", { session_id: t.session!.id })}
-                    className="min-h-[40px] rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white"
-                  >
-                    Reset Ready
-                  </button>
+                  {t.physical_state !== "CLEANING" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => act("mark_departed", { session_id: t.session!.id })}
+                      className="min-h-[40px] rounded-lg bg-amber-700 px-3 text-xs font-semibold text-white"
+                    >
+                      Guests left
+                    </button>
+                  )}
+                  {t.physical_state === "CLEANING" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => act("reset_table", { session_id: t.session!.id })}
+                      className="min-h-[40px] rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white"
+                    >
+                      Table ready
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (

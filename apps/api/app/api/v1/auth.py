@@ -26,14 +26,27 @@ _auth_rl = rate_limit_dependency("auth", lambda: get_settings().RATE_LIMIT_AUTH_
 
 def _set_cookie(response: Response, name: str, value: str, max_age: int = 86400) -> None:
     settings = get_settings()
+    # SameSite=Lax is correct once the browser talks to a first-party /api proxy.
+    # Cross-site Vercel -> Cloud Run cookies are dropped, which broke staff login.
     response.set_cookie(
         key=name,
         value=value,
         httponly=True,
         samesite="lax",
-        secure=settings.is_production,
+        secure=settings.cookie_secure,
         max_age=max_age,
         path="/",
+    )
+
+
+def _clear_cookie(response: Response, name: str) -> None:
+    settings = get_settings()
+    response.delete_cookie(
+        key=name,
+        path="/",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
     )
 
 
@@ -171,8 +184,8 @@ async def demo_login(
 
 @router.post("/auth/logout")
 async def logout(response: Response) -> dict[str, str]:
-    response.delete_cookie(STAFF_COOKIE_NAME, path="/")
-    response.delete_cookie(GUEST_COOKIE_NAME, path="/")
+    _clear_cookie(response, STAFF_COOKIE_NAME)
+    _clear_cookie(response, GUEST_COOKIE_NAME)
     return {"status": "signed_out"}
 
 

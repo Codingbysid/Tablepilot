@@ -138,6 +138,7 @@ export default function HostFloorPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
 
   const [showPhoneForm, setShowPhoneForm] = useState(false);
   const [phoneName, setPhoneName] = useState("");
@@ -146,16 +147,27 @@ export default function HostFloorPage() {
 
   const loadFloor = useCallback(async () => {
     try {
-      const [fl, rc] = await Promise.all([
-        apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor?at_offset_minutes=${offsetMin}`),
-        apiFetch<Recommendation>(`/outlets/${outletId}/recommendations`),
-      ]);
+      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor?at_offset_minutes=${offsetMin}`);
       setSnapshot(fl.data);
-      setRec(rc.data);
+      setAuthRequired(false);
       setErrorMsg(null);
+      setSyncState((prev) => (prev === "live" ? "live" : "polling"));
       setSelectedTableId((prev) => prev || fl.data.tables[0]?.id || null);
+      try {
+        const rc = await apiFetch<Recommendation>(`/outlets/${outletId}/recommendations`);
+        setRec(rc.data);
+      } catch {
+        setRec(null);
+      }
     } catch (err) {
       setSyncState("stale");
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthRequired(true);
+        setSnapshot(null);
+        setRec(null);
+        setErrorMsg("Staff sign-in required.");
+        return;
+      }
       setErrorMsg(err instanceof ApiError ? err.message : "Failed to load floor snapshot.");
     }
   }, [outletId, offsetMin]);
@@ -170,11 +182,14 @@ export default function HostFloorPage() {
       es = new EventSource(`${API_BASE}/outlets/${outletId}/events`, {
         withCredentials: true,
       });
-      es.onopen = () => setSyncState("live");
+      es.onopen = () => {
+        setSyncState((prev) => (prev === "stale" ? "polling" : prev));
+      };
       es.onmessage = () => {
+        setSyncState("live");
         void loadFloor();
       };
-      es.onerror = () => setSyncState("polling");
+      es.onerror = () => setSyncState((prev) => (prev === "stale" ? "stale" : "polling"));
     } catch {
       setSyncState("polling");
     }
@@ -253,7 +268,7 @@ export default function HostFloorPage() {
   };
 
   const selectedTable = snapshot?.tables.find((t) => t.id === selectedTableId) || null;
-  const writesDisabled = busy || syncState === "stale" || Boolean(snapshot?.read_only_forecast);
+  const writesDisabled = busy || authRequired || syncState === "stale" || !snapshot || Boolean(snapshot.read_only_forecast);
 
   return (
     <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6">
@@ -313,16 +328,16 @@ export default function HostFloorPage() {
         className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs"
       >
         <span className="font-semibold text-amber-900">Demo Clock:</span>
-        <button type="button" onClick={() => advanceClock(5)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100">
+        <button type="button" disabled={busy} onClick={() => advanceClock(5)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-40">
           +5 min
         </button>
-        <button type="button" onClick={() => advanceClock(10)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100">
+        <button type="button" disabled={busy} onClick={() => advanceClock(10)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-40">
           +10 min
         </button>
-        <button type="button" onClick={() => advanceClock(2)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100">
+        <button type="button" disabled={busy} onClick={() => advanceClock(2)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-40">
           +2 min
         </button>
-        <button type="button" onClick={resetDemo} className="ml-auto rounded border border-red-300 bg-white px-2.5 py-1 font-medium text-red-800 hover:bg-red-50">
+        <button type="button" disabled={busy} onClick={resetDemo} className="ml-auto rounded border border-red-300 bg-white px-2.5 py-1 font-medium text-red-800 hover:bg-red-50 disabled:opacity-40">
           Reset Fixture (19:30)
         </button>
       </section>
@@ -332,7 +347,15 @@ export default function HostFloorPage() {
           Stale sync — authoritative state unavailable. Writes are temporarily disabled.
         </div>
       )}
-      {errorMsg && (
+      {authRequired && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+          Staff sign-in required.{" "}
+          <Link href="/staff/login" className="font-semibold underline">
+            Sign in again
+          </Link>
+        </div>
+      )}
+      {errorMsg && !authRequired && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
           {errorMsg}
         </div>
@@ -545,26 +568,30 @@ export default function HostFloorPage() {
                   >
                     Mark Payment
                   </button>
-                  <button
-                    type="button"
-                    disabled={writesDisabled}
-                    onClick={() =>
-                      runAction("mark_departed", { session_id: selectedTable.session!.id })
-                    }
-                    className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-40"
-                  >
-                    Mark Departed ({selectedTable.label})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={writesDisabled}
-                    onClick={() =>
-                      runAction("reset_table", { session_id: selectedTable.session!.id })
-                    }
-                    className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-40"
-                  >
-                    Reset Table Ready ({selectedTable.label})
-                  </button>
+                  {selectedTable.physical_state !== "CLEANING" && (
+                    <button
+                      type="button"
+                      disabled={writesDisabled}
+                      onClick={() =>
+                        runAction("mark_departed", { session_id: selectedTable.session!.id })
+                      }
+                      className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-40"
+                    >
+                      Guests left ({selectedTable.label})
+                    </button>
+                  )}
+                  {selectedTable.physical_state === "CLEANING" && (
+                    <button
+                      type="button"
+                      disabled={writesDisabled}
+                      onClick={() =>
+                        runAction("reset_table", { session_id: selectedTable.session!.id })
+                      }
+                      className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-40"
+                    >
+                      Table ready ({selectedTable.label})
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -596,9 +623,12 @@ export default function HostFloorPage() {
           {/* Queue */}
           <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
             <h2 className="text-sm font-bold text-stone-900">
-              Walk-in Queue ({snapshot?.queue.length ?? 0})
+              Walk-in Queue ({snapshot ? snapshot.queue.length : "—"})
             </h2>
             <div className="mt-2 space-y-2.5">
+              {!snapshot && (
+                <p className="text-xs text-stone-500">Queue unavailable until the floor snapshot loads.</p>
+              )}
               {snapshot?.queue.length === 0 && (
                 <p className="text-xs text-stone-500">No parties waiting.</p>
               )}
@@ -678,7 +708,7 @@ export default function HostFloorPage() {
           <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-stone-900">
-                Upcoming Bookings ({snapshot?.bookings.length ?? 0})
+                Upcoming Bookings ({snapshot ? snapshot.bookings.length : "—"})
               </h2>
               <button
                 type="button"
