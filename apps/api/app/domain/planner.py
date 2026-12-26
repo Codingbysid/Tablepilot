@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
@@ -163,7 +164,7 @@ def find_enclosing_service(
 
 
 def classify_requirements(
-    required_features: list[str] | frozenset[str],
+    required_features: Iterable[str],
     policy: PolicySpec,
 ) -> tuple[frozenset[str], tuple[str, ...]]:
     known: set[str] = set()
@@ -181,8 +182,8 @@ def evaluate_candidates(
     *,
     party_size: int,
     window: TimeInterval,
-    required_features: list[str] | frozenset[str] = (),
-    optional_preferences: list[str] | frozenset[str] = (),
+    required_features: Iterable[str] = (),
+    optional_preferences: Iterable[str] = (),
     immediate: bool = False,
     exclude_allocation_ids: frozenset[UUID] = frozenset(),
     check_service_hours: bool = True,
@@ -370,8 +371,8 @@ def list_candidate_slots(
     *,
     service_date: date,
     party_size: int,
-    required_features: list[str] | frozenset[str] = (),
-    optional_preferences: list[str] | frozenset[str] = (),
+    required_features: Iterable[str] = (),
+    optional_preferences: Iterable[str] = (),
     exclude_allocation_ids: frozenset[UUID] = frozenset(),
 ) -> dict[str, object]:
     """Generate slot availability for a local service date without exposing table IDs."""

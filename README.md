@@ -2,8 +2,8 @@
 
 An AI-assisted restaurant floor manager for busy dining rooms. It helps guests reserve and track a table, hosts protect upcoming reservations while seating walk-ins, and owners plan staffing using demand and sales data.
 
-**Status · Milestone M1 Complete (In Progress toward M3) · Draft 0.1 · 26 December 2026**  
-TablePilot AI is a working name. Milestone M1 (PostgreSQL-backed booking integrity vertical slice, tenant RLS, composite FKs, 50-connection race test, atomic edits, guest web UI) is implemented and verified on local PostgreSQL 16. Live messaging, POS, and voice providers remain simulated (`PROVIDER_MODE=fake`).
+**Status · Milestones M1–M3 + Final P0 Audit Gate Complete · Draft 0.1 · 26 December 2026**  
+TablePilot AI is a working name. Milestones M1 (booking integrity & race protection), M2 (live dinner service, QR waitlist, floor editor, SSE, worker, two-browser reference demo), and M3 (shift metrics, bill reconciliation, demand baseline, staffing recommendations, retention, load/recovery tests, A10 accessibility pass) are implemented and verified on real PostgreSQL 16 + Playwright. See [qa/2026-12-26/REPORT.md](qa/2026-12-26/REPORT.md) and [docs/TRACEABILITY.md](docs/TRACEABILITY.md). Live WhatsApp, POS, and voice providers remain simulated (`PROVIDER_MODE=fake`) and disabled for P0.
 
 ## Start here
 

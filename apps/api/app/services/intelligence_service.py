@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -14,7 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db import set_tenant_context
 from app.core.clock import effective_now_utc, format_local_iso
 from app.core.errors import AppError
-from app.domain.forecasting import SectionStaffState, compute_staffing_recommendations, compute_walkin_baseline
+from app.domain.forecasting import (
+    SectionStaffState,
+    compute_staffing_recommendations,
+    compute_walkin_baseline,
+)
 from app.domain.reporting import metric_box, percentile
 from app.services.booking_service import verify_staff_membership
 from app.services.tx import Actor, record_event
@@ -100,12 +104,11 @@ async def get_shift_report(
                     or 0
                 )
 
-        open_hours: float | None = None
         available_seat_hours: float | None = None
         if svc is not None and not svc["is_closed"]:
-            open_hours = (svc["closes_at_utc"] - svc["opens_at_utc"]).total_seconds() / 3600.0
-            if open_hours > 0 and total_seats > 0:
-                available_seat_hours = round(total_seats * open_hours, 2)
+            oh = (svc["closes_at_utc"] - svc["opens_at_utc"]).total_seconds() / 3600.0
+            if oh > 0 and total_seats > 0:
+                available_seat_hours = round(total_seats * oh, 2)
 
         # Visits for service date (filter section if specified)
         v_sql = "SELECT * FROM visits WHERE outlet_id = :oid AND service_date = :sdate"
@@ -276,7 +279,7 @@ async def get_shift_report(
             "abandoned_waits": metric_box(value=abandoned_waits, numerator=abandoned_waits, denominator=joined_waits or None, count=joined_waits, status="COMPLETE" if joined_waits > 0 else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="parties"),
             "seat_utilization": metric_box(value=utilization, numerator=round(occupied_guest_hours, 2), denominator=available_seat_hours, count=total_seats, status=util_status, period_local=period_local, as_of_utc=as_of_iso, unit="ratio"),
             "walkin_wait_median_min": metric_box(value=percentile(walkin_waits, 0.5), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-            "walkin_wait_p90_min": metric_box(value=percentile(walkin_waits, 0.9), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_iso=as_of_iso, unit="min"),
+            "walkin_wait_p90_min": metric_box(value=percentile(walkin_waits, 0.9), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
             "reservation_delay_median_min": metric_box(value=percentile(res_delays, 0.5), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
             "reservation_delay_p90_min": metric_box(value=percentile(res_delays, 0.9), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
             "on_time_seating_pct": metric_box(value=round((len(on_time_ok) / len(on_time_eligible)) * 100.0, 2) if on_time_eligible else None, numerator=len(on_time_ok), denominator=len(on_time_eligible) or None, count=len(on_time_eligible), status="COMPLETE" if on_time_eligible else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="%"),

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
@@ -46,8 +47,8 @@ def estimate_wait_for_party(
     snapshot: OutletSnapshot,
     *,
     party_size: int,
-    required_features: list[str] | frozenset[str] = (),
-    optional_preferences: list[str] | frozenset[str] = (),
+    required_features: Iterable[str] = (),
+    optional_preferences: Iterable[str] = (),
     prior_queue_count: int = 0,
 ) -> WaitEstimate:
     """Two-timeline wait-range estimator (ARCHITECTURE.md Section 5).

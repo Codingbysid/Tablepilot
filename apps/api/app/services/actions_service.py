@@ -1480,8 +1480,8 @@ async def execute_team_action(
             ).mappings().first()
             if q is None:
                 raise AppError(404, "QUEUE_NOT_FOUND", "Queue entry not found.")
-            reasons = list(q["skip_reasons"] or [])
-            reasons.append({"reason": reason, "at": now.isoformat(), "by": actor.user_id})
+            reasons_list: list[dict[str, Any]] = list(q["skip_reasons"] or [])
+            reasons_list.append({"reason": reason, "at": now.isoformat(), "by": actor.user_id})
             await session.execute(
                 text(
                     """
@@ -1492,7 +1492,7 @@ async def execute_team_action(
                     WHERE outlet_id = :oid AND id = :qid
                     """
                 ),
-                {"oid": outlet_id, "qid": qid, "sr": json.dumps(reasons), "now": now},
+                {"oid": outlet_id, "qid": qid, "sr": json.dumps(reasons_list), "now": now},
             )
             rev += 1
             await record_event(

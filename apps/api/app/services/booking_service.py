@@ -201,11 +201,13 @@ async def create_guest_hold(
     tz_name: str = outlet["timezone"]
     actor = Actor(user_id=f"public:{actor_key}", role="guest", outlet_id=oid)
 
-    payload = {
+    req_norm: list[str] = sorted({f.strip().lower() for f in required_features if f.strip()})
+    prefs_norm: list[str] = sorted({p.strip().lower() for p in optional_preferences if p.strip()})
+    payload: dict[str, Any] = {
         "start_utc": start_utc.astimezone(UTC).isoformat(),
         "party_size": party_size,
-        "required_features": sorted({f.strip().lower() for f in required_features if f.strip()}),
-        "optional_preferences": sorted({p.strip().lower() for p in optional_preferences if p.strip()}),
+        "required_features": req_norm,
+        "optional_preferences": prefs_norm,
         "service_notes": (service_notes or "").strip(),
     }
 
@@ -240,8 +242,8 @@ async def create_guest_hold(
             snapshot,
             party_size=party_size,
             window=window,
-            required_features=payload["required_features"],
-            optional_preferences=payload["optional_preferences"],
+            required_features=req_norm,
+            optional_preferences=prefs_norm,
             immediate=False,
         )
         if plan.needs_staff_review:
@@ -622,19 +624,21 @@ async def modify_booking_atomic(
         raise AppError(403, "FORBIDDEN", "Guest session cannot modify this booking.")
 
     oid = actor.outlet_id
-    payload = {
+    req_edit: list[str] | None = (
+        sorted({f.strip().lower() for f in required_features if f.strip()})
+        if required_features is not None
+        else None
+    )
+    prefs_edit: list[str] | None = (
+        sorted({p.strip().lower() for p in optional_preferences if p.strip()})
+        if optional_preferences is not None
+        else None
+    )
+    payload: dict[str, Any] = {
         "party_size": party_size,
         "start_utc": start_utc.astimezone(UTC).isoformat() if start_utc else None,
-        "required_features": (
-            sorted({f.strip().lower() for f in required_features if f.strip()})
-            if required_features is not None
-            else None
-        ),
-        "optional_preferences": (
-            sorted({p.strip().lower() for p in optional_preferences if p.strip()})
-            if optional_preferences is not None
-            else None
-        ),
+        "required_features": req_edit,
+        "optional_preferences": prefs_edit,
         "service_notes": service_notes,
     }
 
@@ -677,15 +681,11 @@ async def modify_booking_atomic(
             if start_utc is not None
             else row["scheduled_start_utc"].astimezone(UTC)
         )
-        new_req = (
-            payload["required_features"]
-            if payload["required_features"] is not None
-            else list(row["required_features"] or [])
+        new_req: list[str] = (
+            req_edit if req_edit is not None else list(row["required_features"] or [])
         )
-        new_prefs = (
-            payload["optional_preferences"]
-            if payload["optional_preferences"] is not None
-            else list(row["optional_preferences"] or [])
+        new_prefs: list[str] = (
+            prefs_edit if prefs_edit is not None else list(row["optional_preferences"] or [])
         )
         new_notes = service_notes if service_notes is not None else row["service_notes"]
         new_service_date = new_start_utc.astimezone(ZoneInfo(ctx.timezone)).date()

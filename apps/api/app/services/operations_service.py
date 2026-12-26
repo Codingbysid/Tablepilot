@@ -14,11 +14,6 @@ from app.adapters.sse import notify_outlet_revision
 from app.core.clock import Clock, effective_now_utc, format_local_12h, format_local_iso
 from app.core.errors import AppError
 from app.core.security import generate_reference_code, generate_token, hash_token
-from app.domain.planner import (
-    TimeInterval,
-    build_planning_window,
-    evaluate_candidates,
-)
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.booking_service import resolve_outlet_by_slug, verify_staff_membership
 from app.services.tx import (
@@ -29,7 +24,6 @@ from app.services.tx import (
     load_outlet_snapshot,
     record_event,
 )
-from app.worker.runner import recompute_outlet_wait_estimates
 
 
 def _serialize_queue_guest(row: dict[str, Any], offer: dict[str, Any] | None, tz_name: str) -> dict[str, Any]:
@@ -85,11 +79,13 @@ async def join_public_queue(
     tz_name: str = outlet["timezone"]
     actor = Actor(user_id="public:qr", role="guest", outlet_id=oid)
 
-    payload = {
+    req_norm: list[str] = sorted({f.strip().lower() for f in required_features if f.strip()})
+    prefs_norm: list[str] = sorted({p.strip().lower() for p in optional_preferences if p.strip()})
+    payload: dict[str, Any] = {
         "guest_display_name": guest_display_name.strip(),
         "party_size": party_size,
-        "required_features": sorted({f.strip().lower() for f in required_features if f.strip()}),
-        "optional_preferences": sorted({p.strip().lower() for p in optional_preferences if p.strip()}),
+        "required_features": req_norm,
+        "optional_preferences": prefs_norm,
         "service_notes": (service_notes or "").strip(),
     }
 
@@ -111,8 +107,8 @@ async def join_public_queue(
         est = estimate_wait_for_party(
             snapshot,
             party_size=party_size,
-            required_features=payload["required_features"],
-            optional_preferences=payload["optional_preferences"],
+            required_features=req_norm,
+            optional_preferences=prefs_norm,
             prior_queue_count=prior_count,
         )
 

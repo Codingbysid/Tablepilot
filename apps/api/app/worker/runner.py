@@ -15,10 +15,10 @@ from app.adapters.sse import notify_outlet_revision
 from app.core.clock import effective_now_utc
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.tx import (
+    Actor,
     load_outlet_snapshot,
     record_event,
     sweep_due_holds_and_offers,
-    Actor,
 )
 
 logger = logging.getLogger("tablepilot.worker")

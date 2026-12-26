@@ -28,6 +28,21 @@ Dated log of assumptions, environment adaptations, trade-offs, and unresolved pi
 - **Decision**: Set `command: ["postgres", "-c", "max_connections=200"]` in `docker-compose.yml`.
 - **Affected IDs**: A01, A11.
 
+## 2026-12-26 · Acknowledged Offers Keep Expiry & Uniqueness Predicate
+- **Context**: `PRD.md` Section 5 specifies that acknowledging a ready queue offer keeps the exact 5-minute deadline and does not auto-seat.
+- **Decision**: Scope `one_live_offer_per_queue_entry` partial unique index and `sweep_due_holds_and_offers` query to `status IN ('ACTIVE', 'ACKNOWLEDGED')` so an acknowledged offer still expires at its original deadline and moves the queue entry to `REVIEW`.
+- **Affected IDs**: C04, F04, A03.
+
+## 2026-12-26 · Exact Overrun Boundary (`>=`)
+- **Context**: In `BLR-01` Branch 2, at exactly `19:55:00 IST` with T3 still occupied (`expected_ready_high_utc = 19:55:00 IST`), the guest must see uncertainty (`HOST_CHECKING`) and the host must see an overrun alert.
+- **Decision**: Use `now >= expected_ready_high_utc` consistently in `wait_estimator.py`, `worker/runner.py`, and `operations_service.py`.
+- **Affected IDs**: F06, Branch 2 reference demo.
+
+## 2026-12-26 · Retention Job Defaults
+- **Context**: `ARCHITECTURE.md` Section 7 defines pilot defaults for separating contact PII from operations.
+- **Decision**: `apps/api/app/worker/retention.py` clears `service_notes` post-service (completed/cancelled/no-show/expired/reset) and redacts `contacts` 30 days after creation when no active booking references them.
+- **Affected IDs**: Data retention & security.
+
 ## 2026-12-26 · Open Pilot Decisions (Carried from `PRD.md`)
 - Confirm each outlet's booking sources and sync access.
 - Confirm dining times by party size and actual reset practices.

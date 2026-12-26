@@ -524,7 +524,7 @@ export default function HostFloorPage() {
                       runAction(
                         "update_meal_stage",
                         { session_id: selectedTable.session!.id, meal_stage: "PAYMENT" },
-                        selectedTable.session.version
+                        selectedTable.session!.version
                       )
                     }
                     className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium disabled:opacity-40"

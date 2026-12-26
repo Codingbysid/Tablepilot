@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
@@ -71,7 +70,11 @@ async def run_retention_job(
                 ),
                 {"oid": oid, "now": cutoff_now},
             )
-            notes_deleted += (r1.rowcount or 0) + (r2.rowcount or 0) + (r3.rowcount or 0)
+            notes_deleted += (
+                int(getattr(r1, "rowcount", 0) or 0)
+                + int(getattr(r2, "rowcount", 0) or 0)
+                + int(getattr(r3, "rowcount", 0) or 0)
+            )
 
             r4 = await session.execute(
                 text(
@@ -94,6 +97,6 @@ async def run_retention_job(
                 ),
                 {"oid": oid, "now": cutoff_now, "cutoff": contact_cutoff},
             )
-            contacts_purged += r4.rowcount or 0
+            contacts_purged += int(getattr(r4, "rowcount", 0) or 0)
 
     return {"notes_deleted": notes_deleted, "contacts_purged": contacts_purged}
