@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { Accessibility, CheckCircle2, Clock } from "lucide-react";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -8,15 +9,44 @@ import { useToast } from "@/components/ui/ToastProvider";
 
 const PARTY_SIZES = [1, 2, 3, 4, 5, 6, 7, 8];
 
+interface WalkinCandidate {
+  kind: "TABLE" | "COMBINATION";
+  combination_id: string | null;
+  table_ids: string[];
+  labels: string[];
+  label: string;
+  effective_seats: number;
+  recommended: boolean;
+  explanation: string;
+}
+
+interface WalkinPreviewResponse {
+  can_seat_now: boolean;
+  outside_service_hours: boolean;
+  dining_minutes: number;
+  reset_minutes: number;
+  wait_estimate: {
+    action: string;
+    range_low_minutes: number | null;
+    range_high_minutes: number | null;
+    estimate_status: string;
+    explanation: string;
+  };
+  compatible_tables: WalkinCandidate[];
+  compatible_combinations: WalkinCandidate[];
+  blocked_tables: { table_id: string; label: string; reason: string }[];
+}
+
 export function AddWalkInSheet({
   open,
   onClose,
-  outletSlug,
+  outletId,
   onCreated,
 }: {
   open: boolean;
   onClose: () => void;
-  outletSlug: string;
+  outletId: string;
+  outletSlug?: string;
   onCreated: () => void;
 }) {
   const { pushToast } = useToast();
@@ -24,34 +54,138 @@ export function AddWalkInSheet({
   const [partySize, setPartySize] = useState(2);
   const [phone, setPhone] = useState("");
   const [stepFree, setStepFree] = useState(false);
+  const [highChair, setHighChair] = useState(false);
+  const [preferredSection, setPreferredSection] = useState("");
+  const [occasion, setOccasion] = useState("");
   const [notes, setNotes] = useState("");
+  const [preview, setPreview] = useState<WalkinPreviewResponse | null>(null);
+  const [selectedChoice, setSelectedChoice] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [idemKey, setIdemKey] = useState(() => newIdempotencyKey("walkin"));
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!open || !outletId) return;
+    let cancelled = false;
+    const qs = new URLSearchParams({ party_size: String(partySize) });
+    if (stepFree) qs.append("required_features", "step_free");
+    if (highChair) qs.append("optional_preferences", "high_chair");
+    if (preferredSection) qs.set("preferred_section", preferredSection);
+
+    apiFetch<WalkinPreviewResponse>(`/outlets/${outletId}/walkin-preview?${qs}`)
+      .then((res) => {
+        if (cancelled) return;
+        setPreview(res.data);
+        const first = res.data.compatible_tables[0] || res.data.compatible_combinations[0];
+        if (first) {
+          setSelectedChoice(
+            first.kind === "COMBINATION"
+              ? `combo:${first.combination_id}`
+              : `table:${first.table_ids[0]}`
+          );
+        } else {
+          setSelectedChoice("");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPreview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, outletId, partySize, stepFree, highChair, preferredSection]);
+
+  const resetForm = () => {
+    setName("");
+    setPhone("");
+    setNotes("");
+    setOccasion("");
+    setStepFree(false);
+    setHighChair(false);
+    setPreferredSection("");
+    setErrMsg(null);
+    setIdemKey(newIdempotencyKey("walkin"));
+  };
+
+  const handleSeatNow = async () => {
+    if (!preview?.can_seat_now || !selectedChoice) return;
     setBusy(true);
     setErrMsg(null);
-    const displayName = name.trim() || `Walk-in (${partySize})`;
+    const displayName = name.trim() || `Walk-in · Party of ${partySize}`;
     try {
-      await apiFetch(`/public/${outletSlug}/queue`, {
+      const req = stepFree ? ["step_free"] : [];
+      const prefs = highChair ? ["high_chair"] : [];
+      if (selectedChoice.startsWith("combo:")) {
+        const comboId = selectedChoice.replace("combo:", "");
+        await apiFetch(`/outlets/${outletId}/actions`, {
+          method: "POST",
+          idempotencyKey: idemKey,
+          body: JSON.stringify({
+            action: "seat_combination",
+            payload: {
+              combination_id: comboId,
+              party_size: partySize,
+              guest_display_name: displayName,
+              required_features: req,
+              optional_preferences: prefs,
+              service_notes: notes.trim() || undefined,
+              source: "WALK_IN",
+            },
+          }),
+        });
+      } else {
+        const tableId = selectedChoice.replace("table:", "");
+        await apiFetch(`/outlets/${outletId}/actions`, {
+          method: "POST",
+          idempotencyKey: idemKey,
+          body: JSON.stringify({
+            action: "seat_walkin",
+            payload: {
+              table_id: tableId,
+              party_size: partySize,
+              guest_display_name: displayName,
+              required_features: req,
+              optional_preferences: prefs,
+              service_notes: notes.trim() || undefined,
+            },
+          }),
+        });
+      }
+      pushToast("success", "Party seated", `${displayName} · party of ${partySize}`);
+      resetForm();
+      onCreated();
+      onClose();
+    } catch (err) {
+      setErrMsg(err instanceof ApiError ? err.message : "Could not seat party.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddToWaitlist = async () => {
+    setBusy(true);
+    setErrMsg(null);
+    const displayName = name.trim() || `Walk-in · Party of ${partySize}`;
+    try {
+      await apiFetch(`/outlets/${outletId}/actions`, {
         method: "POST",
-        idempotencyKey: newIdempotencyKey("walkin-q"),
+        idempotencyKey: idemKey,
         body: JSON.stringify({
-          guest_display_name: displayName,
-          party_size: partySize,
-          contact_method: "phone",
-          contact_value: phone.trim() || null,
-          required_features: stepFree ? ["step_free"] : [],
-          optional_preferences: [],
-          service_notes: notes.trim() || null,
+          action: "staff_join_queue",
+          payload: {
+            guest_display_name: displayName,
+            party_size: partySize,
+            contact_value: phone.trim() || undefined,
+            required_features: stepFree ? ["step_free"] : [],
+            optional_preferences: highChair ? ["high_chair"] : [],
+            preferred_section: preferredSection || undefined,
+            occasion: occasion.trim() || undefined,
+            service_notes: notes.trim() || undefined,
+          },
         }),
       });
-      pushToast("success", "Walk-in added to waitlist", `${displayName} · party of ${partySize}`);
-      setName("");
-      setPhone("");
-      setNotes("");
-      setStepFree(false);
+      pushToast("success", "Added to waitlist", `${displayName} · party of ${partySize}`);
+      resetForm();
       onCreated();
       onClose();
     } catch (err) {
@@ -61,9 +195,14 @@ export function AddWalkInSheet({
     }
   };
 
+  const allOptions = [
+    ...(preview?.compatible_tables || []),
+    ...(preview?.compatible_combinations || []),
+  ];
+
   return (
     <BottomSheet open={open} title="Add Walk-in" onClose={onClose}>
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <div className="space-y-4">
         {errMsg && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
             {errMsg}
@@ -71,14 +210,25 @@ export function AddWalkInSheet({
         )}
 
         <div>
-          <p className="mb-1.5 text-xs font-semibold text-tp-ink">Party size *</p>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-tp-ink">Party size *</span>
+            <input
+              aria-label="Manual party size"
+              type="number"
+              min={1}
+              max={30}
+              value={partySize}
+              onChange={(e) => setPartySize(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+              className="w-16 rounded border border-tp-border px-2 py-0.5 text-center text-xs font-semibold"
+            />
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
             {PARTY_SIZES.map((n) => (
               <button
                 key={n}
                 type="button"
                 onClick={() => setPartySize(n)}
-                className={`min-h-[44px] rounded-lg border text-sm font-semibold transition ${
+                className={`min-h-[42px] rounded-lg border text-sm font-semibold transition ${
                   partySize === n
                     ? "border-brand-700 bg-brand-700 text-white"
                     : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
@@ -87,46 +237,156 @@ export function AddWalkInSheet({
                 {n}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setPartySize(9)}
+              className={`min-h-[42px] rounded-lg border text-sm font-semibold transition ${
+                partySize >= 9
+                  ? "border-brand-700 bg-brand-700 text-white"
+                  : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+              }`}
+            >
+              9+
+            </button>
           </div>
         </div>
 
-        <div>
-          <label htmlFor="walkin-name" className="block text-xs font-semibold text-tp-ink">
-            Guest name (optional)
+        {/* Live backend availability calculator */}
+        {preview && (
+          <div
+            data-testid="walkin-live-preview"
+            className={`space-y-2 rounded-card border p-3 text-xs ${
+              preview.can_seat_now
+                ? "border-emerald-200 bg-emerald-50/70"
+                : preview.outside_service_hours
+                  ? "border-red-200 bg-red-50/70"
+                  : "border-amber-200 bg-amber-50/70"
+            }`}
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-tp-ink">
+              {preview.can_seat_now ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+              ) : (
+                <Clock className="h-4 w-4 text-amber-700" aria-hidden="true" />
+              )}
+              <span>
+                {preview.can_seat_now
+                  ? "Ready to seat now"
+                  : preview.outside_service_hours
+                    ? "Service is closed"
+                    : preview.wait_estimate.range_low_minutes !== null &&
+                        preview.wait_estimate.range_high_minutes !== null
+                      ? `Estimated wait: ${preview.wait_estimate.range_low_minutes}–${preview.wait_estimate.range_high_minutes} min`
+                      : "Checking with the host"}
+              </span>
+            </div>
+            <p className="text-tp-muted">
+              {preview.wait_estimate.explanation} · Typical dining: {preview.dining_minutes}m
+            </p>
+
+            {allOptions.length > 0 && (
+              <div className="space-y-1 pt-1">
+                <label htmlFor="walkin-table-choice" className="block text-[11px] font-semibold text-tp-ink">
+                  Assign table or approved combination
+                </label>
+                <select
+                  id="walkin-table-choice"
+                  value={selectedChoice}
+                  onChange={(e) => setSelectedChoice(e.target.value)}
+                  className="min-h-[38px] w-full rounded-lg border border-tp-border bg-white px-2.5 text-xs font-medium text-tp-ink"
+                >
+                  {allOptions.map((opt) => {
+                    const val =
+                      opt.kind === "COMBINATION"
+                        ? `combo:${opt.combination_id}`
+                        : `table:${opt.table_ids[0]}`;
+                    return (
+                      <option key={val} value={val}>
+                        {opt.recommended ? "Recommended · " : ""}
+                        {opt.label} ({opt.effective_seats} seats
+                        {opt.kind === "COMBINATION" ? " · combined" : ""})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="walkin-name" className="block text-xs font-semibold text-tp-ink">
+              Guest name (optional)
+            </label>
+            <input
+              id="walkin-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={`Walk-in · Party of ${partySize}`}
+              className="mt-1 min-h-[40px] w-full rounded-lg border border-tp-border px-3 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="walkin-phone" className="block text-xs font-semibold text-tp-ink">
+              Phone (optional)
+            </label>
+            <input
+              id="walkin-phone"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98450..."
+              className="mt-1 min-h-[40px] w-full rounded-lg border border-tp-border px-3 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 px-2.5 text-xs font-medium text-tp-ink">
+            <input
+              type="checkbox"
+              checked={stepFree}
+              onChange={(e) => setStepFree(e.target.checked)}
+              className="h-4 w-4 accent-brand-700"
+            />
+            <Accessibility className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
+            <span>Step-free</span>
           </label>
+          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 px-2.5 text-xs font-medium text-tp-ink">
+            <input
+              type="checkbox"
+              checked={highChair}
+              onChange={(e) => setHighChair(e.target.checked)}
+              className="h-4 w-4 accent-brand-700"
+            />
+            <span>High chair</span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            aria-label="Preferred section"
+            value={preferredSection}
+            onChange={(e) => setPreferredSection(e.target.value)}
+            className="min-h-[38px] rounded-lg border border-tp-border bg-white px-2.5 text-xs"
+          >
+            <option value="">Any section</option>
+            <option value="indoor">Main Dining</option>
+            <option value="rooftop">Rooftop</option>
+            <option value="outdoor">Outdoor Garden</option>
+            <option value="private">Private Dining</option>
+          </select>
           <input
-            id="walkin-name"
             type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={`Defaults to Walk-in (${partySize})`}
-            className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border px-3 text-sm"
+            aria-label="Special occasion"
+            value={occasion}
+            onChange={(e) => setOccasion(e.target.value)}
+            placeholder="Occasion (optional)"
+            className="min-h-[38px] rounded-lg border border-tp-border px-2.5 text-xs"
           />
         </div>
-
-        <div>
-          <label htmlFor="walkin-phone" className="block text-xs font-semibold text-tp-ink">
-            Phone number (optional)
-          </label>
-          <input
-            id="walkin-phone"
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="+91 98450 00000"
-            className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border px-3 text-sm"
-          />
-        </div>
-
-        <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 px-3 text-xs font-medium text-tp-ink">
-          <input
-            type="checkbox"
-            checked={stepFree}
-            onChange={(e) => setStepFree(e.target.checked)}
-            className="h-4 w-4 accent-brand-700"
-          />
-          <span>Step-free access required</span>
-        </label>
 
         <div>
           <label htmlFor="walkin-notes" className="block text-xs font-semibold text-tp-ink">
@@ -137,20 +397,35 @@ export function AddWalkInSheet({
             rows={2}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Allergies, high chair, celebration…"
-            className="mt-1 w-full rounded-lg border border-tp-border px-3 py-2 text-sm"
+            placeholder="Allergies, seating notes…"
+            className="mt-1 w-full rounded-lg border border-tp-border px-3 py-2 text-xs"
           />
         </div>
 
-        <div className="flex gap-2 pt-2">
-          <ActionButton variant="secondary" size="touch" className="flex-1" onClick={onClose}>
+        <div className="grid grid-cols-3 gap-2 border-t border-tp-border pt-3">
+          <ActionButton variant="secondary" size="touch" onClick={onClose} disabled={busy}>
             Cancel
           </ActionButton>
-          <ActionButton type="submit" variant="primary" size="touch" className="flex-1" loading={busy}>
-            Add to Waitlist
+          <ActionButton
+            variant="warning"
+            size="touch"
+            loading={busy}
+            disabled={Boolean(preview?.outside_service_hours)}
+            onClick={() => void handleAddToWaitlist()}
+          >
+            Waitlist
+          </ActionButton>
+          <ActionButton
+            variant="primary"
+            size="touch"
+            loading={busy}
+            disabled={!preview?.can_seat_now || !selectedChoice}
+            onClick={() => void handleSeatNow()}
+          >
+            Seat Now
           </ActionButton>
         </div>
-      </form>
+      </div>
     </BottomSheet>
   );
 }
@@ -179,6 +454,12 @@ export function NewReservationSheet({
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [idemKey, setIdemKey] = useState(() => newIdempotencyKey("phone-bk"));
+
+  useEffect(() => {
+    if (defaultDate && !serviceDate) {
+      setServiceDate(defaultDate);
+    }
+  }, [defaultDate, serviceDate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

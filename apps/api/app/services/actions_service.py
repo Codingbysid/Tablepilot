@@ -23,6 +23,16 @@ from app.domain.planner import (
     evaluate_candidates,
 )
 from app.services.booking_service import verify_staff_membership
+from app.services.r4_actions import (
+    handle_cancel_staff_booking,
+    handle_modify_staff_booking,
+    handle_queue_acknowledge,
+    handle_queue_escalate,
+    handle_queue_update,
+    handle_reopen_closure,
+    handle_seat_combination,
+    handle_staff_join_queue,
+)
 from app.services.tx import (
     Actor,
     CommandContext,
@@ -34,7 +44,7 @@ from app.services.tx import (
 from app.worker.runner import recompute_outlet_wait_estimates
 
 SERVER_ALLOWED_ACTIONS = {"update_meal_stage", "mark_departed", "reset_table", "acknowledge_notes"}
-MANAGER_REQUIRED_ACTIONS = {"emergency_closure", "resolve_exception"}
+MANAGER_REQUIRED_ACTIONS = {"emergency_closure", "reopen_closure", "resolve_exception"}
 VALID_MEAL_STAGES = {"NEWLY_SEATED", "ORDERING", "DINING", "DESSERT", "PAYMENT", "FINISHING", "CLEANING"}
 
 @dataclass(slots=True)
@@ -1917,7 +1927,15 @@ _ACTION_HANDLERS: dict[str, ActionHandler] = {
     "queue_requeue": _handle_queue_requeue,
     "queue_close_left": _handle_queue_close_left,
     "emergency_closure": _handle_emergency_closure,
+    "reopen_closure": handle_reopen_closure,
     "resolve_exception": _handle_resolve_exception,
+    "staff_join_queue": handle_staff_join_queue,
+    "queue_update": handle_queue_update,
+    "queue_acknowledge": handle_queue_acknowledge,
+    "queue_escalate": handle_queue_escalate,
+    "seat_combination": handle_seat_combination,
+    "modify_staff_booking": handle_modify_staff_booking,
+    "cancel_staff_booking": handle_cancel_staff_booking,
 }
 
 

@@ -43,3 +43,13 @@ P1 restaurant redesign items 06–18 remain open.
 
 - Added synthetic 40-table / 150-seat / 4-section outlet **`BLR-03 — The Garden Social`** (`seed_blr03.py`), verified idempotent with 0 overlapping active claims.
 - Verification: `ruff`, `mypy` (50 files), `43/43` pytest, `eslint --max-warnings=0`, `tsc --noEmit`, `next build`, and `7/7` Playwright E2E green across all 9 required viewports. See `qa/r3/REPORT.md` and `docs/R3_COMPONENT_ARCHITECTURE.md`.
+
+## R4 Walk-ins, Waitlist & Seating Operations · 27 December 2026 (`feature/r4-restaurant-operations`)
+
+| ID | Status | What changed |
+| --- | --- | --- |
+| 07 | Fixed | Added `staff_join_queue` action and live `AddWalkInSheet` calculator (`1–8, 9+`, `Seat Now` vs `Waitlist` vs `Cancel`) without requiring QR scans. |
+| 08 | Fixed | Party-first assignment via `GET /v1/outlets/{id}/walkin-preview` and enriched `GET /v1/outlets/{id}/recommendations` with plain-English explanations. |
+| 10 | Fixed | Two-timeline compatibility-aware wait simulation engine across tables & approved combinations; earlier incompatible parties no longer block open smaller tables. |
+| 12 | Fixed | `NewReservationSheet` & `modify_staff_booking` use outlet-local service date, preserve entered drafts on conflict, and maintain stable idempotency keys across retries. |
+| 15–18 | Open (R5+) | Interactive floor-plan builder moves to R5; advanced demand/staffing attribution remains tracked for next iteration. |

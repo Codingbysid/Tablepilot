@@ -66,6 +66,7 @@ export function ContextPanel({
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [closeReason, setCloseReason] = useState("Spill / maintenance");
   const [confirmNoShowOpen, setConfirmNoShowOpen] = useState(false);
+  const [moveDestId, setMoveDestId] = useState("");
   const canManageClosures = role === "manager" || role === "owner";
 
   // 1. Party selected view
@@ -489,6 +490,52 @@ export function ContextPanel({
               </div>
             )}
 
+            {selectedTable.physical_state === "OCCUPIED" && (
+              <div className="space-y-1.5 border-t border-tp-border pt-2.5">
+                <label htmlFor="move-dest" className="block text-[11px] font-semibold uppercase tracking-wide text-tp-muted">
+                  Move party to open table
+                </label>
+                <div className="flex gap-1.5">
+                  <select
+                    id="move-dest"
+                    value={moveDestId}
+                    onChange={(e) => setMoveDestId(e.target.value)}
+                    className="min-h-[36px] flex-1 rounded-lg border border-tp-border bg-white px-2 text-xs"
+                  >
+                    <option value="">Choose destination…</option>
+                    {tables
+                      .filter(
+                        (t) =>
+                          t.id !== selectedTable.id &&
+                          t.physical_state === "READY" &&
+                          t.seats >= s.party_size
+                      )
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label} ({t.seats} seats · {t.section_name})
+                        </option>
+                      ))}
+                  </select>
+                  <ActionButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={writesDisabled || !moveDestId}
+                    loading={busy}
+                    onClick={async () => {
+                      const ok = await onRunAction(
+                        "move_party",
+                        { session_id: s.id, destination_table_id: moveDestId },
+                        s.version
+                      );
+                      if (ok) setMoveDestId("");
+                    }}
+                  >
+                    Move
+                  </ActionButton>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2 border-t border-tp-border pt-3">
               {selectedTable.physical_state !== "CLEANING" ? (
                 <ActionButton
@@ -518,6 +565,26 @@ export function ContextPanel({
         ) : (
           <div className="rounded-lg border border-tp-border bg-tp-subtle/50 p-3 text-xs text-tp-muted">
             {selectedTable.status_label}
+          </div>
+        )}
+
+        {canManageClosures && selectedTable.physical_state === "CLOSED" && (
+          <div className="mt-auto border-t border-tp-border pt-3">
+            <ActionButton
+              variant="primary"
+              size="md"
+              className="w-full"
+              disabled={writesDisabled}
+              loading={busy}
+              onClick={() =>
+                void onRunAction("reopen_closure", {
+                  table_id: selectedTable.id,
+                  reason: "Issue resolved",
+                })
+              }
+            >
+              Reopen {selectedTable.label}
+            </ActionButton>
           </div>
         )}
 

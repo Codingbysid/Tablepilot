@@ -98,13 +98,21 @@ async def recompute_outlet_wait_estimates(
         )
     ).mappings().all()
 
-    for idx, qr in enumerate(waiting_rows):
+    prior_parties: list[tuple[int, list[str], list[str]]] = []
+    for qr in waiting_rows:
         est = estimate_wait_for_party(
             snapshot,
             party_size=int(qr["party_size"]),
             required_features=list(qr["required_features"] or []),
             optional_preferences=list(qr["optional_preferences"] or []),
-            prior_queue_count=idx,
+            prior_parties=prior_parties,
+        )
+        prior_parties.append(
+            (
+                int(qr["party_size"]),
+                list(qr["required_features"] or []),
+                list(qr["optional_preferences"] or []),
+            )
         )
         changed = (
             est.range_low_minutes != qr["wait_low_minutes"]

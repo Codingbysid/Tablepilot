@@ -1006,6 +1006,17 @@ async def get_floor_snapshot(
                 elapsed_wait = max(
                     0, int((now_utc - qr["joined_at"].astimezone(UTC)).total_seconds() // 60)
                 )
+                if qr["state"] == "WAITING" and elapsed_wait >= 30:
+                    alerts.append(
+                        {
+                            "type": "LONG_WAIT",
+                            "severity": "medium",
+                            "title": f"Long wait: {qr['guest_display_name']} ({elapsed_wait}m)",
+                            "queue_entry_id": str(qr["id"]),
+                            "recommended_action": "Review upcoming openings or check in with the guest.",
+                            "message": f"{qr['guest_display_name']} has waited {elapsed_wait} minutes.",
+                        }
+                    )
                 offer_tids = [str(x) for x in (qr["offer_table_ids"] or [])]
                 offer_labels = sorted(pid_to_label[i] for i in offer_tids if i in pid_to_label)
                 queue_list.append(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from app.core.security import parse_if_match
 from app.services.actions_service import execute_team_action
 from app.services.floor_editor_service import publish_floor_draft, save_floor_draft
 from app.services.operations_service import get_floor_snapshot, get_recommendations
+from app.services.r4_queries import get_reservations_and_timeline, get_walkin_preview
 from app.services.tx import Actor
 
 router = APIRouter(tags=["operations"])
@@ -63,6 +65,52 @@ async def outlet_recommendations(
         required_features=required_features,
         queue_entry_id=queue_entry_id,
         booking_id=booking_id,
+    )
+
+
+@router.get("/outlets/{outlet_id}/walkin-preview")
+async def outlet_walkin_preview(
+    outlet_id: UUID,
+    party_size: int = Query(..., ge=1, le=30),
+    required_features: list[str] = Query(default=[]),
+    optional_preferences: list[str] = Query(default=[]),
+    preferred_section: str | None = Query(default=None),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await get_walkin_preview(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        party_size=party_size,
+        required_features=required_features,
+        optional_preferences=optional_preferences,
+        preferred_section=preferred_section,
+    )
+
+
+@router.get("/outlets/{outlet_id}/reservations")
+async def outlet_reservations(
+    outlet_id: UUID,
+    service_date: date | None = Query(default=None, alias="date"),
+    status: str | None = Query(default=None),
+    source: str | None = Query(default=None),
+    section: str | None = Query(default=None),
+    min_party_size: int | None = Query(default=None, ge=1, le=30),
+    required_feature: str | None = Query(default=None),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await get_reservations_and_timeline(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        service_date=service_date,
+        status_filter=status,
+        source_filter=source,
+        section_filter=section,
+        min_party_size=min_party_size,
+        required_feature=required_feature,
     )
 
 

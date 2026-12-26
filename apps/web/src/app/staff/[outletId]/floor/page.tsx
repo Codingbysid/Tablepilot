@@ -153,12 +153,18 @@ export default function HostFloorPage() {
     };
   }, [outletId, loadFloor]);
 
-  // Cmd/Ctrl+K shortcut for global search
+  // Cmd/Ctrl+K shortcut for global search; W shortcut for Add Walk-in (ignoring form inputs)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen(true);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "w") {
+        setWalkInOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -640,6 +646,7 @@ export default function HostFloorPage() {
           <AddWalkInSheet
             open={walkInOpen}
             onClose={() => setWalkInOpen(false)}
+            outletId={outletId}
             outletSlug={snapshot.outlet.slug}
             onCreated={() => void loadFloor()}
           />
