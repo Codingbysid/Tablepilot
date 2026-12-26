@@ -28,6 +28,18 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str | None = None
     GEMINI_MODEL: str = "gemini-helium"
 
+    # M4: WhatsApp Cloud API
+    WHATSAPP_MODE: str = "fake"
+    WHATSAPP_ACCESS_TOKEN: str | None = None
+    WHATSAPP_PHONE_NUMBER_ID: str | None = None
+    WHATSAPP_VERIFY_TOKEN: str = "tablepilot-wa-verify"
+    WHATSAPP_APP_SECRET: str | None = None
+
+    # M5: Aggregator Channels
+    AGGREGATOR_WEBHOOK_SECRET_SWIGGY: str = "local-swiggy-secret"
+    AGGREGATOR_WEBHOOK_SECRET_ZOMATO: str = "local-zomato-secret"
+    AGGREGATOR_WEBHOOK_SECRET_DISTRICT: str = "local-district-secret"
+
     @property
     def is_production(self) -> bool:
         return self.APP_ENV.lower() == "production"

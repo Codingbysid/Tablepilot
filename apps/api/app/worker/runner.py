@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db import set_system_bypass, set_tenant_context
 from app.adapters.providers import get_messaging_adapter
 from app.adapters.sse import notify_outlet_revision
+from app.adapters.whatsapp import send_whatsapp_message
 from app.core.clock import effective_now_utc
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.tx import (
@@ -177,15 +178,33 @@ async def process_outbox_for_outlet(
     processed = 0
     for row in rows:
         try:
-            res = await adapter.send(
-                delivery_key=row["delivery_key"],
-                channel=row["channel"],
-                event_type=row["event_type"],
-                recipient=None,
-                payload=dict(row["payload"] or {}),
-            )
-            # In fake mode we mark DELIVERED with simulated metadata clearly in payload/error note
-            new_status = "DELIVERED" if res.provider == "fake" or res.delivered else "NEEDS_REVIEW"
+            payload_dict = dict(row["payload"] or {})
+            if row["channel"] == "whatsapp" and payload_dict.get("to_phone_e164"):
+                wa_res = await send_whatsapp_message(
+                    session,
+                    outlet_id=outlet_id,
+                    thread_id=str(payload_dict.get("thread_id") or "outbox"),
+                    to_phone_e164=str(payload_dict["to_phone_e164"]),
+                    body=str(payload_dict.get("body") or row["event_type"]),
+                    delivery_key=str(row["delivery_key"]),
+                    now_utc=now_utc,
+                )
+                new_status = (
+                    "DELIVERED"
+                    if wa_res.delivered
+                    else ("CANCELLED" if wa_res.status == "BLOCKED_OPT_OUT" else "NEEDS_REVIEW")
+                )
+                note = wa_res.reason or wa_res.status
+            else:
+                res = await adapter.send(
+                    delivery_key=row["delivery_key"],
+                    channel=row["channel"],
+                    event_type=row["event_type"],
+                    recipient=None,
+                    payload=payload_dict,
+                )
+                new_status = "DELIVERED" if res.provider == "fake" or res.delivered else "NEEDS_REVIEW"
+                note = res.reason or "OK"
             await session.execute(
                 text(
                     """
@@ -201,7 +220,7 @@ async def process_outbox_for_outlet(
                     "oid": outlet_id,
                     "id": row["id"],
                     "status": new_status,
-                    "note": res.reason,
+                    "note": note,
                     "now": now_utc,
                 },
             )

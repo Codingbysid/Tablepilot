@@ -967,6 +967,32 @@ async def get_floor_snapshot(
                     }
                 )
 
+            # Check M4 escalated WhatsApp threads if table exists
+            has_wa = await session.scalar(text("SELECT to_regclass('public.whatsapp_threads') IS NOT NULL"))
+            if has_wa:
+                wa_esc = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT thread_id, guest_phone_ref, escalation_reason
+                            FROM whatsapp_threads
+                            WHERE outlet_id = :oid AND escalated = true
+                            ORDER BY last_message_at DESC LIMIT 10
+                            """
+                        ),
+                        {"oid": outlet_id},
+                    )
+                ).mappings().all()
+                for we in wa_esc:
+                    alerts.append(
+                        {
+                            "type": "WHATSAPP_ESCALATION",
+                            "severity": "high",
+                            "thread_id": we["thread_id"],
+                            "message": f"WhatsApp guest ({we['guest_phone_ref']}) needs host help: {we['escalation_reason']}",
+                        }
+                    )
+
     return {
         "outlet": {
             "id": str(outlet["id"]),

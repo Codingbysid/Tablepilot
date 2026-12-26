@@ -10,7 +10,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.adapters.db import dispose_engine
-from app.api.v1 import assistant, auth, bookings, demo, events, intelligence, operations, queue
+from app.api.v1 import (
+    assistant,
+    auth,
+    bookings,
+    demo,
+    events,
+    intelligence,
+    operations,
+    queue,
+    whatsapp,
+)
 from app.core.config import get_settings
 from app.core.errors import AppError
 
@@ -77,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(demo.router, prefix="/v1")
     app.include_router(intelligence.router, prefix="/v1")
     app.include_router(assistant.router, prefix="/v1")
+    app.include_router(whatsapp.router, prefix="/v1")
     return app
 
 

@@ -195,6 +195,7 @@ async def create_guest_hold(
     idempotency_key: str,
     clock_override: Clock | None = None,
     actor_key: str = "anonymous",
+    source: str = "WEB",
 ) -> CommandOutcome:
     outlet = await resolve_outlet_by_slug(session, slug)
     oid: UUID = outlet["id"]
@@ -286,7 +287,7 @@ async def create_guest_hold(
                     required_features, optional_preferences, relaxed_preferences,
                     service_notes, policy_snapshot, guest_display_name, version
                 ) VALUES (
-                    :id, :oid, :ref, 'WEB', :psize,
+                    :id, :oid, :ref, :src, :psize,
                     :sdate, :start_utc, :end_utc,
                     'HELD', :exp, :aid,
                     CAST(:req AS jsonb), CAST(:prefs AS jsonb), CAST(:relaxed AS jsonb),
@@ -298,6 +299,7 @@ async def create_guest_hold(
                 "id": booking_id,
                 "oid": oid,
                 "ref": ref_code,
+                "src": source.upper(),
                 "psize": party_size,
                 "sdate": local_date,
                 "start_utc": window.start_utc,

@@ -102,6 +102,14 @@ async def seed_outlet(
     if reset_operational:
         # Clean operational rows for this outlet only
         for tbl in [
+            "external_commitments",
+            "aggregator_configs",
+            "model_evaluations",
+            "provider_webhooks",
+            "whatsapp_messages",
+            "whatsapp_threads",
+            "channel_usage_caps",
+            "channel_consents",
             "checks",
             "imports",
             "workload_snapshots",
@@ -145,6 +153,21 @@ async def seed_outlet(
         ),
         {"oid": outlet_id, "clock": DEMO_CLOCK_UTC},
     )
+
+    # Seed default WhatsApp usage cap for 2027-01 if table exists
+    has_caps = await session.scalar(text("SELECT to_regclass('public.channel_usage_caps') IS NOT NULL"))
+    if has_caps:
+        cap_id = UUID(f"29500000-0000-0000-{code[-1]}000-000000000001")
+        await session.execute(
+            text(
+                """
+                INSERT INTO channel_usage_caps (id, outlet_id, channel, period_month, limit_count, used_count, updated_at)
+                VALUES (:id, :oid, 'whatsapp', '2027-01', 500, 0, :clock)
+                ON CONFLICT (outlet_id, channel, period_month) DO NOTHING
+                """
+            ),
+            {"id": cap_id, "oid": outlet_id, "clock": DEMO_CLOCK_UTC},
+        )
 
     # Seed staff roles
     roles = [

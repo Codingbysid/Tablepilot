@@ -11,6 +11,7 @@ import {
   newIdempotencyKey,
 } from "@/lib/api";
 import { AssistantPanel } from "@/components/AssistantPanel";
+import { WhatsAppDrawer } from "@/components/WhatsAppDrawer";
 
 interface FloorTable {
   id: string;
@@ -361,6 +362,8 @@ export default function HostFloorPage() {
         placeholder="e.g. Why can't we seat a walk-in of 4 right now?"
         helperText="Tenant-scoped read-only summary with guest contact details redacted. Use floor controls for actions."
       />
+
+      <WhatsAppDrawer outletId={outletId} onChanged={() => void loadFloor()} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Floor SVG + Slider + Keyboard-accessible Table List */}

@@ -48,6 +48,11 @@ Dated log of assumptions, environment adaptations, trade-offs, and unresolved pi
 - **Decision**: Stored `GEMINI_API_KEY` solely in gitignored local `.env` (empty placeholder in `.env.example`; never in `apps/web/` or `NEXT_PUBLIC_*`). Installed `google-genai==3.12.0` using the `Interactions API` (`gemini-helium`) with strictly read-only, tenant-scoped function tools (`check_availability` for guests; PII-redacted `get_floor_summary` & `get_recommendations` for authenticated staff). No model can decide inventory, write bookings, run SQL, or issue overrides.
 - **Affected IDs**: I01 (read-only preview), security & tenant isolation (A09).
 
+## 2026-12-26 · Model Substitution (`gemini-helium` vs `gemini-2.5-flash`) & Next.js Security Patch
+- **Context**: The M4 prompt suggested `GEMINI_MODEL=gemini-2.5-flash`, which is deprecated in current Gemini API guidelines. Also `npm install` previously flagged `next@15.1.6` for `CVE-2025-66478`.
+- **Decision**: Keep `GEMINI_MODEL=gemini-helium` across `.env`, `.env.example`, and `config.py`. Upgraded `next` and `eslint-config-next` to `15.5.31` (and `@playwright/test` to `^1.51.1` to satisfy peer dependency).
+- **Affected IDs**: I02, security posture.
+
 ## 2026-12-26 · Open Pilot Decisions (Carried from `PRD.md`)
 - Confirm each outlet's booking sources and sync access.
 - Confirm dining times by party size and actual reset practices.
