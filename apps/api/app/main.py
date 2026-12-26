@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from app.adapters.db import dispose_engine
 from app.api.v1 import (
+    aggregators,
     assistant,
     auth,
     bookings,
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(intelligence.router, prefix="/v1")
     app.include_router(assistant.router, prefix="/v1")
     app.include_router(whatsapp.router, prefix="/v1")
+    app.include_router(aggregators.router, prefix="/v1")
     return app
 
 

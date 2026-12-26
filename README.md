@@ -2,8 +2,8 @@
 
 An AI-assisted restaurant floor manager for busy dining rooms. It helps guests reserve and track a table, hosts protect upcoming reservations while seating walk-ins, and owners plan staffing using demand and sales data.
 
-**Status · Milestones M1–M3 + Final P0 Audit Gate Complete · Draft 0.1 · 26 December 2026**  
-TablePilot AI is a working name. Milestones M1 (booking integrity & race protection), M2 (live dinner service, QR waitlist, floor editor, SSE, worker, two-browser reference demo), and M3 (shift metrics, bill reconciliation, demand baseline, staffing recommendations, retention, load/recovery tests, A10 accessibility pass) are implemented and verified on real PostgreSQL 16 + Playwright. See [qa/2026-12-26/REPORT.md](qa/2026-12-26/REPORT.md) and [docs/TRACEABILITY.md](docs/TRACEABILITY.md). Live WhatsApp, POS, and voice providers remain simulated (`PROVIDER_MODE=fake`) and disabled for P0.
+**Status · Milestones M1–M5 (Revised) Complete · Draft 0.1 · 26 December 2026**  
+TablePilot AI is a working name. Milestones M1–M3 (core booking integrity, live floor, QR waitlist, owner intelligence, P0 audit), M4 (WhatsApp Cloud API + Gemini `gemini-helium` receptionist + I03 evaluation gate), and M5 Revised (Swiggy Dineout, Zomato, District ingestion & conflict reconciliation) are implemented and verified on PostgreSQL 16 + Playwright (`25/25` pytest, `5/5` Playwright E2E, Next.js `15.5.31`). See [qa/2026-12-26/REPORT.md](qa/2026-12-26/REPORT.md) and [docs/TRACEABILITY.md](docs/TRACEABILITY.md). Voice remains deferred; live Meta Cloud / partner aggregator APIs remain simulated/unverified until real partner credentials are connected.
 
 ## Start here
 

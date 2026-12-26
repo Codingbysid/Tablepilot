@@ -2,9 +2,9 @@
 
 **Date:** 26 December 2026  
 **Branch:** `main`  
-**Prior Milestone Commits:** M1 `d877d75`, M2 `266bdf3` (M3 + Final P0 Audit Gate committed immediately after this report)  
-**Environment:** macOS (Apple Silicon), Python 3.13.9 (`apps/api/.venv`), Node v26.0.0, Next.js 15.1.6, Docker PostgreSQL 16-alpine (`max_connections=200`, `btree_gist 1.7`, host port `5433` via local `.env`).  
-**Applied Migrations (dev & test):** `001_m1_core`, `002_m2_live_service`, `003_m3_operations`.
+**Prior Milestone Commits:** M1 `d877d75`, M2 `266bdf3`, M3+Audit `39f5e87`, Gemini read-only `6f15c12`, M4 `14531cb` (M5 Revised committed immediately after this update)  
+**Environment:** macOS (Apple Silicon), Python 3.13.9 (`apps/api/.venv`), Node v26.0.0, Next.js **15.5.31** (CVE-2025-66478 patched), `google-genai 3.12.0` (`gemini-helium`), Docker PostgreSQL 16-alpine (`max_connections=200`, `btree_gist 1.7`, host port `5433` via local `.env`).  
+**Applied Migrations (dev & test):** `001_m1_core`, `002_m2_live_service`, `003_m3_operations`, `004_m4_whatsapp_and_channels`, `005_m5_aggregators`.
 
 ---
 
@@ -65,4 +65,11 @@
 5. **Pilot Operational Readiness:** Open PRD decisions (actual outlet dining times, reset practices, workload budgets, support phone, real guest privacy notice, retention schedule) must be confirmed with each venue manager prior to live guests.
 
 ### Decision: **GO — Supervised Pilot Ready (Manual & Web Channels Only)**
-All P0 booking-integrity, tenant-isolation, accessibility, backup/recovery, and audit-blocker gates pass on real PostgreSQL 16 + Playwright. Keep I01–I03 disabled, patch Next.js before public hosting, and run the 15-minute multi-worker staging soak before expanding beyond supervised service.
+## 5. Milestone M4 & M5 (Revised) Verification Addendum
+
+- **Next.js Security Advisory Resolved:** Upgraded `next` and `eslint-config-next` from `15.1.6` to **`15.5.31`** (and `@playwright/test` to `^1.51.1`).
+- **Gemini Model Substitution:** Kept `GEMINI_MODEL=gemini-helium` (instead of deprecated `gemini-2.5-flash`) with `google-genai==3.12.0`. Real `GEMINI_API_KEY` lives strictly in gitignored `.env`; `git grep` confirmed zero secrets in tracked files.
+- **M4 (`14531cb`) — WhatsApp Cloud API + Gemini Receptionist + I03 Gate:** `tests/test_m4_whatsapp.py` verified Meta `hub.challenge` & HMAC-SHA256 signature verification, duplicate webhook deduplication, immediate `STOP` opt-out suppression, monthly usage cap exhaustion (blocking outbound while keeping web booking live), multi-turn availability → hold → **explicit read-back** → `YES` confirm (`WHATSAPP` source visible on Host Floor), `WHATSAPP_ESCALATION` alerts, cross-outlet isolation, and I03 stale-input fallback to `baseline-v1`.
+- **M5 (Revised) — Swiggy Dineout, Zomato & District Ingestion:** `tests/test_m5_aggregators.py` and `apps/web/e2e/m5_aggregators.spec.ts` verified HMAC-signed webhooks, idempotent replay, `CANCELLED` claim release, discount-voucher-only logging without claiming capacity, conflicting Zomato/District bookings pausing overlapping web holds (`409 INTERVAL_PAUSED_CONFLICT_REVIEW`) while protecting T2 and isolating `BLR-02`, quick-paste preview parsing, and live host resolution clearing the reconciliation banner.
+- **Final Totals:** `ruff check .` (0 errors), `mypy app` (0 issues in 48 source files), `pytest -v` (**25/25 passed**), web `lint` / `typecheck` / `next build` (0 errors, 0 warnings), Playwright `make e2e` (**5/5 passed**).
+

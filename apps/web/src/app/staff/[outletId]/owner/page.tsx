@@ -23,6 +23,10 @@ interface ReportResponse {
   period_local: string;
   as_of_utc: string;
   metrics: Record<string, MetricBox>;
+  channel_breakdown?: Record<
+    string,
+    { visits: number; covers: number; matched_visits: number; net_sales_paise: number }
+  >;
   missing_events: { type: string; detail: string }[];
 }
 
@@ -289,6 +293,38 @@ export default function OwnerDashboardPage() {
               );
             })}
           </div>
+
+          <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+            <h2 className="text-sm font-bold text-stone-900">Channel Breakdown</h2>
+            {!report.channel_breakdown || Object.keys(report.channel_breakdown).length === 0 ? (
+              <p className="mt-1 text-xs text-stone-500">No seated visits for this period.</p>
+            ) : (
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-stone-600">
+                      <th className="py-1.5 pr-3">Channel</th>
+                      <th className="py-1.5 pr-3">Visits</th>
+                      <th className="py-1.5 pr-3">Covers</th>
+                      <th className="py-1.5 pr-3">Matched Bills</th>
+                      <th className="py-1.5">Net Sales</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {Object.entries(report.channel_breakdown).map(([ch, stats]) => (
+                      <tr key={ch}>
+                        <td className="py-1.5 pr-3 font-semibold">{ch}</td>
+                        <td className="py-1.5 pr-3">{stats.visits}</td>
+                        <td className="py-1.5 pr-3">{stats.covers}</td>
+                        <td className="py-1.5 pr-3">{stats.matched_visits}</td>
+                        <td className="py-1.5">{formatInrFromPaise(stats.net_sales_paise)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
           <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
             <h2 className="text-sm font-bold text-stone-900">

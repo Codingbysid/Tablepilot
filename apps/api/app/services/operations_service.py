@@ -993,6 +993,33 @@ async def get_floor_snapshot(
                         }
                     )
 
+            # Check M5 external aggregator conflicts (NEEDS_REVIEW) if table exists
+            has_ext = await session.scalar(text("SELECT to_regclass('public.external_commitments') IS NOT NULL"))
+            if has_ext:
+                ext_conflicts = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT id, source, external_booking_id, guest_name, party_size, conflict_reason, interval_paused_until
+                            FROM external_commitments
+                            WHERE outlet_id = :oid AND status = 'NEEDS_REVIEW'
+                            ORDER BY updated_at DESC LIMIT 10
+                            """
+                        ),
+                        {"oid": outlet_id},
+                    )
+                ).mappings().all()
+                for ec in ext_conflicts:
+                    alerts.append(
+                        {
+                            "type": "EXTERNAL_CONFLICT",
+                            "severity": "high",
+                            "commitment_id": str(ec["id"]),
+                            "source": ec["source"],
+                            "message": f"{ec['source'].upper()} conflict ({ec['external_booking_id']}, {ec['guest_name']} × {ec['party_size']}): {ec['conflict_reason']}. Online confirmations paused for overlapping window.",
+                        }
+                    )
+
     return {
         "outlet": {
             "id": str(outlet["id"]),

@@ -89,10 +89,20 @@ async def execute_team_action(
             req = list(payload.get("required_features") or [])
             prefs = list(payload.get("optional_preferences") or [])
             source = str(payload.get("source") or "PHONE").upper()
-            if source not in {"PHONE", "EXTERNAL", "WEB"}:
+            if source not in {
+                "PHONE",
+                "EXTERNAL",
+                "WEB",
+                "WHATSAPP",
+                "SWIGGY_DINEOUT",
+                "ZOMATO",
+                "DISTRICT",
+            }:
                 source = "PHONE"
-            ext_provider = payload.get("external_provider")
-            ext_ref = payload.get("external_ref")
+            ext_provider = payload.get("external_provider") or (
+                source.lower() if source in {"SWIGGY_DINEOUT", "ZOMATO", "DISTRICT"} else None
+            )
+            ext_ref = payload.get("external_ref") or payload.get("external_booking_id")
             guest_name = str(payload.get("guest_display_name") or "").strip()
             if not guest_name:
                 raise AppError(422, "VALIDATION_ERROR", "Guest display name is required.")

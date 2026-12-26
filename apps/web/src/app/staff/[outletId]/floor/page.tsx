@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { AssistantPanel } from "@/components/AssistantPanel";
 import { WhatsAppDrawer } from "@/components/WhatsAppDrawer";
+import { AggregatorReconciliationPanel } from "@/components/AggregatorReconciliationPanel";
 
 interface FloorTable {
   id: string;
@@ -364,6 +365,8 @@ export default function HostFloorPage() {
       />
 
       <WhatsAppDrawer outletId={outletId} onChanged={() => void loadFloor()} />
+
+      <AggregatorReconciliationPanel outletId={outletId} onChanged={() => void loadFloor()} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Floor SVG + Slider + Keyboard-accessible Table List */}
@@ -729,7 +732,11 @@ export default function HostFloorPage() {
                     <span className="font-mono text-[10px] text-stone-600">{b.local_time_label}</span>
                   </div>
                   <p className="text-[11px] text-stone-600">
-                    {b.reference_code} · {b.status}
+                    {b.reference_code} ·{" "}
+                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-stone-800">
+                      {b.source.replace("_", " ")}
+                    </span>{" "}
+                    · {b.status}
                     {b.required_features.includes("step_free") && " · STEP-FREE"}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">

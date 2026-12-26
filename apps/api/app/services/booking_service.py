@@ -239,6 +239,30 @@ async def create_guest_hold(
             raise AppError(422, "OUTSIDE_BOOKING_WINDOW", "Selected date is outside the booking window.")
 
         window = build_planning_window(start_utc, snapshot.policy)
+        # Check M5 aggregator conflict interval pause (never allow new holds during unresolved external conflict)
+        has_ext = await session.scalar(text("SELECT to_regclass('public.external_commitments') IS NOT NULL"))
+        if has_ext:
+            paused_ref = await session.scalar(
+                text(
+                    """
+                    SELECT external_booking_id
+                    FROM external_commitments
+                    WHERE outlet_id = :oid
+                      AND status = 'NEEDS_REVIEW'
+                      AND conflict_window_utc IS NOT NULL
+                      AND conflict_window_utc && tstzrange(:s, :e, '[)')
+                    LIMIT 1
+                    """
+                ),
+                {"oid": oid, "s": window.start_utc, "e": window.end_utc},
+            )
+            if paused_ref is not None:
+                raise AppError(
+                    409,
+                    "INTERVAL_PAUSED_CONFLICT_REVIEW",
+                    "Online confirmations for this time window are paused while staff reconcile a conflicting external reservation.",
+                    {"external_booking_id": str(paused_ref)},
+                )
         plan = evaluate_candidates(
             snapshot,
             party_size=party_size,

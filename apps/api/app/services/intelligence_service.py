@@ -148,8 +148,9 @@ async def get_shift_report(
             or 0
         )
 
+        BOOKED_SOURCES = {"WEB", "PHONE", "EXTERNAL", "WHATSAPP", "SWIGGY_DINEOUT", "ZOMATO", "DISTRICT"}
         seated_visits = [v for v in visits if v["status"] in {"SEATED", "COMPLETED"}]
-        booked_covers = sum(int(v["party_size"]) for v in seated_visits if v["source"] in {"WEB", "PHONE", "EXTERNAL"})
+        booked_covers = sum(int(v["party_size"]) for v in seated_visits if v["source"] in BOOKED_SOURCES)
         walkin_covers = sum(int(v["party_size"]) for v in seated_visits if v["source"] == "WALK_IN")
         total_covers = booked_covers + walkin_covers
 
@@ -159,7 +160,7 @@ async def get_shift_report(
         res_delays = [
             float(v["reservation_delay_minutes"])
             for v in seated_visits
-            if v["source"] in {"WEB", "PHONE", "EXTERNAL"} and v["reservation_delay_minutes"] is not None
+            if v["source"] in BOOKED_SOURCES and v["reservation_delay_minutes"] is not None
         ]
         on_time_eligible = [v for v in visits if v["on_time_eligible"] or v["status"] == "NO_SHOW"]
         on_time_ok = [v for v in on_time_eligible if v["on_time_seated"] is True]
@@ -264,32 +265,44 @@ async def get_shift_report(
                 else None
             )
 
-    return {
-        "outlet": {"id": str(outlet_id), "code": outlet["code"], "name": outlet["name"], "currency": outlet["currency"]},
-        "service_date": service_date.isoformat(),
-        "shift": shift_name,
-        "section_filter": section_code,
-        "period_local": period_local,
-        "as_of_utc": as_of_iso,
-        "metrics": {
-            "booked_covers": metric_box(value=booked_covers, numerator=booked_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
-            "walkin_covers": metric_box(value=walkin_covers, numerator=walkin_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
-            "cancellations": metric_box(value=cancellations, numerator=cancellations, denominator=None, count=cancellations, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
-            "no_shows": metric_box(value=no_shows, numerator=no_shows, denominator=None, count=no_shows, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
-            "abandoned_waits": metric_box(value=abandoned_waits, numerator=abandoned_waits, denominator=joined_waits or None, count=joined_waits, status="COMPLETE" if joined_waits > 0 else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="parties"),
-            "seat_utilization": metric_box(value=utilization, numerator=round(occupied_guest_hours, 2), denominator=available_seat_hours, count=total_seats, status=util_status, period_local=period_local, as_of_utc=as_of_iso, unit="ratio"),
-            "walkin_wait_median_min": metric_box(value=percentile(walkin_waits, 0.5), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-            "walkin_wait_p90_min": metric_box(value=percentile(walkin_waits, 0.9), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-            "reservation_delay_median_min": metric_box(value=percentile(res_delays, 0.5), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-            "reservation_delay_p90_min": metric_box(value=percentile(res_delays, 0.9), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-            "on_time_seating_pct": metric_box(value=round((len(on_time_ok) / len(on_time_eligible)) * 100.0, 2) if on_time_eligible else None, numerator=len(on_time_ok), denominator=len(on_time_eligible) or None, count=len(on_time_eligible), status="COMPLETE" if on_time_eligible else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="%"),
-            "bill_coverage_pct": metric_box(value=coverage_pct, numerator=matched_visits, denominator=total_visits_count or None, count=total_visits_count, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="%"),
-            "net_sales_paise": metric_box(value=reported_sales, numerator=reported_sales, denominator=matched_visits if bill_status != "UNAVAILABLE" else None, count=matched_visits, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
-            "avg_per_matched_cover_paise": metric_box(value=avg_per_cover, numerator=reported_sales, denominator=matched_covers or None, count=matched_covers, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
-            "sales_per_available_seat_hour_paise": metric_box(value=sales_per_seat_hr, numerator=reported_sales, denominator=available_seat_hours, count=total_seats, status=bill_status if available_seat_hours else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="paise/seat-hr"),
-        },
-        "missing_events": missing_events,
-    }
+        channel_breakdown: dict[str, dict[str, int]] = {}
+        for v in seated_visits:
+            ch = str(v["source"])
+            entry = channel_breakdown.setdefault(ch, {"visits": 0, "covers": 0, "matched_visits": 0, "net_sales_paise": 0})
+            entry["visits"] += 1
+            entry["covers"] += int(v["party_size"])
+            v_ch = checks_by_visit.get(v["id"], [])
+            if v_ch and all(bool(c["finalized"]) for c in v_ch):
+                entry["matched_visits"] += 1
+                entry["net_sales_paise"] += sum(int(c["net_paise"]) - int(c["refund_paise"]) for c in v_ch)
+
+        return {
+            "outlet": {"id": str(outlet_id), "code": outlet["code"], "name": outlet["name"], "currency": outlet["currency"]},
+            "service_date": service_date.isoformat(),
+            "shift": shift_name,
+            "section_filter": section_code,
+            "period_local": period_local,
+            "as_of_utc": as_of_iso,
+            "metrics": {
+                "booked_covers": metric_box(value=booked_covers, numerator=booked_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
+                "walkin_covers": metric_box(value=walkin_covers, numerator=walkin_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
+                "cancellations": metric_box(value=cancellations, numerator=cancellations, denominator=None, count=cancellations, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
+                "no_shows": metric_box(value=no_shows, numerator=no_shows, denominator=None, count=no_shows, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
+                "abandoned_waits": metric_box(value=abandoned_waits, numerator=abandoned_waits, denominator=joined_waits or None, count=joined_waits, status="COMPLETE" if joined_waits > 0 else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="parties"),
+                "seat_utilization": metric_box(value=utilization, numerator=round(occupied_guest_hours, 2), denominator=available_seat_hours, count=total_seats, status=util_status, period_local=period_local, as_of_utc=as_of_iso, unit="ratio"),
+                "walkin_wait_median_min": metric_box(value=percentile(walkin_waits, 0.5), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
+                "walkin_wait_p90_min": metric_box(value=percentile(walkin_waits, 0.9), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
+                "reservation_delay_median_min": metric_box(value=percentile(res_delays, 0.5), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
+                "reservation_delay_p90_min": metric_box(value=percentile(res_delays, 0.9), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
+                "on_time_seating_pct": metric_box(value=round((len(on_time_ok) / len(on_time_eligible)) * 100.0, 2) if on_time_eligible else None, numerator=len(on_time_ok), denominator=len(on_time_eligible) or None, count=len(on_time_eligible), status="COMPLETE" if on_time_eligible else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="%"),
+                "bill_coverage_pct": metric_box(value=coverage_pct, numerator=matched_visits, denominator=total_visits_count or None, count=total_visits_count, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="%"),
+                "net_sales_paise": metric_box(value=reported_sales, numerator=reported_sales, denominator=matched_visits if bill_status != "UNAVAILABLE" else None, count=matched_visits, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
+                "avg_per_matched_cover_paise": metric_box(value=avg_per_cover, numerator=reported_sales, denominator=matched_covers or None, count=matched_covers, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
+                "sales_per_available_seat_hour_paise": metric_box(value=sales_per_seat_hr, numerator=reported_sales, denominator=available_seat_hours, count=total_seats, status=bill_status if available_seat_hours else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="paise/seat-hr"),
+            },
+            "channel_breakdown": channel_breakdown,
+            "missing_events": missing_events,
+        }
 
 
 EXPECTED_CSV_FIELDS = ["outlet_code", "visit_ref", "source", "bill_id", "revision", "net_paise", "refund_paise", "finalized"]

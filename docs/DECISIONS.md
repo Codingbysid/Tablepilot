@@ -53,6 +53,11 @@ Dated log of assumptions, environment adaptations, trade-offs, and unresolved pi
 - **Decision**: Keep `GEMINI_MODEL=gemini-helium` across `.env`, `.env.example`, and `config.py`. Upgraded `next` and `eslint-config-next` to `15.5.31` (and `@playwright/test` to `^1.51.1` to satisfy peer dependency).
 - **Affected IDs**: I02, security posture.
 
+## 2026-12-26 · Aggregator Conflict Interval Pause (Swiggy Dineout / Zomato / District)
+- **Context**: `PRD.md` F03 and `ARCHITECTURE.md` Section 4 require conflicting external promises to become visible reconciliation cases and pause new online confirmations for the affected interval without double-booking or erasing promises.
+- **Decision**: Added `external_commitments.conflict_window_utc` (`tstzrange`) on `NEEDS_REVIEW` rows. `create_guest_hold` rejects overlapping web holds with `409 INTERVAL_PAUSED_CONFLICT_REVIEW` until a host/manager resolves the conflict via `/v1/outlets/{id}/aggregators/commitments/{id}/resolve`. Discount-voucher-only payloads (`is_discount_voucher_only=true`) log without claiming table capacity.
+- **Affected IDs**: F03, M5 (Revised).
+
 ## 2026-12-26 · Open Pilot Decisions (Carried from `PRD.md`)
 - Confirm each outlet's booking sources and sync access.
 - Confirm dining times by party size and actual reset practices.

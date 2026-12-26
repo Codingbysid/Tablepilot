@@ -169,6 +169,35 @@ async def seed_outlet(
             {"id": cap_id, "oid": outlet_id, "clock": DEMO_CLOCK_UTC},
         )
 
+    # Seed M5 aggregator configs if table exists
+    has_agg = await session.scalar(text("SELECT to_regclass('public.aggregator_configs') IS NOT NULL"))
+    if has_agg:
+        import hashlib
+        settings = get_settings()
+        secrets_map = {
+            "swiggy_dineout": settings.AGGREGATOR_WEBHOOK_SECRET_SWIGGY,
+            "zomato": settings.AGGREGATOR_WEBHOOK_SECRET_ZOMATO,
+            "district": settings.AGGREGATOR_WEBHOOK_SECRET_DISTRICT,
+        }
+        for idx, (src, sec) in enumerate(secrets_map.items(), start=1):
+            aid = UUID(f"29600000-0000-0000-{code[-1]}000-{idx:012d}")
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO aggregator_configs (id, outlet_id, source, enabled, auto_confirm_when_available, webhook_secret_hash, updated_at)
+                    VALUES (:id, :oid, :src, true, true, :sh, :clock)
+                    ON CONFLICT (outlet_id, source) DO NOTHING
+                    """
+                ),
+                {
+                    "id": aid,
+                    "oid": outlet_id,
+                    "src": src,
+                    "sh": hashlib.sha256(sec.encode("utf-8")).hexdigest(),
+                    "clock": DEMO_CLOCK_UTC,
+                },
+            )
+
     # Seed staff roles
     roles = [
         ("owner", f"{staff_prefix}-owner", f"{code} Owner", None),
