@@ -1,130 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
-  API_BASE,
-  ApiError,
-  apiFetch,
-  formatIstTime,
-  newIdempotencyKey,
-} from "@/lib/api";
-import { AssistantPanel } from "@/components/AssistantPanel";
-import { WhatsAppDrawer } from "@/components/WhatsAppDrawer";
-import { AggregatorReconciliationPanel } from "@/components/AggregatorReconciliationPanel";
-
-interface FloorTable {
-  id: string;
-  label: string;
-  section_code: string;
-  section_name: string;
-  seats: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  verified_features: string[];
-  optional_attributes: string[];
-  physical_state: "READY" | "OCCUPIED" | "CLEANING" | "CLOSED";
-  status_label: string;
-  session: {
-    id: string;
-    party_size: number;
-    meal_stage: string;
-    seated_at: string;
-    elapsed_minutes: number | null;
-    expected_ready_high_utc: string | null;
-    overrun_flagged: boolean;
-    service_notes: string | null;
-    notes_acknowledged: boolean;
-    version: number;
-  } | null;
-  next_commitment: {
-    owner_type: string;
-    reference_code: string | null;
-    guest_display_name: string | null;
-    party_size: number | null;
-    local_start_label: string;
-  } | null;
-}
-
-interface FloorBooking {
-  id: string;
-  reference_code: string;
-  source: string;
-  party_size: number;
-  status: string;
-  local_time_label: string;
-  required_features: string[];
-  guest_display_name: string;
-  needs_staff_review: boolean;
-  review_reason: string | null;
-  late_minutes: number;
-  version: number;
-}
-
-interface FloorQueue {
-  id: string;
-  reference_code: string;
-  guest_display_name: string;
-  party_size: number;
-  state: string;
-  joined_local: string;
-  wait_low_minutes: number | null;
-  wait_high_minutes: number | null;
-  estimate_status: string;
-  explanation: string | null;
-  reason_codes: string[];
-  skip_count: number;
-  review_reason: string | null;
-  offer: {
-    id: string;
-    status: string;
-    expires_at: string;
-    acknowledged_at: string | null;
-    table_ids: string[];
-  } | null;
-}
-
-interface FloorSnapshot {
-  outlet: { id: string; code: string; slug: string; name: string; timezone: string; sales_paused: boolean };
-  revision: number;
-  as_of_utc: string;
-  local_as_of: string;
-  local_view: string;
-  at_offset_minutes: number;
-  read_only_forecast: boolean;
-  actor_role: string;
-  tables: FloorTable[];
-  bookings: FloorBooking[];
-  queue: FloorQueue[];
-  alerts: { type: string; severity: string; message: string; table_label?: string }[];
-}
-
-interface Recommendation {
-  action: string;
-  range_minutes: [number, number] | null;
-  reasons: string[];
-  explanation: string;
-  candidate_labels: string[];
-}
-
-function stateFill(state: FloorTable["physical_state"], hasBooking: boolean): string {
-  if (state === "CLOSED") return "#e5e7eb";
-  if (state === "CLEANING") return "#fef3c7";
-  if (state === "OCCUPIED") return "#fee2e2";
-  if (hasBooking) return "#dbeafe";
-  return "#dcfce7";
-}
-
-function stateStroke(state: FloorTable["physical_state"], hasBooking: boolean): string {
-  if (state === "CLOSED") return "#6b7280";
-  if (state === "CLEANING") return "#b45309";
-  if (state === "OCCUPIED") return "#b91c1c";
-  if (hasBooking) return "#1d4ed8";
-  return "#15803d";
-}
+  AlertTriangle,
+  CalendarPlus,
+  Clock,
+  LayoutGrid,
+  Plus,
+  Search,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { API_BASE, ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
+import type {
+  FloorSnapshot,
+  Recommendation,
+  SelectedParty,
+} from "@/lib/workspaceTypes";
+import { ApplicationShell } from "@/components/workspace/ApplicationShell";
+import type { SyncState } from "@/components/workspace/ConnectionStatus";
+import { FloorCanvas } from "@/components/workspace/FloorCanvas";
+import { PartyCard } from "@/components/workspace/PartyCard";
+import { ContextPanel } from "@/components/workspace/ContextPanel";
+import { ExternalConflictsBanner } from "@/components/workspace/ExternalConflictsBanner";
+import { SearchCommand } from "@/components/workspace/SearchCommand";
+import {
+  AddWalkInSheet,
+  NewReservationSheet,
+} from "@/components/workspace/QuickEntryModals";
+import { MetricCard } from "@/components/ui/MetricCard";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
+import { LoadingState } from "@/components/ui/LoadingState";
 
 export default function HostFloorPage() {
   const params = useParams<{ outletId: string }>();
@@ -133,33 +43,59 @@ export default function HostFloorPage() {
   const [snapshot, setSnapshot] = useState<FloorSnapshot | null>(null);
   const [rec, setRec] = useState<Recommendation | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [selectedPartyRef, setSelectedPartyRef] = useState<{
+    kind: "booking" | "queue";
+    id: string;
+  } | null>(null);
+  const [leftTab, setLeftTab] = useState<"arrivals" | "waiting" | "issues">("arrivals");
+  const [railQuery, setRailQuery] = useState("");
   const [offsetMin, setOffsetMin] = useState(0);
-  const [syncState, setSyncState] = useState<"live" | "polling" | "stale">("polling");
+  const [syncState, setSyncState] = useState<SyncState>("polling");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const [showPhoneForm, setShowPhoneForm] = useState(false);
-  const [phoneName, setPhoneName] = useState("");
-  const [phoneSize, setPhoneSize] = useState(2);
-  const [phoneTime, setPhoneTime] = useState("20:30");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [walkInOpen, setWalkInOpen] = useState(false);
+  const [newResOpen, setNewResOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  const loadFloor = useCallback(async () => {
-    try {
-      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor?at_offset_minutes=${offsetMin}`);
-      setSnapshot(fl.data);
-      setAuthRequired(false);
-      setErrorMsg(null);
-      setSyncState((prev) => (prev === "live" ? "live" : "polling"));
-      setSelectedTableId((prev) => prev || fl.data.tables[0]?.id || null);
+  const reqSeqRef = useRef(0);
+
+  const loadRecommendation = useCallback(
+    async (party: SelectedParty | null) => {
       try {
-        const rc = await apiFetch<Recommendation>(`/outlets/${outletId}/recommendations`);
+        const qs = new URLSearchParams();
+        if (party?.kind === "queue") qs.set("queue_entry_id", party.item.id);
+        if (party?.kind === "booking") qs.set("booking_id", party.item.id);
+        const path = `/outlets/${outletId}/recommendations${qs.toString() ? `?${qs}` : ""}`;
+        const rc = await apiFetch<Recommendation>(path);
         setRec(rc.data);
       } catch {
         setRec(null);
       }
+    },
+    [outletId]
+  );
+
+  const loadFloor = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
+    try {
+      const fl = await apiFetch<FloorSnapshot>(
+        `/outlets/${outletId}/floor?at_offset_minutes=${offsetMin}`
+      );
+      if (seq !== reqSeqRef.current) return;
+      setSnapshot(fl.data);
+      setAuthRequired(false);
+      setErrorMsg(null);
+      setLastSyncedAt(new Date().toISOString());
+      setSyncState((prev) => (prev === "live" ? "live" : "polling"));
+      setRefreshTick((t) => t + 1);
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       setSyncState("stale");
       if (err instanceof ApiError && err.status === 401) {
         setAuthRequired(true);
@@ -176,20 +112,35 @@ export default function HostFloorPage() {
     void loadFloor();
   }, [loadFloor]);
 
+  const selectedParty: SelectedParty | null = useMemo(() => {
+    if (!selectedPartyRef || !snapshot) return null;
+    if (selectedPartyRef.kind === "booking") {
+      const b = snapshot.bookings.find((item) => item.id === selectedPartyRef.id);
+      return b ? { kind: "booking", item: b } : null;
+    }
+    const q = snapshot.queue.find((item) => item.id === selectedPartyRef.id);
+    return q ? { kind: "queue", item: q } : null;
+  }, [selectedPartyRef, snapshot]);
+
+  useEffect(() => {
+    if (!snapshot || authRequired) return;
+    void loadRecommendation(selectedParty);
+  }, [snapshot?.revision, selectedPartyRef?.kind, selectedPartyRef?.id, loadRecommendation, authRequired]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep SSE transport separate from snapshot freshness; release cleanly on unmount
   useEffect(() => {
     let es: EventSource | null = null;
     try {
       es = new EventSource(`${API_BASE}/outlets/${outletId}/events`, {
         withCredentials: true,
       });
-      es.onopen = () => {
-        setSyncState((prev) => (prev === "stale" ? "polling" : prev));
-      };
       es.onmessage = () => {
         setSyncState("live");
         void loadFloor();
       };
-      es.onerror = () => setSyncState((prev) => (prev === "stale" ? "stale" : "polling"));
+      es.onerror = () => {
+        setSyncState((prev) => (prev === "stale" ? "stale" : "polling"));
+      };
     } catch {
       setSyncState("polling");
     }
@@ -202,7 +153,23 @@ export default function HostFloorPage() {
     };
   }, [outletId, loadFloor]);
 
-  const runAction = async (action: string, payload: Record<string, unknown>, ifMatch?: number) => {
+  // Cmd/Ctrl+K shortcut for global search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const runAction = async (
+    action: string,
+    payload: Record<string, unknown>,
+    ifMatch?: number
+  ): Promise<boolean> => {
     setBusy(true);
     setErrorMsg(null);
     setActionMsg(null);
@@ -215,600 +182,476 @@ export default function HostFloorPage() {
       });
       setActionMsg(`Completed: ${action.replaceAll("_", " ")}`);
       await loadFloor();
+      return true;
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Action rejected.");
+      setErrorMsg(err instanceof ApiError ? err.message : "Action could not be completed.");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const advanceClock = async (minutes: number) => {
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      await apiFetch(`/outlets/${outletId}/demo-clock`, {
-        method: "POST",
-        body: JSON.stringify({ advance_minutes: minutes }),
-      });
-      await loadFloor();
-    } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Clock update failed.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Summary metrics derived solely from authoritative snapshot (never invented zeros)
+  const metrics = useMemo(() => {
+    if (!snapshot) return null;
+    const totalTables = snapshot.tables.length;
+    const occupiedTables = snapshot.tables.filter((t) => t.physical_state === "OCCUPIED").length;
+    const seatedCovers = snapshot.tables.reduce(
+      (sum, t) => sum + (t.session ? t.session.party_size : 0),
+      0
+    );
+    const totalSeats = snapshot.tables.reduce((sum, t) => sum + t.seats, 0);
+    const waitingParties = snapshot.queue.filter(
+      (q) => q.state === "WAITING" || q.state === "OFFERED"
+    ).length;
+    const nowMs = new Date(snapshot.as_of_utc).getTime();
+    const upcoming30 = snapshot.bookings.filter((b) => {
+      if (b.status !== "CONFIRMED" && b.status !== "CHECKED_IN") return false;
+      const diffMin = (new Date(b.scheduled_start_utc).getTime() - nowMs) / 60000;
+      return diffMin >= -15 && diffMin <= 30;
+    }).length;
+    const needsAttention = snapshot.tables.filter(
+      (t) =>
+        t.physical_state === "CLEANING" ||
+        t.physical_state === "CLOSED" ||
+        Boolean(t.session?.overrun_flagged)
+    ).length;
+    const estWait =
+      !rec?.has_active_target
+        ? "—"
+        : rec.action === "SEAT_NOW" ||
+            (rec.range_minutes && rec.range_minutes[0] === 0 && rec.range_minutes[1] === 0)
+          ? "Seat now"
+          : rec.range_minutes
+            ? `${rec.range_minutes[0]}–${rec.range_minutes[1]}m`
+            : "Checking";
+    return {
+      totalTables,
+      occupiedTables,
+      seatedCovers,
+      totalSeats,
+      waitingParties,
+      upcoming30,
+      needsAttention,
+      estWait,
+    };
+  }, [snapshot, rec]);
 
-  const resetDemo = async () => {
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      await apiFetch(`/outlets/${outletId}/demo-reset`, { method: "POST" });
-      setActionMsg("Demo fixture reset to 19:30 IST.");
-      await loadFloor();
-    } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Reset failed.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitPhoneBooking = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const iso = new Date(`2027-01-09T${phoneTime}:00+05:30`).toISOString();
-    await runAction("staff_booking", {
-      source: "PHONE",
-      guest_display_name: phoneName.trim(),
-      party_size: phoneSize,
-      start_utc: iso,
-      required_features: [],
-      optional_preferences: [],
-    });
-    setPhoneName("");
-    setShowPhoneForm(false);
-  };
+  const rq = railQuery.trim().toLowerCase();
+  const filteredBookings = useMemo(
+    () =>
+      (snapshot?.bookings || []).filter(
+        (b) =>
+          !rq ||
+          b.guest_display_name.toLowerCase().includes(rq) ||
+          b.reference_code.toLowerCase().includes(rq)
+      ),
+    [snapshot?.bookings, rq]
+  );
+  const filteredQueue = useMemo(
+    () =>
+      (snapshot?.queue || []).filter(
+        (q) =>
+          !rq ||
+          q.guest_display_name.toLowerCase().includes(rq) ||
+          q.reference_code.toLowerCase().includes(rq)
+      ),
+    [snapshot?.queue, rq]
+  );
 
   const selectedTable = snapshot?.tables.find((t) => t.id === selectedTableId) || null;
-  const writesDisabled = busy || authRequired || syncState === "stale" || !snapshot || Boolean(snapshot.read_only_forecast);
+  const writesDisabled =
+    busy ||
+    authRequired ||
+    syncState === "stale" ||
+    !snapshot ||
+    Boolean(snapshot.read_only_forecast);
+
+  const selectTable = (tableId: string) => {
+    setSelectedTableId(tableId);
+    if (!selectedParty && typeof window !== "undefined" && window.innerWidth < 1280) {
+      setMobileDrawerOpen(true);
+    }
+  };
+
+  const selectParty = (party: SelectedParty) => {
+    setSelectedPartyRef({ kind: party.kind, id: party.item.id });
+    if (party.kind === "booking" && party.item.assigned_table_ids?.[0]) {
+      setSelectedTableId(party.item.assigned_table_ids[0]);
+    } else if (party.kind === "queue" && party.item.offer?.table_ids?.[0]) {
+      setSelectedTableId(party.item.offer.table_ids[0]);
+    } else {
+      setSelectedTableId(null);
+    }
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
+      setMobileDrawerOpen(true);
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedPartyRef(null);
+    setSelectedTableId(null);
+    setMobileDrawerOpen(false);
+  };
+
+  const defaultServiceDate =
+    snapshot?.current_shift?.service_date || new Date().toISOString().slice(0, 10);
 
   return (
-    <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="rounded bg-stone-900 px-2 py-0.5 text-xs font-bold text-white">
-              {snapshot?.outlet.code || "..."}
-            </span>
-            <h1 className="text-xl font-bold text-stone-900">
-              {snapshot?.outlet.name || "Host Floor"}
-            </h1>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                syncState === "live"
-                  ? "bg-brand-100 text-brand-800"
-                  : syncState === "polling"
-                    ? "bg-amber-100 text-amber-900"
-                    : "bg-red-100 text-red-900"
-              }`}
-            >
-              {syncState === "live" ? "Live" : syncState === "polling" ? "Polling 10s" : "Stale sync"}
-            </span>
+    <ApplicationShell
+      outletId={outletId}
+      outletCode={snapshot?.outlet.code || ""}
+      outletName={snapshot?.outlet.name || "Live Floor"}
+      organizationName={snapshot?.organization_name}
+      role={snapshot?.actor_role}
+      localTimeIso={snapshot?.as_of_utc || null}
+      shiftName={snapshot?.current_shift?.name || "Dinner"}
+      offsetMinutes={offsetMin}
+      onOffsetChange={setOffsetMin}
+      syncState={syncState}
+      lastSyncedAt={lastSyncedAt}
+      onRetry={() => void loadFloor()}
+      alerts={snapshot?.alerts || []}
+      demoFeaturesEnabled={Boolean(snapshot?.demo_features_enabled)}
+      authRequired={authRequired}
+      onOpenSearch={() => setSearchOpen(true)}
+      onDataChanged={() => void loadFloor()}
+      fullBleed
+    >
+      {!snapshot && !errorMsg ? (
+        <LoadingState label="Loading live floor…" />
+      ) : (
+        <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
+          {/* Operational Summary Strip & Primary Actions */}
+          <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center">
+            <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <MetricCard
+                label="Occupied"
+                value={metrics ? `${metrics.occupiedTables} / ${metrics.totalTables}` : "—"}
+                icon={<LayoutGrid className="h-3.5 w-3.5" />}
+                tone="info"
+              />
+              <MetricCard
+                label="Seated Covers"
+                value={metrics ? `${metrics.seatedCovers} / ${metrics.totalSeats}` : "—"}
+                icon={<Users className="h-3.5 w-3.5" />}
+              />
+              <MetricCard
+                label="Waiting"
+                value={metrics ? String(metrics.waitingParties) : "—"}
+                icon={<Clock className="h-3.5 w-3.5" />}
+                tone={metrics && metrics.waitingParties > 0 ? "warning" : "neutral"}
+              />
+              <MetricCard
+                label="Arrivals (30m)"
+                value={metrics ? String(metrics.upcoming30) : "—"}
+                tone="neutral"
+              />
+              <MetricCard
+                label="Attention"
+                value={metrics ? String(metrics.needsAttention) : "—"}
+                icon={<AlertTriangle className="h-3.5 w-3.5" />}
+                tone={metrics && metrics.needsAttention > 0 ? "danger" : "neutral"}
+              />
+              <MetricCard
+                label="Est. Wait"
+                value={metrics ? metrics.estWait : "—"}
+                tone="brand"
+              />
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <ActionButton
+                variant="primary"
+                size="md"
+                disabled={writesDisabled}
+                icon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setWalkInOpen(true)}
+              >
+                Add Walk-in
+              </ActionButton>
+              <ActionButton
+                variant="secondary"
+                size="md"
+                disabled={writesDisabled}
+                icon={<CalendarPlus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setNewResOpen(true)}
+              >
+                New Reservation
+              </ActionButton>
+              <ActionButton
+                variant="secondary"
+                size="md"
+                icon={<Search className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setSearchOpen(true)}
+              >
+                Search
+              </ActionButton>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-stone-600">
-            Rev {snapshot?.revision ?? "—"} · Clock:{" "}
-            <strong data-testid="outlet-clock">
-              {snapshot ? `${formatIstTime(snapshot.as_of_utc)} IST` : "—"}
-            </strong>{" "}
-            {snapshot?.read_only_forecast && (
-              <span className="ml-1 rounded bg-blue-100 px-2 py-0.5 font-semibold text-blue-900">
-                READ-ONLY FORECAST (+{offsetMin}m)
-              </span>
-            )}
-          </p>
-        </div>
 
-        <nav aria-label="Staff navigation" className="flex flex-wrap gap-2 text-xs font-medium">
-          <Link href={`/staff/${outletId}/server`} className="rounded-lg border border-stone-300 bg-white px-3 py-2 hover:bg-stone-50">
-            Server View
-          </Link>
-          <Link href={`/staff/${outletId}/editor`} className="rounded-lg border border-stone-300 bg-white px-3 py-2 hover:bg-stone-50">
-            Floor Editor
-          </Link>
-          <Link href={`/staff/${outletId}/owner`} className="rounded-lg border border-stone-300 bg-white px-3 py-2 hover:bg-stone-50">
-            Owner Dashboard
-          </Link>
-          <Link href="/staff/login" className="rounded-lg border border-stone-300 bg-white px-3 py-2 hover:bg-stone-50">
-            Switch Outlet/Role
-          </Link>
-        </nav>
-      </header>
+          {syncState === "stale" && (
+            <ErrorState
+              title="Offline or stale sync"
+              description="Authoritative floor data could not be refreshed. Updates are paused until connection returns."
+              action={
+                <ActionButton variant="secondary" size="sm" onClick={() => void loadFloor()}>
+                  Retry sync
+                </ActionButton>
+              }
+            />
+          )}
 
-      {/* Demo Clock Bar (non-production only) */}
-      <section
-        aria-label="Demo clock controls"
-        className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs"
-      >
-        <span className="font-semibold text-amber-900">Demo Clock:</span>
-        <button type="button" disabled={busy} onClick={() => advanceClock(5)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-40">
-          +5 min
-        </button>
-        <button type="button" disabled={busy} onClick={() => advanceClock(10)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-40">
-          +10 min
-        </button>
-        <button type="button" disabled={busy} onClick={() => advanceClock(2)} className="rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-40">
-          +2 min
-        </button>
-        <button type="button" disabled={busy} onClick={resetDemo} className="ml-auto rounded border border-red-300 bg-white px-2.5 py-1 font-medium text-red-800 hover:bg-red-50 disabled:opacity-40">
-          Reset Fixture (19:30)
-        </button>
-      </section>
+          {errorMsg && syncState !== "stale" && !authRequired && (
+            <ErrorState title="Action blocked" description={errorMsg} />
+          )}
 
-      {syncState === "stale" && (
-        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-medium text-red-900">
-          Stale sync — authoritative state unavailable. Writes are temporarily disabled.
+          {actionMsg && (
+            <div
+              role="status"
+              className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-medium text-brand-900"
+            >
+              {actionMsg}
+            </div>
+          )}
+
+          <ExternalConflictsBanner
+            outletId={outletId}
+            refreshKey={refreshTick}
+            onResolved={() => void loadFloor()}
+          />
+
+          {/* Three-Panel Operational Workspace */}
+          <div className="grid flex-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)_330px]">
+            {/* Left Panel: Arrivals, Waiting, Issues */}
+            <aside
+              aria-label="Arrivals, waitlist, and issues"
+              className="flex max-h-[420px] flex-col rounded-panel border border-tp-border bg-white shadow-subtle lg:max-h-[calc(100vh-220px)]"
+            >
+              <div
+                role="tablist"
+                aria-label="Guest lists"
+                className="grid grid-cols-3 border-b border-tp-border p-1"
+              >
+                {(
+                  [
+                    ["arrivals", "Arrivals", snapshot?.bookings.length ?? 0],
+                    ["waiting", "Waiting", snapshot?.queue.length ?? 0],
+                    ["issues", "Issues", snapshot?.alerts.length ?? 0],
+                  ] as const
+                ).map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    role="tab"
+                    type="button"
+                    aria-selected={leftTab === key}
+                    onClick={() => setLeftTab(key)}
+                    className={`min-h-[34px] rounded-lg px-2 text-xs font-semibold transition ${
+                      leftTab === key
+                        ? "bg-tp-sidebar text-white"
+                        : "text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+                    }`}
+                  >
+                    {label} ({snapshot ? count : "—"})
+                  </button>
+                ))}
+              </div>
+
+              {leftTab !== "issues" && (
+                <div className="border-b border-tp-border p-2">
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-tp-muted"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={railQuery}
+                      onChange={(e) => setRailQuery(e.target.value)}
+                      placeholder="Filter name or ref…"
+                      aria-label="Filter guest list"
+                      className="min-h-[34px] w-full rounded-lg border border-tp-border bg-tp-subtle/50 pl-8 pr-2.5 text-xs text-tp-ink"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
+                {leftTab === "arrivals" &&
+                  (filteredBookings.length === 0 ? (
+                    <EmptyState
+                      title="No reservations"
+                      description="Upcoming confirmed reservations will appear here."
+                    />
+                  ) : (
+                    filteredBookings.map((b) => (
+                      <PartyCard
+                        key={b.id}
+                        kind="booking"
+                        booking={b}
+                        selected={selectedParty?.kind === "booking" && selectedParty.item.id === b.id}
+                        onSelect={() => selectParty({ kind: "booking", item: b })}
+                      />
+                    ))
+                  ))}
+
+                {leftTab === "waiting" &&
+                  (filteredQueue.length === 0 ? (
+                    <EmptyState
+                      title="Waitlist is clear"
+                      description="No walk-in parties are waiting right now."
+                      action={
+                        <ActionButton
+                          size="sm"
+                          variant="primary"
+                          icon={<Plus className="h-3.5 w-3.5" />}
+                          disabled={writesDisabled}
+                          onClick={() => setWalkInOpen(true)}
+                        >
+                          Add Walk-in
+                        </ActionButton>
+                      }
+                    />
+                  ) : (
+                    filteredQueue.map((q) => (
+                      <PartyCard
+                        key={q.id}
+                        kind="queue"
+                        queueEntry={q}
+                        selected={selectedParty?.kind === "queue" && selectedParty.item.id === q.id}
+                        onSelect={() => selectParty({ kind: "queue", item: q })}
+                      />
+                    ))
+                  ))}
+
+                {leftTab === "issues" &&
+                  ((snapshot?.alerts.length || 0) === 0 ? (
+                    <EmptyState
+                      title="All clear"
+                      description="No active service issues or overruns."
+                    />
+                  ) : (
+                    snapshot?.alerts.map((a, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded-card border p-2.5 text-xs ${
+                          a.severity === "high"
+                            ? "border-red-200 bg-red-50 text-red-900"
+                            : "border-amber-200 bg-amber-50 text-amber-950"
+                        }`}
+                      >
+                        <p className="font-semibold">{a.title || a.table_label || "Alert"}</p>
+                        <p className="mt-0.5">{a.message}</p>
+                        {a.recommended_action && (
+                          <p className="mt-1 font-medium">Next: {a.recommended_action}</p>
+                        )}
+                      </div>
+                    ))
+                  ))}
+              </div>
+            </aside>
+
+            {/* Centre Panel: Interactive Floor Canvas */}
+            <section className="min-w-0">
+              <FloorCanvas
+                sections={snapshot?.sections || []}
+                tables={snapshot?.tables || []}
+                selectedTableId={selectedTableId}
+                recommendedTableIds={
+                  selectedParty ? rec?.compatible_table_ids || rec?.candidate_table_ids || [] : []
+                }
+                dimIncompatible={Boolean(selectedParty?.kind === "queue")}
+                onSelectTable={selectTable}
+                readOnlyNotice={
+                  snapshot?.read_only_forecast
+                    ? `Previewing upcoming commitments (+${offsetMin}m). Seating actions are paused until you return to live view.`
+                    : null
+                }
+              />
+            </section>
+
+            {/* Right Panel: Contextual Actions (Desktop XL+) */}
+            <aside
+              aria-label="Contextual actions"
+              className="hidden flex-col rounded-panel border border-tp-border bg-white p-4 shadow-subtle xl:flex"
+            >
+              <ContextPanel
+                selectedTable={selectedTable}
+                selectedParty={selectedParty}
+                tables={snapshot?.tables || []}
+                alerts={snapshot?.alerts || []}
+                recommendation={rec}
+                role={snapshot?.actor_role || "host"}
+                writesDisabled={writesDisabled}
+                busy={busy}
+                onClearSelection={clearSelection}
+                onSelectTable={setSelectedTableId}
+                onRunAction={runAction}
+              />
+            </aside>
+          </div>
         </div>
       )}
-      {authRequired && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-          Staff sign-in required.{" "}
-          <Link href="/staff/login" className="font-semibold underline">
-            Sign in again
-          </Link>
-        </div>
-      )}
-      {errorMsg && !authRequired && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-          {errorMsg}
-        </div>
-      )}
-      {actionMsg && (
-        <div role="status" className="rounded-lg border border-brand-200 bg-brand-50 p-2.5 text-sm text-brand-900">
-          {actionMsg}
-        </div>
-      )}
 
-      {/* Alerts panel */}
-      {snapshot && snapshot.alerts.length > 0 && (
-        <section aria-label="Service alerts" className="space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 p-3">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-amber-900">
-            Active Alerts ({snapshot.alerts.length})
-          </h2>
-          {snapshot.alerts.map((a, i) => (
-            <p key={i} className="text-xs text-amber-950">
-              <strong>[{a.type}]</strong> {a.message}
-            </p>
-          ))}
-        </section>
-      )}
+      {/* Tablet / Mobile contextual drawer */}
+      <div className="xl:hidden">
+        <BottomSheet
+          open={mobileDrawerOpen && Boolean(selectedParty || selectedTable)}
+          title={
+            selectedParty
+              ? selectedParty.kind === "booking"
+                ? selectedParty.item.guest_display_name
+                : selectedParty.item.guest_display_name
+              : selectedTable
+                ? `Table ${selectedTable.label}`
+                : "Details"
+          }
+          onClose={() => setMobileDrawerOpen(false)}
+        >
+          <ContextPanel
+            selectedTable={selectedTable}
+            selectedParty={selectedParty}
+            tables={snapshot?.tables || []}
+            alerts={snapshot?.alerts || []}
+            recommendation={rec}
+            role={snapshot?.actor_role || "host"}
+            writesDisabled={writesDisabled}
+            busy={busy}
+            onClearSelection={clearSelection}
+            onSelectTable={setSelectedTableId}
+            onRunAction={runAction}
+          />
+        </BottomSheet>
+      </div>
 
-      <AssistantPanel
-        endpoint={`/outlets/${outletId}/assistant`}
-        title="Ask TablePilot AI (Floor Assistant)"
-        placeholder="e.g. Why can't we seat a walk-in of 4 right now?"
-        helperText="Tenant-scoped read-only summary with guest contact details redacted. Use floor controls for actions."
+      <SearchCommand
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        tables={snapshot?.tables || []}
+        bookings={snapshot?.bookings || []}
+        queue={snapshot?.queue || []}
+        onSelectTable={selectTable}
+        onSelectBooking={(b) => selectParty({ kind: "booking", item: b })}
+        onSelectQueue={(q) => selectParty({ kind: "queue", item: q })}
       />
 
-      <WhatsAppDrawer outletId={outletId} onChanged={() => void loadFloor()} />
-
-      <AggregatorReconciliationPanel outletId={outletId} onChanged={() => void loadFloor()} />
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* Floor SVG + Slider + Keyboard-accessible Table List */}
-        <section className="space-y-4 lg:col-span-2">
-          <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-stone-900">Floor Plan (SVG)</h2>
-              <label className="flex items-center gap-2 text-xs text-stone-700">
-                <span>90m forecast slider:</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={90}
-                  step={15}
-                  value={offsetMin}
-                  onChange={(e) => setOffsetMin(Number(e.target.value))}
-                  aria-label="Forecast time slider in minutes"
-                  className="w-32"
-                />
-                <span className="font-mono font-semibold">+{offsetMin}m</span>
-              </label>
-            </div>
-
-            <svg
-              viewBox="0 0 520 270"
-              role="img"
-              aria-label="Restaurant floor plan showing tables T1 to T4"
-              className="w-full rounded-lg border border-stone-200 bg-stone-50"
-            >
-              {snapshot?.tables.map((t) => {
-                const isSel = t.id === selectedTableId;
-                const hasBooking = Boolean(t.next_commitment);
-                return (
-                  <g
-                    key={t.id}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`${t.label}, ${t.seats} seats, ${t.physical_state}, ${t.status_label}`}
-                    onClick={() => setSelectedTableId(t.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelectedTableId(t.id);
-                      }
-                    }}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <rect
-                      x={t.x}
-                      y={t.y}
-                      width={t.width}
-                      height={t.height}
-                      rx={10}
-                      fill={stateFill(t.physical_state, hasBooking)}
-                      stroke={isSel ? "#1c1917" : stateStroke(t.physical_state, hasBooking)}
-                      strokeWidth={isSel ? 3 : 1.5}
-                    />
-                    <text
-                      x={t.x + t.width / 2}
-                      y={t.y + 24}
-                      textAnchor="middle"
-                      fontSize="13"
-                      fontWeight="700"
-                      fill="#1c1917"
-                    >
-                      {t.label} ({t.seats})
-                    </text>
-                    <text
-                      x={t.x + t.width / 2}
-                      y={t.y + 42}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fill="#44403c"
-                    >
-                      {t.physical_state}
-                    </text>
-                    <text
-                      x={t.x + t.width / 2}
-                      y={t.y + 58}
-                      textAnchor="middle"
-                      fontSize="9"
-                      fill="#1e3a8a"
-                    >
-                      {t.verified_features.includes("step_free")
-                        ? "Step-free"
-                        : t.section_code}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-
-            {/* Equivalent Keyboard-accessible Table List synced to same state */}
-            <div className="mt-4">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-stone-600">
-                Table List (Keyboard-Accessible)
-              </h3>
-              <ul className="divide-y divide-stone-100 rounded-lg border border-stone-200">
-                {snapshot?.tables.map((t) => (
-                  <li key={t.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedTableId(t.id)}
-                      className={`flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition hover:bg-stone-50 ${
-                        t.id === selectedTableId ? "bg-brand-50 font-semibold" : ""
-                      }`}
-                    >
-                      <span>
-                        <strong>{t.label}</strong> · {t.seats} seats · {t.section_name}
-                        {t.verified_features.includes("step_free") && (
-                          <span className="ml-2 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-800">
-                            Verified Step-Free
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-xs text-stone-700">
-                        <strong className="mr-2 uppercase">{t.physical_state}</strong>
-                        {t.status_label}
-                        {t.session && ` · ${t.session.meal_stage} (${t.session.elapsed_minutes}m)`}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          {/* Selected Table Detail & Actions */}
-          {selectedTable && (
-            <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-stone-900">
-                    {selectedTable.label} · {selectedTable.seats} seats · {selectedTable.physical_state}
-                  </h2>
-                  <p className="text-xs text-stone-600">{selectedTable.status_label}</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={writesDisabled}
-                  onClick={() =>
-                    runAction("emergency_closure", {
-                      table_id: selectedTable.id,
-                      reason: "Spill / maintenance",
-                    })
-                  }
-                  className="rounded border border-stone-300 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-50 disabled:opacity-40"
-                >
-                  Emergency Close
-                </button>
-              </div>
-
-              {selectedTable.session && (
-                <div className="mt-3 flex flex-wrap gap-2 border-t border-stone-100 pt-3">
-                  {selectedTable.session.service_notes && !selectedTable.session.notes_acknowledged && (
-                    <button
-                      type="button"
-                      disabled={writesDisabled}
-                      onClick={() => runAction("acknowledge_notes", { session_id: selectedTable.session!.id })}
-                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-40"
-                    >
-                      Acknowledge Note: {selectedTable.session.service_notes}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={writesDisabled}
-                    onClick={() =>
-                      runAction(
-                        "update_meal_stage",
-                        { session_id: selectedTable.session!.id, meal_stage: "PAYMENT" },
-                        selectedTable.session!.version
-                      )
-                    }
-                    className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium disabled:opacity-40"
-                  >
-                    Mark Payment
-                  </button>
-                  {selectedTable.physical_state !== "CLEANING" && (
-                    <button
-                      type="button"
-                      disabled={writesDisabled}
-                      onClick={() =>
-                        runAction("mark_departed", { session_id: selectedTable.session!.id })
-                      }
-                      className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-40"
-                    >
-                      Guests left ({selectedTable.label})
-                    </button>
-                  )}
-                  {selectedTable.physical_state === "CLEANING" && (
-                    <button
-                      type="button"
-                      disabled={writesDisabled}
-                      onClick={() =>
-                        runAction("reset_table", { session_id: selectedTable.session!.id })
-                      }
-                      className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-800 disabled:opacity-40"
-                    >
-                      Table ready ({selectedTable.label})
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* Right rail: Recommendation + Queue + Bookings */}
-        <aside className="space-y-4">
-          {rec && (
-            <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-              <h2 className="text-xs font-bold uppercase tracking-wide text-stone-600">
-                Recommendation (P0 Rules)
-              </h2>
-              <p className="mt-1 text-base font-bold text-stone-900">
-                {rec.action}
-                {rec.range_minutes ? ` · ${rec.range_minutes[0]}–${rec.range_minutes[1]} min` : ""}
-              </p>
-              <p className="mt-1 text-xs text-stone-700">{rec.explanation}</p>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {rec.reasons.map((r) => (
-                  <span key={r} className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] text-stone-700">
-                    {r}
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Queue */}
-          <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-            <h2 className="text-sm font-bold text-stone-900">
-              Walk-in Queue ({snapshot ? snapshot.queue.length : "—"})
-            </h2>
-            <div className="mt-2 space-y-2.5">
-              {!snapshot && (
-                <p className="text-xs text-stone-500">Queue unavailable until the floor snapshot loads.</p>
-              )}
-              {snapshot?.queue.length === 0 && (
-                <p className="text-xs text-stone-500">No parties waiting.</p>
-              )}
-              {snapshot?.queue.map((q) => (
-                <div key={q.id} className="rounded-lg border border-stone-200 p-2.5 text-xs">
-                  <div className="flex items-center justify-between font-semibold text-stone-900">
-                    <span>
-                      {q.guest_display_name} ({q.party_size})
-                    </span>
-                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px]">
-                      {q.state}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-stone-600">{q.explanation}</p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {q.state === "WAITING" && selectedTable && (
-                      <button
-                        type="button"
-                        disabled={writesDisabled}
-                        onClick={() =>
-                          runAction("issue_offer", {
-                            queue_entry_id: q.id,
-                            table_id: selectedTable.id,
-                          })
-                        }
-                        className="rounded bg-brand-700 px-2 py-1 font-semibold text-white disabled:opacity-40"
-                      >
-                        Offer {selectedTable.label}
-                      </button>
-                    )}
-                    {q.state === "OFFERED" && (
-                      <button
-                        type="button"
-                        disabled={writesDisabled}
-                        onClick={() =>
-                          runAction("seat_queue", {
-                            queue_entry_id: q.id,
-                          })
-                        }
-                        className="rounded bg-brand-700 px-2 py-1 font-semibold text-white disabled:opacity-40"
-                      >
-                        Seat Offered Party
-                      </button>
-                    )}
-                    {q.state === "REVIEW" && (
-                      <button
-                        type="button"
-                        disabled={writesDisabled}
-                        onClick={() => runAction("queue_requeue", { queue_entry_id: q.id })}
-                        className="rounded border border-stone-300 px-2 py-1 font-medium disabled:opacity-40"
-                      >
-                        Requeue
-                      </button>
-                    )}
-                    {q.state === "WAITING" && selectedTable && (
-                      <button
-                        type="button"
-                        disabled={writesDisabled}
-                        onClick={() =>
-                          runAction("seat_queue", {
-                            queue_entry_id: q.id,
-                            table_id: selectedTable.id,
-                          })
-                        }
-                        className="rounded border border-stone-300 px-2 py-1 font-medium disabled:opacity-40"
-                      >
-                        Seat at {selectedTable.label}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Bookings */}
-          <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-stone-900">
-                Upcoming Bookings ({snapshot ? snapshot.bookings.length : "—"})
-              </h2>
-              <button
-                type="button"
-                disabled={writesDisabled}
-                onClick={() => setShowPhoneForm((v) => !v)}
-                className="rounded border border-brand-600 px-2 py-1 text-[11px] font-semibold text-brand-700 disabled:opacity-40"
-              >
-                + Phone Booking
-              </button>
-            </div>
-
-            {showPhoneForm && (
-              <form onSubmit={submitPhoneBooking} className="mt-2 space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-xs">
-                <input
-                  type="text"
-                  required
-                  placeholder="Guest name"
-                  value={phoneName}
-                  onChange={(e) => setPhoneName(e.target.value)}
-                  className="w-full rounded border border-stone-300 bg-white px-2 py-1.5"
-                />
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={8}
-                    value={phoneSize}
-                    onChange={(e) => setPhoneSize(Number(e.target.value))}
-                    className="w-20 rounded border border-stone-300 bg-white px-2 py-1.5"
-                  />
-                  <input
-                    type="time"
-                    value={phoneTime}
-                    onChange={(e) => setPhoneTime(e.target.value)}
-                    className="flex-1 rounded border border-stone-300 bg-white px-2 py-1.5"
-                  />
-                </div>
-                <button type="submit" disabled={busy} className="w-full rounded bg-brand-700 py-1.5 font-semibold text-white">
-                  Save Phone Booking
-                </button>
-              </form>
-            )}
-
-            <div className="mt-2 space-y-2">
-              {snapshot?.bookings.map((b) => (
-                <div key={b.id} className="rounded-lg border border-stone-200 p-2.5 text-xs">
-                  <div className="flex items-center justify-between font-semibold text-stone-900">
-                    <span>
-                      {b.guest_display_name} ({b.party_size})
-                    </span>
-                    <span className="font-mono text-[10px] text-stone-600">{b.local_time_label}</span>
-                  </div>
-                  <p className="text-[11px] text-stone-600">
-                    {b.reference_code} ·{" "}
-                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-stone-800">
-                      {b.source.replace("_", " ")}
-                    </span>{" "}
-                    · {b.status}
-                    {b.required_features.includes("step_free") && " · STEP-FREE"}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {b.status === "CONFIRMED" && (
-                      <button
-                        type="button"
-                        disabled={writesDisabled}
-                        onClick={() => runAction("check_in", { booking_id: b.id })}
-                        className="rounded border border-stone-300 px-2 py-1 font-medium disabled:opacity-40"
-                      >
-                        Check In ({b.reference_code})
-                      </button>
-                    )}
-                    {(b.status === "CHECKED_IN" || b.status === "CONFIRMED") && (
-                      <button
-                        type="button"
-                        disabled={writesDisabled}
-                        onClick={() => runAction("seat_booking", { booking_id: b.id })}
-                        className="rounded bg-brand-700 px-2 py-1 font-semibold text-white disabled:opacity-40"
-                      >
-                        Seat ({b.reference_code})
-                      </button>
-                    )}
-                    {b.status === "CONFIRMED" && b.late_minutes >= 10 && (
-                      <button
-                        type="button"
-                        disabled={writesDisabled}
-                        onClick={() =>
-                          runAction("mark_no_show", { booking_id: b.id, reason: "Grace elapsed" })
-                        }
-                        className="rounded border border-red-300 px-2 py-1 font-medium text-red-700 disabled:opacity-40"
-                      >
-                        Mark No-Show
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </aside>
-      </div>
-    </main>
+      {snapshot && (
+        <>
+          <AddWalkInSheet
+            open={walkInOpen}
+            onClose={() => setWalkInOpen(false)}
+            outletSlug={snapshot.outlet.slug}
+            onCreated={() => void loadFloor()}
+          />
+          <NewReservationSheet
+            open={newResOpen}
+            onClose={() => setNewResOpen(false)}
+            outletId={outletId}
+            defaultDate={defaultServiceDate}
+            onCreated={() => void loadFloor()}
+          />
+        </>
+      )}
+    </ApplicationShell>
   );
 }

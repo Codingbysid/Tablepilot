@@ -14,6 +14,7 @@ from app.api.v1.auth import require_staff_actor
 from app.core.clock import format_local_iso
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.scripts.seed_blr03 import BLR03_ID
 from app.scripts.seed_demo import (
     BLR01_ID,
     BLR02_ID,
@@ -106,11 +107,9 @@ async def reset_demo_outlet(
         await set_tenant_context(db, outlet_id)
         await verify_staff_membership(db, actor, outlet_id, min_role="host")
 
-    # Reset only the requested demo outlet (keeping the other outlet untouched)
-    if outlet_id == BLR01_ID:
-        await seed_demo_data(db, reset=True)
-    elif outlet_id == BLR02_ID:
-        await seed_demo_data(db, reset=True)
+    # Reset only the requested demo outlet (keeping other outlets untouched)
+    if outlet_id in {BLR01_ID, BLR02_ID, BLR03_ID}:
+        await seed_demo_data(db, reset=True, target_outlet_id=outlet_id)
     else:
         raise AppError(404, "NOT_FOUND", "Only seeded demo outlets can be reset.")
 

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_engine, set_system_bypass
 from app.core.config import get_settings
+from app.scripts.seed_blr03 import BLR03_ID, seed_blr03_outlet
 
 IST = ZoneInfo("Asia/Kolkata")
 SERVICE_DATE = date(2027, 1, 9)
@@ -345,7 +346,12 @@ async def seed_outlet(
         )
 
 
-async def seed_demo_data(session: AsyncSession, *, reset: bool = False) -> None:
+async def seed_demo_data(
+    session: AsyncSession,
+    *,
+    reset: bool = False,
+    target_outlet_id: UUID | None = None,
+) -> None:
     policy_snapshot = json.dumps(
         {
             "version": 1,
@@ -370,33 +376,42 @@ async def seed_demo_data(session: AsyncSession, *, reset: bool = False) -> None:
             {"id": ORG_ID},
         )
 
-        await seed_outlet(
-            session,
-            outlet_id=BLR01_ID,
-            slug="blr-01",
-            code="BLR-01",
-            name="Banyan Courtyard (Indiranagar)",
-            policy_id=BLR01_POLICY_ID,
-            floor_id=BLR01_FLOOR_ID,
-            sections=BLR01_SECTIONS,
-            tables=BLR01_TABLES,
-            staff_prefix="blr01",
-            reset_operational=reset,
-        )
+        reset_01 = reset and (target_outlet_id is None or target_outlet_id == BLR01_ID)
+        reset_02 = reset and (target_outlet_id is None or target_outlet_id == BLR02_ID)
+        reset_03 = reset and (target_outlet_id is None or target_outlet_id == BLR03_ID)
 
-        await seed_outlet(
-            session,
-            outlet_id=BLR02_ID,
-            slug="blr-02",
-            code="BLR-02",
-            name="Kaveri Veranda (Koramangala)",
-            policy_id=BLR02_POLICY_ID,
-            floor_id=BLR02_FLOOR_ID,
-            sections=BLR02_SECTIONS,
-            tables=BLR02_TABLES,
-            staff_prefix="blr02",
-            reset_operational=reset,
-        )
+        if target_outlet_id is None or target_outlet_id == BLR01_ID:
+            await seed_outlet(
+                session,
+                outlet_id=BLR01_ID,
+                slug="blr-01",
+                code="BLR-01",
+                name="Banyan Courtyard (Indiranagar)",
+                policy_id=BLR01_POLICY_ID,
+                floor_id=BLR01_FLOOR_ID,
+                sections=BLR01_SECTIONS,
+                tables=BLR01_TABLES,
+                staff_prefix="blr01",
+                reset_operational=reset_01,
+            )
+
+        if target_outlet_id is None or target_outlet_id == BLR02_ID:
+            await seed_outlet(
+                session,
+                outlet_id=BLR02_ID,
+                slug="blr-02",
+                code="BLR-02",
+                name="Kaveri Veranda (Koramangala)",
+                policy_id=BLR02_POLICY_ID,
+                floor_id=BLR02_FLOOR_ID,
+                sections=BLR02_SECTIONS,
+                tables=BLR02_TABLES,
+                staff_prefix="blr02",
+                reset_operational=reset_02,
+            )
+
+        if target_outlet_id is None or target_outlet_id == BLR03_ID:
+            await seed_blr03_outlet(session, reset=reset_03)
 
         # BLR-01 Reference Service commitments (idempotent)
         # T2: Confirmed step-free party of 4 at 20:00 IST ([20:00, 21:25))
@@ -687,7 +702,7 @@ async def main() -> None:
     async with AsyncSession(engine) as session:
         await seed_demo_data(session, reset=False)
     await engine.dispose()
-    print("Seeded BLR-01 and BLR-02 demo fixtures idempotently (2027-01-09 19:30 IST).")
+    print("Seeded BLR-01, BLR-02, and BLR-03 demo fixtures idempotently (2027-01-09 19:30 IST).")
 
 
 if __name__ == "__main__":

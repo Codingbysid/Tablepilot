@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db import set_tenant_context
 from app.adapters.sse import notify_outlet_revision
 from app.core.clock import Clock, effective_now_utc, format_local_12h, format_local_iso
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import generate_reference_code, generate_token, hash_token
+from app.domain.planner import build_planning_window, evaluate_candidates
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.booking_service import resolve_outlet_by_slug, verify_staff_membership
 from app.services.tx import (
@@ -478,8 +480,10 @@ async def get_floor_snapshot(
                 text(
                     """
                     SELECT o.id, o.code, o.slug, o.name, o.timezone,
+                           org.name AS organization_name,
                            s.revision, s.demo_clock_utc, s.sales_paused
                     FROM outlets o
+                    JOIN organizations org ON org.id = o.organization_id
                     JOIN outlet_state s ON s.outlet_id = o.id
                     WHERE o.id = :oid
                     """
@@ -491,6 +495,40 @@ async def get_floor_snapshot(
         now_utc = effective_now_utc(outlet["demo_clock_utc"], override=clock_override)
         view_utc = now_utc + timedelta(minutes=at_offset_minutes)
         tz_name = str(outlet["timezone"])
+        local_dt = now_utc.astimezone(ZoneInfo(tz_name))
+        settings = get_settings()
+
+        service_row = (
+            await session.execute(
+                text(
+                    """
+                    SELECT name, service_date, open_time, close_time, opens_at_utc, closes_at_utc, is_closed
+                    FROM services
+                    WHERE outlet_id = :oid AND service_date = :sdate
+                    ORDER BY opens_at_utc
+                    LIMIT 1
+                    """
+                ),
+                {"oid": outlet_id, "sdate": local_dt.date()},
+            )
+        ).mappings().first()
+        current_shift: dict[str, Any] = {
+            "name": str(service_row["name"]) if service_row else "Closed",
+            "service_date": str(service_row["service_date"]) if service_row else local_dt.date().isoformat(),
+            "open_label": (
+                format_local_12h(service_row["opens_at_utc"], tz_name) if service_row else "—"
+            ),
+            "close_label": (
+                format_local_12h(service_row["closes_at_utc"], tz_name) if service_row else "—"
+            ),
+            "is_open": bool(
+                service_row
+                and not service_row["is_closed"]
+                and service_row["opens_at_utc"].astimezone(UTC)
+                <= now_utc
+                < service_row["closes_at_utc"].astimezone(UTC)
+            ),
+        }
 
         floor = (
             await session.execute(
@@ -613,10 +651,15 @@ async def get_floor_snapshot(
                 t_closures = closures_by_table.get(pid, [])
 
                 # Physical status
-                if any(
-                    cl["start_utc"].astimezone(UTC) <= view_utc < cl["end_utc"].astimezone(UTC)
-                    for cl in t_closures
-                ):
+                active_closure = next(
+                    (
+                        cl
+                        for cl in t_closures
+                        if cl["start_utc"].astimezone(UTC) <= view_utc < cl["end_utc"].astimezone(UTC)
+                    ),
+                    None,
+                )
+                if active_closure is not None:
                     phys_state = "CLOSED"
                 elif sess is not None:
                     if sess["meal_stage"] == "CLEANING" or sess["departed_at"] is not None:
@@ -635,16 +678,20 @@ async def get_floor_snapshot(
                 ]
                 next_claim = upcoming[0] if upcoming else None
                 next_label = None
+                upcoming_protect_label = None
                 if next_claim is not None:
                     start_local = format_local_12h(next_claim["start_utc"], tz_name)
                     if next_claim["owner_type"] == "BOOKING":
+                        upcoming_protect_label = f"Protected {start_local.upper()}"
                         if phys_state == "READY":
                             next_label = f"Ready now · protected at {start_local}"
                         else:
                             next_label = f"Protected at {start_local}"
                     elif next_claim["owner_type"] == "HOLD":
+                        upcoming_protect_label = f"Held {start_local.upper()}"
                         next_label = f"Held for {start_local}"
                     elif next_claim["owner_type"] == "OFFER":
+                        upcoming_protect_label = "Offer pending"
                         next_label = "Active queue offer"
                 elif phys_state == "READY":
                     next_label = "Ready now"
@@ -657,7 +704,9 @@ async def get_floor_snapshot(
                             {
                                 "type": "OVERRUN",
                                 "severity": "high",
+                                "title": f"{tr['label']} running over",
                                 "table_label": tr["label"],
+                                "recommended_action": f"Check with {tr['label']} and review upcoming commitments.",
                                 "message": f"{tr['label']} has passed expected ready time ({format_local_12h(high, tz_name)}). Host review required.",
                             }
                         )
@@ -666,8 +715,10 @@ async def get_floor_snapshot(
                             {
                                 "type": "NOTES_UNACKNOWLEDGED",
                                 "severity": "medium",
+                                "title": f"Unacknowledged note on {tr['label']}",
                                 "table_label": tr["label"],
                                 "session_id": str(sess["id"]),
+                                "recommended_action": "Review and acknowledge the service or allergy note.",
                                 "message": f"{tr['label']} has unacknowledged allergy/service notes.",
                             }
                         )
@@ -679,8 +730,10 @@ async def get_floor_snapshot(
                                 {
                                     "type": "CLOSURE_IMPACTS_BOOKING",
                                     "severity": "high",
+                                    "title": f"Closed table affects {c['reference_code']}",
                                     "table_label": tr["label"],
                                     "booking_id": str(c["owner_id"]),
+                                    "recommended_action": "Reassign the reservation or contact the guest.",
                                     "message": f"Closed table {tr['label']} has protected booking {c['reference_code']}. Reassign or contact guest.",
                                 }
                             )
@@ -706,6 +759,8 @@ async def get_floor_snapshot(
                         "optional_attributes": list(tr["optional_attributes"] or []),
                         "physical_state": phys_state,
                         "status_label": next_label or phys_state,
+                        "upcoming_protect_label": upcoming_protect_label,
+                        "closure_reason": str(active_closure["reason"]) if active_closure else None,
                         "session": (
                             {
                                 "id": str(sess["id"]),
@@ -807,6 +862,17 @@ async def get_floor_snapshot(
                     }
                 )
 
+        # Map physical_table_id -> label and owner_id -> assigned table IDs/labels for bookings & offers
+        pid_to_label = {t["id"]: t["label"] for t in tables_list}
+        booking_claims_map: dict[str, list[str]] = {}
+        if floor is not None:
+            for cr_list in claims_by_table.values():
+                for cr_item in cr_list:
+                    if cr_item["owner_type"] in {"BOOKING", "HOLD"}:
+                        booking_claims_map.setdefault(str(cr_item["owner_id"]), []).append(
+                            str(cr_item["table_id"])
+                        )
+
         # Upcoming bookings (hidden from servers per PRD: no guest directory)
         bookings_list: list[dict[str, Any]] = []
         queue_list: list[dict[str, Any]] = []
@@ -838,8 +904,10 @@ async def get_floor_snapshot(
                         {
                             "type": "LATE_ARRIVAL",
                             "severity": "medium",
+                            "title": f"{br['guest_display_name']} is {late_min} min late",
                             "booking_id": str(br["id"]),
                             "reference_code": br["reference_code"],
+                            "recommended_action": "Call the guest or review whether to release the table.",
                             "message": f"{br['reference_code']} ({br['guest_display_name']}) is {late_min} min late — grace elapsed, host review required.",
                         }
                     )
@@ -848,11 +916,15 @@ async def get_floor_snapshot(
                         {
                             "type": "EXTERNAL_CONFLICT",
                             "severity": "high",
+                            "title": f"Booking conflict: {br['reference_code']}",
                             "booking_id": str(br["id"]),
                             "reference_code": br["reference_code"],
+                            "recommended_action": "Assign a safe alternative table or contact the guest.",
                             "message": f"Conflict reconciliation required for {br['reference_code']}: {br['review_reason']}",
                         }
                     )
+                assigned_ids = sorted(set(booking_claims_map.get(str(br["id"]), [])))
+                assigned_labels = sorted(pid_to_label[i] for i in assigned_ids if i in pid_to_label)
                 bookings_list.append(
                     {
                         "id": str(br["id"]),
@@ -878,6 +950,8 @@ async def get_floor_snapshot(
                             else None
                         ),
                         "late_minutes": max(0, late_min),
+                        "assigned_table_ids": assigned_ids,
+                        "assigned_table_labels": assigned_labels,
                         "version": int(br["version"]),
                     }
                 )
@@ -929,6 +1003,11 @@ async def get_floor_snapshot(
                             "message": f"{qr['guest_display_name']} has been skipped {qr['skip_count']} times.",
                         }
                     )
+                elapsed_wait = max(
+                    0, int((now_utc - qr["joined_at"].astimezone(UTC)).total_seconds() // 60)
+                )
+                offer_tids = [str(x) for x in (qr["offer_table_ids"] or [])]
+                offer_labels = sorted(pid_to_label[i] for i in offer_tids if i in pid_to_label)
                 queue_list.append(
                     {
                         "id": str(qr["id"]),
@@ -938,8 +1017,12 @@ async def get_floor_snapshot(
                         "state": qr["state"],
                         "joined_at": qr["joined_at"].astimezone(UTC).isoformat(),
                         "joined_local": format_local_12h(qr["joined_at"], tz_name),
+                        "elapsed_wait_minutes": elapsed_wait,
                         "required_features": list(qr["required_features"] or []),
                         "optional_preferences": list(qr["optional_preferences"] or []),
+                        "service_notes": (
+                            qr["service_notes"] if qr["notes_deleted_at"] is None else None
+                        ),
                         "wait_low_minutes": qr["wait_low_minutes"],
                         "wait_high_minutes": qr["wait_high_minutes"],
                         "estimate_status": qr["estimate_status"],
@@ -959,7 +1042,8 @@ async def get_floor_snapshot(
                                     if qr["offer_ack_at"]
                                     else None
                                 ),
-                                "table_ids": list(qr["offer_table_ids"] or []),
+                                "table_ids": offer_tids,
+                                "table_labels": offer_labels,
                             }
                             if qr["offer_id"] is not None
                             else None
@@ -1029,6 +1113,9 @@ async def get_floor_snapshot(
             "timezone": tz_name,
             "sales_paused": bool(outlet["sales_paused"]),
         },
+        "organization_name": str(outlet["organization_name"]),
+        "demo_features_enabled": settings.demo_features_enabled,
+        "current_shift": current_shift,
         "revision": int(outlet["revision"]),
         "as_of_utc": now_utc.isoformat(),
         "view_utc": view_utc.isoformat(),
@@ -1055,6 +1142,8 @@ async def get_recommendations(
     actor: Actor,
     party_size: int | None = None,
     required_features: list[str] | None = None,
+    queue_entry_id: UUID | None = None,
+    booking_id: UUID | None = None,
     clock_override: Clock | None = None,
 ) -> dict[str, Any]:
     async with session.begin():
@@ -1072,18 +1161,60 @@ async def get_recommendations(
                 {"oid": outlet_id},
             )
         ).mappings().one()
+        tz_name = str(outlet["timezone"])
         now_utc = effective_now_utc(outlet["demo_clock_utc"], override=clock_override)
         snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
 
-        # Evaluate active queue or hypothetical party size
         target_size = party_size
-        target_req = required_features or []
-        if target_size is None:
+        target_req = list(required_features or [])
+        target_prefs: list[str] = []
+        has_active_target = party_size is not None
+        exclude_alloc: frozenset[UUID] = frozenset()
+
+        if queue_entry_id is not None:
+            q_row = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT party_size, required_features, optional_preferences
+                        FROM queue_entries
+                        WHERE outlet_id = :oid AND id = :qid
+                        """
+                    ),
+                    {"oid": outlet_id, "qid": queue_entry_id},
+                )
+            ).mappings().first()
+            if q_row is not None:
+                target_size = int(q_row["party_size"])
+                target_req = list(q_row["required_features"] or [])
+                target_prefs = list(q_row["optional_preferences"] or [])
+                has_active_target = True
+        elif booking_id is not None:
+            b_row = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT party_size, required_features, optional_preferences, active_allocation_id
+                        FROM bookings
+                        WHERE outlet_id = :oid AND id = :bid
+                        """
+                    ),
+                    {"oid": outlet_id, "bid": booking_id},
+                )
+            ).mappings().first()
+            if b_row is not None:
+                target_size = int(b_row["party_size"])
+                target_req = list(b_row["required_features"] or [])
+                target_prefs = list(b_row["optional_preferences"] or [])
+                if b_row["active_allocation_id"] is not None:
+                    exclude_alloc = frozenset({b_row["active_allocation_id"]})
+                has_active_target = True
+        elif target_size is None:
             first_q = (
                 await session.execute(
                     text(
                         """
-                        SELECT party_size, required_features FROM queue_entries
+                        SELECT party_size, required_features, optional_preferences FROM queue_entries
                         WHERE outlet_id = :oid AND state = 'WAITING'
                         ORDER BY joined_at, id LIMIT 1
                         """
@@ -1094,20 +1225,118 @@ async def get_recommendations(
             if first_q is not None:
                 target_size = int(first_q["party_size"])
                 target_req = list(first_q["required_features"] or [])
+                target_prefs = list(first_q["optional_preferences"] or [])
+                has_active_target = True
             else:
                 target_size = 4
 
+        resolved_size: int = target_size if target_size is not None else 4
         est = estimate_wait_for_party(
             snapshot,
-            party_size=target_size,
+            party_size=resolved_size,
             required_features=target_req,
+            optional_preferences=target_prefs,
         )
+
+        # Build plain-language per-table guidance without exposing raw reason codes
+        imm_win = build_planning_window(now_utc, snapshot.policy)
+        imm_plan = evaluate_candidates(
+            snapshot,
+            party_size=resolved_size,
+            window=imm_win,
+            required_features=target_req,
+            optional_preferences=target_prefs,
+            immediate=True,
+            exclude_allocation_ids=exclude_alloc,
+            check_service_hours=True,
+        )
+        feasible_ids = {
+            str(tid) for cand in imm_plan.feasible if len(cand.table_ids) == 1 for tid in cand.table_ids
+        }
+        feasible_labels = sorted(
+            cand.labels[0] for cand in imm_plan.feasible if len(cand.table_ids) == 1
+        )
+        sess_by_tid = {s.table_id: s for s in snapshot.live_sessions}
+        table_guidance: list[dict[str, Any]] = []
+        for tbl in sorted(snapshot.tables, key=lambda t: t.label):
+            if not tbl.active:
+                continue
+            tid_str = str(tbl.physical_table_id)
+            if tid_str in feasible_ids:
+                table_guidance.append(
+                    {
+                        "table_id": tid_str,
+                        "label": tbl.label,
+                        "seats": tbl.seats,
+                        "status": "COMPATIBLE",
+                        "plain_reason": f"{tbl.label} seats {tbl.seats} and is open for this party.",
+                    }
+                )
+                continue
+            if tbl.seats < resolved_size:
+                reason_txt = f"Seats {tbl.seats} — too small for a party of {resolved_size}."
+            elif not set(target_req).issubset(tbl.verified_features):
+                reason_txt = "Does not have the verified access features requested."
+            elif tbl.physical_table_id in sess_by_tid:
+                s_obj = sess_by_tid[tbl.physical_table_id]
+                stage_txt = s_obj.meal_stage.replace("_", " ").lower()
+                if s_obj.meal_stage == "CLEANING":
+                    reason_txt = "Needs cleaning before seating."
+                else:
+                    reason_txt = f"Currently occupied ({stage_txt})."
+            else:
+                blocking_claim = next(
+                    (
+                        c
+                        for c in snapshot.claims
+                        if c.table_id == tbl.physical_table_id and c.window.overlaps(imm_win)
+                    ),
+                    None,
+                )
+                blocking_closure = next(
+                    (
+                        cl
+                        for cl in snapshot.closures
+                        if cl.table_id == tbl.physical_table_id and cl.window.overlaps(imm_win)
+                    ),
+                    None,
+                )
+                if blocking_closure is not None:
+                    reason_txt = (
+                        "Temporarily closed for emergency maintenance."
+                        if blocking_closure.closure_type == "EMERGENCY"
+                        else "Temporarily closed."
+                    )
+                elif blocking_claim is not None:
+                    b_time = format_local_12h(blocking_claim.window.start_utc, tz_name)
+                    if blocking_claim.owner_type == "BOOKING":
+                        reason_txt = f"Protected for a reservation at {b_time}."
+                    elif blocking_claim.owner_type == "OFFER":
+                        reason_txt = "Currently offered to a waiting party."
+                    else:
+                        reason_txt = f"Temporarily held for {b_time}."
+                else:
+                    reason_txt = "Unavailable for this service window."
+            table_guidance.append(
+                {
+                    "table_id": tid_str,
+                    "label": tbl.label,
+                    "seats": tbl.seats,
+                    "status": "BLOCKED",
+                    "plain_reason": reason_txt,
+                }
+            )
+
+        plain_summary = est.explanation
+        if not has_active_target:
+            plain_summary = "No waiting parties right now. Select a guest or table to review seating options."
 
     return {
         "outlet": outlet["code"],
         "revision": int(outlet["revision"]),
-        "as_of": format_local_iso(now_utc, str(outlet["timezone"])),
-        "party_size": target_size,
+        "as_of": format_local_iso(now_utc, tz_name),
+        "party_size": resolved_size,
+        "has_active_target": has_active_target,
         "action": est.action,
         "range_minutes": (
             [est.range_low_minutes, est.range_high_minutes]
@@ -1116,7 +1345,11 @@ async def get_recommendations(
         ),
         "reasons": list(est.reason_codes),
         "explanation": est.explanation,
+        "plain_summary": plain_summary,
         "candidate_labels": list(est.candidate_labels),
         "candidate_table_ids": [str(t) for t in est.candidate_table_ids],
-        "next_review_at": format_local_iso(est.next_review_at_utc, str(outlet["timezone"])),
+        "compatible_table_ids": sorted(feasible_ids),
+        "compatible_table_labels": feasible_labels,
+        "table_guidance": table_guidance,
+        "next_review_at": format_local_iso(est.next_review_at_utc, tz_name),
     }

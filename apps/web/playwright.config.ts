@@ -35,6 +35,8 @@ export default defineConfig({
         PUBLIC_APP_URL: "http://localhost:3000",
         DEMO_CLOCK_ENABLED: "true",
         PROVIDER_MODE: "fake",
+        RATE_LIMIT_AUTH_PER_MINUTE: "300",
+        RATE_LIMIT_PUBLIC_PER_MINUTE: "300",
       },
     },
     {

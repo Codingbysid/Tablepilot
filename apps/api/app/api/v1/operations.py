@@ -50,6 +50,8 @@ async def outlet_recommendations(
     outlet_id: UUID,
     party_size: int | None = Query(default=None, ge=1, le=20),
     required_features: list[str] = Query(default=[]),
+    queue_entry_id: UUID | None = Query(default=None),
+    booking_id: UUID | None = Query(default=None),
     actor: Actor = Depends(require_staff_actor),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -59,6 +61,8 @@ async def outlet_recommendations(
         actor=actor,
         party_size=party_size,
         required_features=required_features,
+        queue_entry_id=queue_entry_id,
+        booking_id=booking_id,
     )
 
 

@@ -29,3 +29,17 @@ Deployed API revision `tablepilot-api-00004-85l` and Vercel production alias `ht
 - Server list and owner dashboard loaded on the same deployment. Missing owner metrics rendered as Unavailable.
 
 P1 restaurant redesign items 06–18 remain open.
+
+## R3 Workspace Redesign · 27 December 2026 (`feature/r3-restaurant-workspace`)
+
+| ID | Status | What changed |
+| --- | --- | --- |
+| 06 | Fixed | Demo clock, fixture reset, WhatsApp simulator, and District conflict simulator moved out of normal shift layout into non-production `DevToolsDrawer`. Live floor fits above the fold at `1024×768` and `1440×900`. |
+| 08 | Partial (R3 UI) | Party selection now lives in a reactive `selectedPartyRef` derived from the latest floor snapshot, binding `ContextPanel` and table highlights to the selected guest; full R4 calculator & assignment workflow follows. |
+| 09 | Fixed | SVG table nodes display state color + text + `Protected <time>` directly on reserved tables, `Overrun · <m>m` on overrunning tables, and separate verified `Step-free` indicator from section name. |
+| 13 | Fixed | Dark `#101828` role-aware sidebar & mobile bottom nav hide unauthorized destinations; Emergency Close hidden from hosts and gated behind `ConfirmationDialog` for managers/owners. |
+| 14 | Fixed | Preview selector labeled `Upcoming commitments` with prominent `Back to Live` control; out-of-order responses discarded via request sequence counter. |
+| 07, 10–12, 15–18 | Open (R4/R5) | Full walk-in Seat Now / Waitlist calculator, queue-fairness simulation, reservation timeline, interactive floor-plan builder, and demand/staffing attribution move into R4 and R5. |
+
+- Added synthetic 40-table / 150-seat / 4-section outlet **`BLR-03 — The Garden Social`** (`seed_blr03.py`), verified idempotent with 0 overlapping active claims.
+- Verification: `ruff`, `mypy` (50 files), `43/43` pytest, `eslint --max-warnings=0`, `tsc --noEmit`, `next build`, and `7/7` Playwright E2E green across all 9 required viewports. See `qa/r3/REPORT.md` and `docs/R3_COMPONENT_ARCHITECTURE.md`.

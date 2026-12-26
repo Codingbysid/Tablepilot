@@ -1,34 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
-
-interface ServerTable {
-  id: string;
-  label: string;
-  section_code: string;
-  section_name: string;
-  seats: number;
-  physical_state: string;
-  session: {
-    id: string;
-    party_size: number;
-    meal_stage: string;
-    elapsed_minutes: number | null;
-    service_notes: string | null;
-    notes_acknowledged: boolean;
-    version: number;
-  } | null;
-}
-
-interface FloorResponse {
-  outlet: { code: string; name: string };
-  section_scope: string | null;
-  actor_role: string;
-  tables: ServerTable[];
-}
+import {
+  deriveTableVisualState,
+  formatStageLabel,
+  type FloorSnapshot,
+} from "@/lib/workspaceTypes";
+import { ApplicationShell } from "@/components/workspace/ApplicationShell";
+import type { SyncState } from "@/components/workspace/ConnectionStatus";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
+import { LoadingState } from "@/components/ui/LoadingState";
 
 const STAGES = ["NEWLY_SEATED", "ORDERING", "DINING", "DESSERT", "PAYMENT", "FINISHING"];
 
@@ -36,16 +23,29 @@ export default function ServerSectionPage() {
   const params = useParams<{ outletId: string }>();
   const outletId = params.outletId;
 
-  const [data, setData] = useState<FloorResponse | null>(null);
+  const [data, setData] = useState<FloorSnapshot | null>(null);
+  const [tab, setTab] = useState<"section" | "active" | "tasks">("section");
+  const [syncState, setSyncState] = useState<SyncState>("polling");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await apiFetch<FloorResponse>(`/outlets/${outletId}/floor`);
+      const res = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
       setData(res.data);
+      setAuthRequired(false);
       setErrorMsg(null);
+      setLastSyncedAt(new Date().toISOString());
+      setSyncState("live");
     } catch (err) {
+      setSyncState("stale");
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthRequired(true);
+        setData(null);
+        return;
+      }
       setErrorMsg(err instanceof ApiError ? err.message : "Could not load section view.");
     }
   }, [outletId]);
@@ -74,136 +74,199 @@ export default function ServerSectionPage() {
     }
   };
 
-  return (
-    <main className="mx-auto max-w-3xl space-y-5 px-4 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
-            {data?.outlet.code || "..."} · Server View ({data?.section_scope || "All Sections"})
-          </p>
-          <h1 className="text-2xl font-bold text-stone-900">Section Service List</h1>
-          <p className="text-xs text-stone-600">
-            Assigned tables and service notes only. No guest contact directory or sales
-            exports.
-          </p>
-        </div>
-        <Link
-          href="/staff/login"
-          className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-medium hover:bg-stone-50"
-        >
-          Switch Role
-        </Link>
-      </header>
+  const tables = data?.tables || [];
+  const activeTables = tables.filter((t) => t.session !== null);
+  const taskTables = tables.filter(
+    (t) =>
+      t.physical_state === "CLEANING" ||
+      Boolean(t.session?.service_notes && !t.session.notes_acknowledged) ||
+      Boolean(t.session?.overrun_flagged)
+  );
+  const shown = tab === "active" ? activeTables : tab === "tasks" ? taskTables : tables;
 
-      {errorMsg && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-          {errorMsg}
+  return (
+    <ApplicationShell
+      outletId={outletId}
+      outletCode={data?.outlet.code || ""}
+      outletName={data?.outlet.name || "Section Service"}
+      organizationName={data?.organization_name}
+      role={data?.actor_role || "server"}
+      localTimeIso={data?.as_of_utc || null}
+      shiftName={data?.current_shift?.name || "Dinner"}
+      syncState={syncState}
+      lastSyncedAt={lastSyncedAt}
+      onRetry={() => void load()}
+      alerts={data?.alerts || []}
+      demoFeaturesEnabled={Boolean(data?.demo_features_enabled)}
+      authRequired={authRequired}
+      onDataChanged={() => void load()}
+    >
+      {!data && !errorMsg ? (
+        <LoadingState label="Loading section tables…" rows={4} />
+      ) : (
+        <div className="mx-auto max-w-4xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-bold text-tp-ink">
+                Section Service · {data?.section_scope || "All Sections"}
+              </h1>
+              <p className="text-xs text-tp-muted">
+                Assigned tables and active service notes only. Guest contact details stay hidden.
+              </p>
+            </div>
+            <div role="tablist" aria-label="Server views" className="flex gap-1 rounded-lg border border-tp-border bg-white p-1">
+              {(
+                [
+                  ["section", `My Section (${tables.length})`],
+                  ["active", `Active (${activeTables.length})`],
+                  ["tasks", `Tasks (${taskTables.length})`],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  role="tab"
+                  type="button"
+                  aria-selected={tab === id}
+                  onClick={() => setTab(id)}
+                  className={`min-h-[36px] rounded-md px-3 text-xs font-semibold transition ${
+                    tab === id ? "bg-tp-sidebar text-white" : "text-tp-muted hover:text-tp-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {errorMsg && <ErrorState title="Update failed" description={errorMsg} />}
+
+          {shown.length === 0 ? (
+            <EmptyState
+              icon={<CheckCircle2 className="h-5 w-5 text-emerald-600" />}
+              title="No tables in this view"
+              description="All tasks in this filter are complete."
+            />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {shown.map((t) => {
+                const vstate = deriveTableVisualState(t);
+                const s = t.session;
+                return (
+                  <article
+                    key={t.id}
+                    className="flex flex-col gap-3 rounded-panel border border-tp-border bg-white p-4 shadow-subtle"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-bold text-tp-ink">
+                          {t.label} · {t.seats} seats
+                        </h2>
+                        <p className="text-xs text-tp-muted">{t.section_name}</p>
+                      </div>
+                      <StatusBadge tone={vstate} compact />
+                    </div>
+
+                    {s ? (
+                      <>
+                        <p className="text-xs text-tp-muted">
+                          Party of <strong className="text-tp-ink">{s.party_size}</strong> · Stage:{" "}
+                          <strong className="text-tp-ink">{formatStageLabel(s.meal_stage)}</strong> ·{" "}
+                          <span className="tabular-nums">{s.elapsed_minutes ?? 0}m elapsed</span>
+                        </p>
+
+                        {s.service_notes && (
+                          <div
+                            className={`rounded-lg border p-3 text-xs ${
+                              s.notes_acknowledged
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                                : "border-amber-300 bg-amber-50 text-amber-950"
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 font-semibold">
+                              {!s.notes_acknowledged && (
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                              <span>
+                                {s.notes_acknowledged
+                                  ? "Service / allergy note acknowledged"
+                                  : "Acknowledgement required"}
+                              </span>
+                            </div>
+                            <p className="mt-1">{s.service_notes}</p>
+                            {!s.notes_acknowledged && (
+                              <ActionButton
+                                variant="warning"
+                                size="touch"
+                                className="mt-2 w-full sm:w-auto"
+                                disabled={busy || syncState === "stale"}
+                                onClick={() => void act("acknowledge_notes", { session_id: s.id })}
+                              >
+                                Acknowledge Note
+                              </ActionButton>
+                            )}
+                          </div>
+                        )}
+
+                        {t.physical_state === "OCCUPIED" && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {STAGES.map((stage) => (
+                              <button
+                                key={stage}
+                                type="button"
+                                disabled={busy || syncState === "stale" || s.meal_stage === stage}
+                                onClick={() =>
+                                  void act(
+                                    "update_meal_stage",
+                                    { session_id: s.id, meal_stage: stage },
+                                    s.version
+                                  )
+                                }
+                                className={`min-h-[40px] rounded-lg border px-2.5 text-xs font-medium transition ${
+                                  s.meal_stage === stage
+                                    ? "border-brand-700 bg-brand-700 text-white"
+                                    : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                                }`}
+                              >
+                                {formatStageLabel(stage)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-auto border-t border-tp-border pt-2.5">
+                          {t.physical_state !== "CLEANING" ? (
+                            <ActionButton
+                              variant="warning"
+                              size="touch"
+                              className="w-full"
+                              disabled={busy || syncState === "stale"}
+                              onClick={() => void act("mark_departed", { session_id: s.id })}
+                            >
+                              Guests left
+                            </ActionButton>
+                          ) : (
+                            <ActionButton
+                              variant="primary"
+                              size="touch"
+                              className="w-full"
+                              disabled={busy || syncState === "stale"}
+                              onClick={() => void act("reset_table", { session_id: s.id })}
+                            >
+                              Table ready
+                            </ActionButton>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-xs text-tp-muted">{t.status_label}</p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
-
-      <div className="space-y-3">
-        {data?.tables.map((t) => (
-          <article
-            key={t.id}
-            className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-stone-900">
-                {t.label} · {t.section_name} ({t.seats} seats)
-              </h2>
-              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-800">
-                {t.physical_state}
-              </span>
-            </div>
-
-            {t.session ? (
-              <div className="mt-3 space-y-3">
-                <p className="text-xs text-stone-600">
-                  Party of {t.session.party_size} · Stage:{" "}
-                  <strong>{t.session.meal_stage}</strong> · Elapsed:{" "}
-                  {t.session.elapsed_minutes ?? 0}m
-                </p>
-
-                {t.session.service_notes && (
-                  <div
-                    className={`rounded-lg border p-3 text-xs ${
-                      t.session.notes_acknowledged
-                        ? "border-brand-200 bg-brand-50 text-brand-900"
-                        : "border-amber-300 bg-amber-50 text-amber-950"
-                    }`}
-                  >
-                    <p className="font-semibold">
-                      {t.session.notes_acknowledged
-                        ? "Service / allergy note acknowledged"
-                        : "Pending acknowledgement required"}
-                    </p>
-                    <p className="mt-0.5">{t.session.service_notes}</p>
-                    {!t.session.notes_acknowledged && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => act("acknowledge_notes", { session_id: t.session!.id })}
-                        className="mt-2 min-h-[36px] rounded-lg bg-amber-700 px-3 py-1 font-semibold text-white"
-                      >
-                        Acknowledge Note
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap gap-1.5">
-                  {STAGES.map((stage) => (
-                    <button
-                      key={stage}
-                      type="button"
-                      disabled={busy || t.session?.meal_stage === stage}
-                      onClick={() =>
-                        act(
-                          "update_meal_stage",
-                          { session_id: t.session!.id, meal_stage: stage },
-                          t.session?.version
-                        )
-                      }
-                      className={`min-h-[36px] rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                        t.session?.meal_stage === stage
-                          ? "border-brand-700 bg-brand-700 text-white"
-                          : "border-stone-300 bg-white text-stone-800 hover:bg-stone-50"
-                      }`}
-                    >
-                      {stage.replaceAll("_", " ")}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2 border-t border-stone-100 pt-2">
-                  {t.physical_state !== "CLEANING" && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => act("mark_departed", { session_id: t.session!.id })}
-                      className="min-h-[40px] rounded-lg bg-amber-700 px-3 text-xs font-semibold text-white"
-                    >
-                      Guests left
-                    </button>
-                  )}
-                  {t.physical_state === "CLEANING" && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => act("reset_table", { session_id: t.session!.id })}
-                      className="min-h-[40px] rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white"
-                    >
-                      Table ready
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <p className="mt-2 text-xs text-stone-500">No active seating.</p>
-            )}
-          </article>
-        ))}
-      </div>
-    </main>
+    </ApplicationShell>
   );
 }

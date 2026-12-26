@@ -189,11 +189,45 @@ async def logout(response: Response) -> dict[str, str]:
     return {"status": "signed_out"}
 
 
+@router.get("/auth/demo-outlets")
+async def list_demo_outlets(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+    settings = get_settings()
+    if settings.is_production or not settings.demo_features_enabled:
+        raise AppError(404, "NOT_FOUND", "Demo outlet directory is disabled in production.")
+    async with db.begin():
+        await set_system_bypass(db)
+        rows = (
+            await db.execute(
+                text(
+                    """
+                    SELECT id, code, slug, name, timezone
+                    FROM outlets
+                    WHERE active = true
+                    ORDER BY code
+                    """
+                )
+            )
+        ).mappings().all()
+    return {
+        "outlets": [
+            {
+                "id": str(r["id"]),
+                "code": r["code"],
+                "slug": r["slug"],
+                "name": r["name"],
+                "timezone": r["timezone"],
+            }
+            for r in rows
+        ]
+    }
+
+
 @router.get("/auth/me")
 async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, object]:
     actor = get_optional_staff_actor(request)
     if actor is None or actor.outlet_id is None:
         raise AppError(401, "UNAUTHORIZED", "Not signed in.")
+    settings = get_settings()
     async with db.begin():
         await set_tenant_context(db, actor.outlet_id)
         row = (
@@ -201,9 +235,11 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
                 text(
                     """
                     SELECT m.user_id, m.display_name, m.role, m.section_scope,
-                           o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug, o.name AS outlet_name
+                           o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug,
+                           o.name AS outlet_name, org.name AS organization_name
                     FROM memberships m
                     JOIN outlets o ON o.id = m.outlet_id
+                    JOIN organizations org ON org.id = o.organization_id
                     WHERE m.outlet_id = :oid AND m.user_id = :uid AND m.active = true
                     """
                 ),
@@ -212,6 +248,15 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
         ).mappings().first()
     if row is None:
         raise AppError(403, "MEMBERSHIP_REVOKED", "Your outlet access has been revoked.")
+    member_outlets = [
+        {
+            "id": str(row["outlet_id"]),
+            "code": row["outlet_code"],
+            "slug": row["outlet_slug"],
+            "name": row["outlet_name"],
+            "role": row["role"],
+        }
+    ]
     return {
         "user_id": row["user_id"],
         "display_name": row["display_name"],
@@ -221,6 +266,9 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
         "outlet_code": row["outlet_code"],
         "outlet_slug": row["outlet_slug"],
         "outlet_name": row["outlet_name"],
+        "organization_name": row["organization_name"],
+        "demo_features_enabled": settings.demo_features_enabled,
+        "member_outlets": member_outlets,
     }
 
 

@@ -29,7 +29,8 @@ test.describe("M3 Owner Dashboard & A10 Accessibility Checks", () => {
     await page.getByRole("button", { name: /Sign in/i }).click();
     await page.waitForURL(`**/staff/${BLR01_ID}/owner`);
 
-    await expect(page.getByRole("heading", { name: /Banyan Courtyard/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Analytics & Operations/i })).toBeVisible();
+    await expect(page.getByTestId("outlet-switcher")).toHaveValue(BLR01_ID);
     await expect(page.getByText(/Bill coverage/i)).toBeVisible();
 
     await page.getByRole("tab", { name: /Bill Reconciliation/i }).click();
