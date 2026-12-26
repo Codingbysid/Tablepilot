@@ -58,6 +58,11 @@ Dated log of assumptions, environment adaptations, trade-offs, and unresolved pi
 - **Decision**: Added `external_commitments.conflict_window_utc` (`tstzrange`) on `NEEDS_REVIEW` rows. `create_guest_hold` rejects overlapping web holds with `409 INTERVAL_PAUSED_CONFLICT_REVIEW` until a host/manager resolves the conflict via `/v1/outlets/{id}/aggregators/commitments/{id}/resolve`. Discount-voucher-only payloads (`is_discount_voucher_only=true`) log without claiming table capacity.
 - **Affected IDs**: F03, M5 (Revised).
 
+## 2026-12-26 · Full Pipeline Hardening, Dependency Patching & CI
+- **Context**: `pip-audit` flagged 28 advisories across `fastapi==0.115.6`/`starlette==0.41.3`, `python-multipart==0.0.20`, and `pytest==8.3.4`, while `requirements.txt` drifted from `google-genai==3.12.0` (`pydantic==2.10.4` vs `>=2.12.5`).
+- **Decision**: Upgraded and pinned `fastapi==0.168.5`, `starlette==1.11.2`, `pydantic==2.14.4`, `python-multipart==0.0.37`, `pytest==9.2.0`, and `pytest-asyncio==1.5.0` (`pip-audit`: 0 vulnerabilities). Upgraded `eslint` to `^9.39.5` (cleared 2 low advisories; remaining 2 `next@15.5.31`/bundled `postcss` advisories require breaking major `next@16.5.3` and are tracked). Added `CODING_AND_SECURITY_RULES.md`, strict CORS/security headers, sliding-window rate limiting, webhook validation hardening (no silent `"blr-01"` default), `actions_service.py` handler decomposition, and `worker --once`. GitHub Actions workflow deferred until token has `workflow` OAuth scope.
+- **Affected IDs**: A09, A11, CI/CD, security posture.
+
 ## 2026-12-26 · Open Pilot Decisions (Carried from `PRD.md`)
 - Confirm each outlet's booking sources and sync access.
 - Confirm dining times by party size and actual reset practices.

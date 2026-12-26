@@ -2,8 +2,8 @@
 
 An AI-assisted restaurant floor manager for busy dining rooms. It helps guests reserve and track a table, hosts protect upcoming reservations while seating walk-ins, and owners plan staffing using demand and sales data.
 
-**Status · Milestones M1–M5 (Revised) Complete · Draft 0.1 · 26 December 2026**  
-TablePilot AI is a working name. Milestones M1–M3 (core booking integrity, live floor, QR waitlist, owner intelligence, P0 audit), M4 (WhatsApp Cloud API + Gemini `gemini-helium` receptionist + I03 evaluation gate), and M5 Revised (Swiggy Dineout, Zomato, District ingestion & conflict reconciliation) are implemented and verified on PostgreSQL 16 + Playwright (`25/25` pytest, `5/5` Playwright E2E, Next.js `15.5.31`). See [qa/2026-12-26/REPORT.md](qa/2026-12-26/REPORT.md) and [docs/TRACEABILITY.md](docs/TRACEABILITY.md). Voice remains deferred; live Meta Cloud / partner aggregator APIs remain simulated/unverified until real partner credentials are connected.
+**Status · Milestones M1–M5 (Revised) + Full Security Audit Complete · Draft 0.1 · 26 December 2026**  
+TablePilot AI is a working name. Milestones M1–M3 (core booking integrity, live floor, QR waitlist, owner intelligence, P0 audit), M4 (WhatsApp Cloud API + Gemini `gemini-helium` receptionist + I03 evaluation gate), M5 Revised (Swiggy Dineout, Zomato, District ingestion & conflict reconciliation), and security hardening (`CODING_AND_SECURITY_RULES.md`, strict CORS, security headers, rate limiting, webhook validation, `pip-audit` clean) are implemented and verified on PostgreSQL 16 + Playwright (`31/31` pytest, `5/5` Playwright E2E, `infra/test_recovery.sh` pass, Next.js `15.5.31`, `pip-audit` 0 advisories). See [qa/2026-12-26/REPORT.md](qa/2026-12-26/REPORT.md) and [docs/TRACEABILITY.md](docs/TRACEABILITY.md). GitHub Actions workflow is deferred pending `workflow` OAuth scope; voice remains deferred; live Meta Cloud / partner aggregator APIs remain simulated/unverified until real partner credentials are connected.
 
 ## Start here
 
