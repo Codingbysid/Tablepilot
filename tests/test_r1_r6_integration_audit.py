@@ -202,29 +202,54 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
     # --- 19:30 IST: Peak arrival wave + combo seating + waitlist + modification ---
     await _set_clock(test_engine, BLR03_ID, _ist(19, 30))
 
-    # Seat a 6-top using an approved combination if available
+    # Guarantee a combined seating path. Do not silently skip when the preferred pair is occupied.
     fl_1930 = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=host)).json()
-    open_ids = {t["id"] for t in fl_1930["tables"] if t["physical_state"] == "READY" and not t["next_commitment"]}
-    open_combo = next(
-        (c for c in fl_1930["combinations"] if c["approved"] and all(mid in open_ids for mid in c["member_table_ids"])),
-        None,
-    )
-    if open_combo:
-        rc = await client.post(
-            f"/v1/outlets/{BLR03_ID}/actions",
-            headers={**host, "Idempotency-Key": f"sim-cmb-{uuid4()}"},
-            json={
-                "action": "seat_combination",
-                "payload": {
-                    "combination_id": open_combo["id"],
-                    "party_size": min(6, open_combo["effective_seats"]),
-                    "guest_display_name": "Peak Group 6",
-                    "source": "WALK_IN",
-                },
+    allergy_id = allergy_tbl["id"]
+    open_combo = None
+    for combo in fl_1930["combinations"]:
+        if not combo["approved"] or allergy_id in combo["member_table_ids"]:
+            continue
+        for mid in combo["member_table_ids"]:
+            member = next(t for t in fl_1930["tables"] if t["id"] == mid)
+            if member["session"] and member["physical_state"] == "OCCUPIED":
+                dep = await client.post(
+                    f"/v1/outlets/{BLR03_ID}/actions",
+                    headers={**host, "Idempotency-Key": f"sim-cmb-dep-{member['label']}-{uuid4()}"},
+                    json={"action": "mark_departed", "payload": {"session_id": member["session"]["id"]}},
+                )
+                assert dep.status_code == 200, dep.text
+                rst = await client.post(
+                    f"/v1/outlets/{BLR03_ID}/actions",
+                    headers={**cleaner, "Idempotency-Key": f"sim-cmb-rst-{member['label']}-{uuid4()}"},
+                    json={"action": "reset_table", "payload": {"session_id": member["session"]["id"]}},
+                )
+                assert rst.status_code == 200, rst.text
+                metrics["tables_departed"] += 1
+                metrics["tables_reset"] += 1
+                metrics["cleaner_resets"] += 1
+        fl_1930 = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=host)).json()
+        open_ids = {
+            t["id"] for t in fl_1930["tables"] if t["physical_state"] == "READY" and not t["next_commitment"]
+        }
+        if all(mid in open_ids for mid in combo["member_table_ids"]):
+            open_combo = combo
+            break
+    assert open_combo is not None, "Dinner simulation must seat an approved combination"
+    rc = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"sim-cmb-{uuid4()}"},
+        json={
+            "action": "seat_combination",
+            "payload": {
+                "combination_id": open_combo["id"],
+                "party_size": min(6, open_combo["effective_seats"]),
+                "guest_display_name": "Peak Group 6",
+                "source": "WALK_IN",
             },
-        )
-        assert rc.status_code in (200, 201), rc.text
-        metrics["combo_seated"] += 1
+        },
+    )
+    assert rc.status_code in (200, 201), rc.text
+    metrics["combo_seated"] += 1
 
     # Join 4 walk-ins onto the waitlist
     wl_ids: list[str] = []
@@ -253,30 +278,56 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
     )
     assert rc_q.status_code == 200
     comp_ids = rc_q.json().get("compatible_table_ids") or []
-    if comp_ids:
-        off = await client.post(
-            f"/v1/outlets/{BLR03_ID}/actions",
-            headers={**host, "Idempotency-Key": f"sim-off-{uuid4()}"},
-            json={"action": "issue_offer", "payload": {"queue_entry_id": wl_ids[0], "table_id": comp_ids[0]}},
-        )
-        assert off.status_code in (200, 201), off.text
-        metrics["offers_issued"] += 1
+    assert comp_ids, "First waitlist party must have a compatible table during peak seating"
+    off = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"sim-off-{uuid4()}"},
+        json={"action": "issue_offer", "payload": {"queue_entry_id": wl_ids[0], "table_id": comp_ids[0]}},
+    )
+    assert off.status_code in (200, 201), off.text
+    metrics["offers_issued"] += 1
 
-        ack_q = await client.post(
-            f"/v1/outlets/{BLR03_ID}/actions",
-            headers={**host, "Idempotency-Key": f"sim-qack-{uuid4()}"},
-            json={"action": "queue_acknowledge", "payload": {"queue_entry_id": wl_ids[0]}},
-        )
-        assert ack_q.status_code in (200, 201), ack_q.text
-        metrics["offers_acked"] += 1
+    ack_q = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"sim-qack-{uuid4()}"},
+        json={"action": "queue_acknowledge", "payload": {"queue_entry_id": wl_ids[0]}},
+    )
+    assert ack_q.status_code in (200, 201), ack_q.text
+    metrics["offers_acked"] += 1
 
-        sq = await client.post(
-            f"/v1/outlets/{BLR03_ID}/actions",
-            headers={**host, "Idempotency-Key": f"sim-sq-{uuid4()}"},
-            json={"action": "seat_queue", "payload": {"queue_entry_id": wl_ids[0]}},
-        )
-        assert sq.status_code in (200, 201), sq.text
-        metrics["queue_seated"] += 1
+    sq = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"sim-sq-{uuid4()}"},
+        json={"action": "seat_queue", "payload": {"queue_entry_id": wl_ids[0]}},
+    )
+    assert sq.status_code in (200, 201), sq.text
+    metrics["queue_seated"] += 1
+
+    later = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"sim-skip-join-{uuid4()}"},
+        json={"action": "staff_join_queue", "payload": {"party_size": 2, "guest_display_name": "Later Two Top"}},
+    )
+    assert later.status_code == 201, later.text
+    later_rec = await client.get(
+        f"/v1/outlets/{BLR03_ID}/recommendations",
+        params={"queue_entry_id": later.json()["id"]},
+        headers=host,
+    )
+    later_ids = later_rec.json().get("compatible_table_ids") or []
+    assert later_ids, later_rec.text
+    skip_offer = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"sim-skip-off-{uuid4()}"},
+        json={
+            "action": "issue_offer",
+            "payload": {"queue_entry_id": later.json()["id"], "table_id": later_ids[0]},
+        },
+    )
+    assert skip_offer.status_code in (200, 201), skip_offer.text
+    floor_after_skip = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=host)).json()
+    metrics["queue_skipped"] = sum(int(q.get("skip_count") or 0) for q in floor_after_skip["queue"])
+    assert metrics["queue_skipped"] >= 1, "A later compatible offer must record an eligible skip"
 
     # Abandon one waitlist party
     lv = await client.post(
@@ -551,6 +602,23 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
                 )
             )
             assert int(stale_claims or 0) == 0, f"Found {stale_claims} stale active claims!"
+
+            completed_cleaning = await s.scalar(
+                text(
+                    """
+                    SELECT count(*)
+                    FROM service_tasks
+                    WHERE outlet_id = :oid
+                      AND task_type = 'TABLE_CLEANING'
+                      AND status = 'COMPLETED'
+                    """
+                ),
+                {"oid": BLR03_ID},
+            )
+            metrics["cleaning_tasks_completed"] = int(completed_cleaning or 0)
+            assert metrics["cleaning_tasks_completed"] >= 1, "Cleaner resets must complete cleaning tasks"
+            assert metrics["combo_seated"] >= 1
+            assert metrics["queue_skipped"] >= 1
 
             open_cleaning_on_ready = await s.scalar(
                 text(

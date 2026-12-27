@@ -41,7 +41,7 @@ test.describe("M3 Owner Dashboard & A10 Accessibility Checks", () => {
     await expect(page.getByText(/90-Minute Demand Baseline/i)).toBeVisible();
 
     await page.getByRole("tab", { name: /Workload & Staffing/i }).click();
-    await page.getByRole("button", { name: "Accept Recommendation" }).click();
+    await page.getByRole("button", { name: "Record planning decision" }).click();
     await expect(page.getByText(/Staffing decision logged: ACCEPTED/i)).toBeVisible();
   });
 });

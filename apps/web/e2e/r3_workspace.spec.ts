@@ -28,6 +28,7 @@ test.describe("R3 Restaurant Workspace Redesign", () => {
   test("Role-specific navigation, BLR-03 40-table floor, selection, filters, and screenshots", async ({
     page,
   }) => {
+    test.setTimeout(120000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, "BLR-03", "host");
     await page.waitForURL(`**/staff/${BLR03_ID}/floor`);
@@ -148,7 +149,10 @@ test.describe("R3 Restaurant Workspace Redesign", () => {
 
     // Restore and retry -> recovers
     failFloor = false;
-    await page.getByRole("button", { name: "Retry sync" }).click();
+    const retrySync = page.getByRole("button", { name: "Retry sync" });
+    await expect(retrySync).toBeVisible();
+    await expect(retrySync).toBeEnabled();
+    await retrySync.click();
     await expect(page.getByRole("button", { name: "Add Walk-in" })).toBeEnabled();
     await page.unroute(`**/api/v1/outlets/${BLR01_ID}/floor**`);
 

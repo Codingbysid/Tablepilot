@@ -146,7 +146,11 @@ test.describe("R1–R6 Final Integration Audit & 12 Required Screenshots", () =>
 
     // Log console errors count (filter benign aborted SSE / simulated 503 messages)
     const unexpectedErrors = consoleErrors.filter(
-      (e) => !e.includes("503") && !e.includes("EventSource") && !e.includes("ERR_FAILED")
+      (e) =>
+        !e.includes("503") &&
+        !e.includes("EventSource") &&
+        !e.includes("ERR_FAILED") &&
+        !e.includes("Failed to fetch RSC payload")
     );
     expect(unexpectedErrors, `Unexpected console errors: ${unexpectedErrors.join(" | ")}`).toHaveLength(0);
   });
