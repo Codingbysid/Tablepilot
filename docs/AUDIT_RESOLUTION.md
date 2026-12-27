@@ -62,3 +62,13 @@ P1 restaurant redesign items 06–18 remain open.
 | 16–18 | Open | Advanced demand forecasting and staffing attribution remain open for a future iteration. |
 
 - Verification: `ruff`, `mypy` (52 files), `50/50` pytest (`test_r5_floor_builder.py` 3/3), `eslint --max-warnings=0`, `tsc --noEmit`, `next build`, and Playwright E2E green (100-table tablet drag perf: `0.07 ms` avg / `0.2 ms` max, `0` network requests during `pointermove`). See `qa/r5/REPORT.md`, `docs/FLOOR_EDITOR_ARCHITECTURE.md`, and `docs/FLOOR_VERSIONING.md`.
+
+## R6 Mobile Server Workspace & Live Staff Coordination · 27 December 2026 (`feature/r6-server-workspace`)
+
+| ID | Status | What changed |
+| --- | --- | --- |
+| 16 | Fixed | Replaced `first_sec = sections[0]["code"]` attribution in `intelligence_service.py` and `r6_coordination.py` with active-claim section lookup, visit-deduplicated combined tables, and separate `unassigned_future_demand`. Reversing `sections.sort_order` leaves workload and recommendations identical. |
+| 17 | Fixed | Added `service_tasks` (`008_r6_server_workspace.py`, forced RLS, composite FKs, partial unique dedup index `uq_service_tasks_active_dedup`), expanded meal lifecycle with stage skipping & audited corrections (`422 DEPARTURE_REQUIRED` blocking direct `CLEANING`), `cleaner` role restricted to `reset_table`, and auto-created/auto-completed cleaning tasks. |
+| 18 | Fixed | Delivered installable mobile-first server PWA (`/server`, `manifest.json`, no SW PII cache, low-light dark theme, `en`/`hi`/`kn` i18n, offline read-only guard) and manager `/staff` coordination screen persisting live transfers to both `roster` and `memberships.section_scope`. Also fixed `stage_updated_at` seed backfill and `seed_demo.py` reset deletion order for `service_tasks`. |
+
+- Verification: `ruff`, `mypy` (53 files), `53/53` pytest (`test_r6_server_workspace.py` 2/2), `eslint --max-warnings=0`, `tsc --noEmit`, `next build` (`Next.js 15.5.31`), and `11/11` Playwright E2E green (`R6 Server 1-tap stage update latency: 186ms`, zero overflow across all 6 viewports `360x800`–`1440x900`). See `qa/r6/REPORT.md`, `qa/r6/STAFF_SIMULATION.md`, `qa/r6/PERFORMANCE_REPORT.md`, and `docs/STAFF_WORKSPACE.md`.

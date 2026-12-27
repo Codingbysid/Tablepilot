@@ -1,4 +1,4 @@
-export type StaffRole = "owner" | "manager" | "host" | "server";
+export type StaffRole = "owner" | "manager" | "host" | "captain" | "server" | "cleaner";
 
 export type TableVisualState =
   | "AVAILABLE"
@@ -46,6 +46,7 @@ export interface FloorTableSession {
   party_size: number;
   meal_stage: string;
   seated_at: string;
+  stage_updated_at?: string;
   elapsed_minutes: number | null;
   expected_ready_low_utc: string | null;
   expected_ready_utc: string | null;
@@ -283,32 +284,125 @@ export function formatFeatureLabel(feature: string): string {
 
 export function formatStageLabel(stage: string): string {
   const map: Record<string, string> = {
-    NEWLY_SEATED: "Seated",
+    NEWLY_SEATED: "Newly seated",
+    MENU_PROVIDED: "Menu provided",
     ORDERING: "Ordering",
+    ORDER_TAKEN: "Order taken",
+    STARTERS_SERVED: "Starters served",
     DINING: "Dining",
+    MAIN_SERVED: "Main course served",
     DESSERT: "Dessert",
+    DESSERT_SERVED: "Dessert served",
+    BILL_REQUESTED: "Bill requested",
     PAYMENT: "Paying",
+    PAYMENT_COMPLETED: "Payment completed",
     FINISHING: "Finishing",
     CLEANING: "Cleaning",
   };
   return map[stage] || stage.replaceAll("_", " ");
 }
 
+export interface ServiceTask {
+  id: string;
+  outlet_id: string;
+  section_code: string;
+  table_id: string | null;
+  table_label: string | null;
+  session_id: string | null;
+  visit_id: string | null;
+  task_type: string;
+  title: string;
+  notes: string | null;
+  priority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+  status: "OPEN" | "ACKNOWLEDGED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "ESCALATED";
+  assigned_to_user_id: string | null;
+  assigned_to_name: string | null;
+  created_by: string;
+  due_at_utc: string | null;
+  completed_at_utc: string | null;
+  completed_by: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RosterEntry {
+  id: string;
+  staff_user_id: string;
+  staff_name: string;
+  section_code: string;
+  role: string;
+  status: "ON_SHIFT" | "TEMPORARY_SUPPORT" | "UNAVAILABLE" | "OFF_SHIFT";
+  eligible_donor: boolean;
+  is_temporary_support: boolean;
+  reassigned_from_section: string | null;
+  active: boolean;
+  version: number;
+}
+
+export interface SectionCoordinationCard {
+  section_code: string;
+  section_name: string;
+  active: boolean;
+  min_coverage: number;
+  active_tables: number;
+  seated_covers: number;
+  newly_seated: number;
+  awaiting_orders: number;
+  awaiting_payment: number;
+  cleaning_backlog: number;
+  upcoming_reservations: number;
+  workload_points: number;
+  assigned_servers: number;
+  required_servers: number;
+  projected_assigned: number;
+  status_indicator: "GREEN" | "AMBER" | "RED" | "GREY";
+  assigned_staff: RosterEntry[];
+}
+
+export interface StaffCoordinationSnapshot {
+  outlet_code: string;
+  service_date: string;
+  shift_name: string;
+  revision: number;
+  points_per_server: number;
+  sections: SectionCoordinationCard[];
+  roster: RosterEntry[];
+  proposed_moves: Array<{
+    from_section: string;
+    to_section: string;
+    count: number;
+    reason: string;
+  }>;
+  uncovered_positions: Array<{
+    section_code: string;
+    uncovered_count: number;
+    reason: string;
+    reason_label?: string;
+  }>;
+  total_uncovered: number;
+  unassigned_future_demand: number;
+  decisions: Array<{
+    id: string;
+    decision: string;
+    reason: string;
+    decided_by: string;
+    decided_at: string | null;
+  }>;
+}
+
 export function canAccessNav(role: StaffRole, route: string): boolean {
-  if (role === "server") {
+  if (role === "server" || role === "cleaner") {
     return route === "server";
   }
-  if (role === "host") {
+  if (role === "host" || role === "captain") {
     return route === "floor" || route === "reservations" || route === "waitlist";
-  }
-  if (role === "manager") {
-    return ["floor", "reservations", "waitlist", "server", "editor", "staff", "owner"].includes(route);
   }
   return ["floor", "reservations", "waitlist", "server", "editor", "staff", "owner"].includes(route);
 }
 
 export function defaultRouteForRole(role: StaffRole, outletId: string): string {
-  if (role === "server") return `/staff/${outletId}/server`;
+  if (role === "server" || role === "cleaner") return `/staff/${outletId}/server`;
   if (role === "owner") return `/staff/${outletId}/owner`;
   return `/staff/${outletId}/floor`;
 }

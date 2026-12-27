@@ -140,20 +140,35 @@ async def demo_login(
         if outlet is None:
             raise AppError(404, "OUTLET_NOT_FOUND", "Outlet not found.")
 
-        membership = (
-            await db.execute(
-                text(
-                    """
-                    SELECT user_id, display_name, role, section_scope
-                    FROM memberships
-                    WHERE outlet_id = :oid AND role = :role AND active = true
-                    ORDER BY created_at
-                    LIMIT 1
-                    """
-                ),
-                {"oid": outlet["id"], "role": body.role},
-            )
-        ).mappings().first()
+        if body.user_id:
+            membership = (
+                await db.execute(
+                    text(
+                        """
+                        SELECT user_id, display_name, role, section_scope
+                        FROM memberships
+                        WHERE outlet_id = :oid AND user_id = :uid AND role = :role AND active = true
+                        LIMIT 1
+                        """
+                    ),
+                    {"oid": outlet["id"], "uid": body.user_id, "role": body.role},
+                )
+            ).mappings().first()
+        else:
+            membership = (
+                await db.execute(
+                    text(
+                        """
+                        SELECT user_id, display_name, role, section_scope
+                        FROM memberships
+                        WHERE outlet_id = :oid AND role = :role AND active = true
+                        ORDER BY created_at
+                        LIMIT 1
+                        """
+                    ),
+                    {"oid": outlet["id"], "role": body.role},
+                )
+            ).mappings().first()
         if membership is None:
             raise AppError(404, "MEMBERSHIP_NOT_FOUND", "No seeded staff account for this role.")
 

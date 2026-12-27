@@ -100,7 +100,8 @@ test.describe("R3 Restaurant Workspace Redesign", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page, "BLR-03", "server");
     await page.waitForURL(`**/staff/${BLR03_ID}/server`);
-    await expect(page.getByRole("heading", { name: /Section Service/i })).toBeVisible();
+    await expect(page.getByTestId("server-live-section")).toContainText("MAIN");
+    await expect(page.locator('[data-testid^="server-card-"]').first()).toBeVisible();
     await page.screenshot({ path: path.join(SHOTS_DIR, "blr03-server-mobile-390x844.png") });
 
     // Owner analytics screenshot

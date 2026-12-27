@@ -583,12 +583,12 @@ async def get_demand_and_staffing_forecast(
                 await session.execute(
                     text(
                         """
-                        SELECT s.code, s.name, s.min_coverage, COALESCE(SUM(t.seats), 0) AS seats
+                        SELECT s.code, s.name, s.min_coverage, s.unavailable, COALESCE(SUM(t.seats), 0) AS seats
                         FROM sections s
                         LEFT JOIN tables t ON t.outlet_id = s.outlet_id AND t.section_id = s.id AND t.active = true
                         WHERE s.outlet_id = :oid AND s.floor_version_id = :fid
-                        GROUP BY s.code, s.name, s.min_coverage, s.sort_order
-                        ORDER BY s.sort_order, s.code
+                        GROUP BY s.code, s.name, s.min_coverage, s.unavailable
+                        ORDER BY s.code
                         """
                     ),
                     {"oid": outlet_id, "fid": floor["id"]},
@@ -687,41 +687,105 @@ async def get_demand_and_staffing_forecast(
                 }
             )
 
-        # Compute current workload points per section from active sessions + arriving bookings
+        # Compute current workload points per section from active sessions + actual allocated bookings
+        # (section-order independent; combined-table visits counted once!)
         stage_point_map = {
             "NEWLY_SEATED": int(wp.get("newly_seated", 3)),
+            "MENU_PROVIDED": int(wp.get("ordering", 2)),
             "ORDERING": int(wp.get("ordering", 2)),
+            "ORDER_TAKEN": int(wp.get("ordering", 2)),
+            "STARTERS_SERVED": int(wp.get("dining", 1)),
             "DINING": int(wp.get("dining", 1)),
+            "MAIN_SERVED": int(wp.get("dining", 1)),
             "DESSERT": int(wp.get("finishing", 1)),
-            "PAYMENT": int(wp.get("finishing", 1)),
+            "DESSERT_SERVED": int(wp.get("finishing", 1)),
+            "BILL_REQUESTED": int(wp.get("ordering", 2)),
+            "PAYMENT": int(wp.get("ordering", 2)),
+            "PAYMENT_COMPLETED": int(wp.get("ordering", 2)),
             "FINISHING": int(wp.get("finishing", 1)),
             "CLEANING": int(wp.get("resetting", 1)),
         }
         load_by_section: dict[str, int] = {s["code"]: 0 for s in sections}
         live_sess = (
             await session.execute(
-                text("SELECT section_code, meal_stage FROM table_sessions WHERE outlet_id = :oid AND reset_at IS NULL"),
+                text(
+                    """
+                    SELECT id, visit_id, section_code, meal_stage, departed_at
+                    FROM table_sessions
+                    WHERE outlet_id = :oid AND reset_at IS NULL
+                    ORDER BY section_code, id
+                    """
+                ),
                 {"oid": outlet_id},
             )
         ).mappings().all()
+        seen_visits: set[str] = set()
         for sr in live_sess:
             sc = sr["section_code"]
-            if sc in load_by_section:
-                load_by_section[sc] += stage_point_map.get(sr["meal_stage"], 1)
+            if sc not in load_by_section:
+                continue
+            if sr["meal_stage"] == "CLEANING" or sr["departed_at"] is not None:
+                load_by_section[sc] += stage_point_map["CLEANING"]
+                continue
+            vkey = str(sr["visit_id"] or sr["id"])
+            if vkey in seen_visits:
+                continue
+            seen_visits.add(vkey)
+            load_by_section[sc] += stage_point_map.get(sr["meal_stage"], 1)
 
-        # Add arriving booking points within next 30m to primary section
-        if sections:
-            first_sec = sections[0]["code"]
-            for b in upcoming_bookings:
-                if now_utc <= b["scheduled_start_utc"].astimezone(UTC) < now_utc + timedelta(minutes=30):
-                    load_by_section[first_sec] += int(wp.get("arriving", 3))
+        # Attribute upcoming confirmed/checked-in bookings (next 30m) using REAL active claims
+        unassigned_future_demand = 0
+        if floor is not None:
+            alloc_rows = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT b.id,
+                               (
+                                   SELECT s.code
+                                   FROM claims c
+                                   JOIN tables t ON t.outlet_id = c.outlet_id
+                                       AND t.floor_version_id = :fid
+                                       AND t.physical_table_id = c.table_id
+                                   JOIN sections s ON s.outlet_id = t.outlet_id AND s.id = t.section_id
+                                   WHERE c.outlet_id = b.outlet_id
+                                     AND c.owner_type = 'BOOKING'
+                                     AND c.owner_id = b.id
+                                     AND c.active = true
+                                   ORDER BY s.code, t.label
+                                   LIMIT 1
+                               ) AS primary_section
+                        FROM bookings b
+                        WHERE b.outlet_id = :oid
+                          AND b.service_date = :sdate
+                          AND b.status IN ('CONFIRMED', 'CHECKED_IN')
+                          AND b.scheduled_start_utc >= :wstart
+                          AND b.scheduled_start_utc < :wend
+                        ORDER BY b.id
+                        """
+                    ),
+                    {
+                        "oid": outlet_id,
+                        "fid": floor["id"],
+                        "sdate": target_date,
+                        "wstart": now_utc,
+                        "wend": now_utc + timedelta(minutes=30),
+                    },
+                )
+            ).mappings().all()
+            for ar in alloc_rows:
+                psec = ar["primary_section"]
+                if psec and psec in load_by_section:
+                    load_by_section[psec] += int(wp.get("arriving", 3))
+                else:
+                    unassigned_future_demand += 1
 
-        # Load roster
+        # Load roster (only active on-shift server/captain staff)
         roster_rows = (
             await session.execute(
                 text(
                     """
-                    SELECT section_code, eligible_donor
+                    SELECT section_code, eligible_donor, role, status, reassigned_from_section
                     FROM roster
                     WHERE outlet_id = :oid AND service_date = :sdate AND active = true
                     """
@@ -733,10 +797,19 @@ async def get_demand_and_staffing_forecast(
         donors_by_sec: dict[str, int] = {s["code"]: 0 for s in sections}
         for rr in roster_rows:
             sc = rr["section_code"]
-            if sc in assigned_by_sec:
-                assigned_by_sec[sc] += 1
-                if rr["eligible_donor"]:
-                    donors_by_sec[sc] += 1
+            if sc not in assigned_by_sec:
+                continue
+            if str(rr.get("role") or "server") not in {"server", "captain"}:
+                continue
+            if str(rr.get("status") or "ON_SHIFT") not in {"ON_SHIFT", "TEMPORARY_SUPPORT"}:
+                continue
+            assigned_by_sec[sc] += 1
+            if (
+                rr["eligible_donor"]
+                and not rr.get("reassigned_from_section")
+                and str(rr.get("status") or "ON_SHIFT") == "ON_SHIFT"
+            ):
+                donors_by_sec[sc] += 1
 
         staff_states = [
             SectionStaffState(
@@ -745,10 +818,12 @@ async def get_demand_and_staffing_forecast(
                 assigned_servers=assigned_by_sec.get(s["code"], 0),
                 eligible_donors=donors_by_sec.get(s["code"], 0),
                 min_coverage=int(s["min_coverage"]),
+                active=not bool(s.get("unavailable")),
             )
             for s in sections
         ]
         staffing = compute_staffing_recommendations(staff_states, points_per_server=pts_per_server)
+        staffing["unassigned_future_demand"] = unassigned_future_demand
 
         # Recent staffing decisions
         dec_rows = (

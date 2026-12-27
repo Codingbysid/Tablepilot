@@ -139,7 +139,8 @@ test.describe("R1–R6 Final Integration Audit & 12 Required Screenshots", () =>
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page, "BLR-03", "server");
     await page.waitForURL(`**/staff/${BLR03_ID}/server`);
-    await expect(page.getByRole("heading", { name: /Section Service/i })).toBeVisible();
+    await expect(page.getByTestId("server-live-section")).toContainText("MAIN");
+    await expect(page.locator('[data-testid^="server-card-"]').first()).toBeVisible();
     await page.screenshot({ path: path.join(SHOTS_DIR, "09-server-mobile-workspace.png") });
 
     // Log console errors count (filter benign aborted SSE / simulated 503 messages)

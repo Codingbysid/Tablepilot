@@ -33,6 +33,7 @@ from app.services.r4_actions import (
     handle_seat_combination,
     handle_staff_join_queue,
 )
+from app.services.r6_coordination import create_service_task_in_tx
 from app.services.tx import (
     Actor,
     CommandContext,
@@ -44,8 +45,23 @@ from app.services.tx import (
 from app.worker.runner import recompute_outlet_wait_estimates
 
 SERVER_ALLOWED_ACTIONS = {"update_meal_stage", "mark_departed", "reset_table", "acknowledge_notes"}
+CLEANER_ALLOWED_ACTIONS = {"reset_table"}
 MANAGER_REQUIRED_ACTIONS = {"emergency_closure", "reopen_closure", "resolve_exception"}
-VALID_MEAL_STAGES = {"NEWLY_SEATED", "ORDERING", "DINING", "DESSERT", "PAYMENT", "FINISHING", "CLEANING"}
+VALID_MEAL_STAGES = {
+    "NEWLY_SEATED",
+    "MENU_PROVIDED",
+    "ORDERING",
+    "ORDER_TAKEN",
+    "STARTERS_SERVED",
+    "DINING",
+    "MAIN_SERVED",
+    "DESSERT",
+    "DESSERT_SERVED",
+    "BILL_REQUESTED",
+    "PAYMENT",
+    "PAYMENT_COMPLETED",
+    "FINISHING",
+}
 
 @dataclass(slots=True)
 class _ActionState:
@@ -1140,6 +1156,21 @@ async def _handle_seat_walkin(state: _ActionState) -> CommandOutcome:
             "e": seat_window.end_utc,
         },
     )
+    await create_service_task_in_tx(
+        session,
+        outlet_id=outlet_id,
+        section_code=tbl.section_code,
+        table_id=table_id,
+        session_id=session_id,
+        visit_id=visit_id,
+        task_type="NEW_GUESTS_SEATED",
+        title=f"Greet new guests at {tbl.label} ({party_size}p)",
+        notes=payload.get("service_notes"),
+        priority="HIGH",
+        created_by=actor.user_id,
+        dedup_key=f"seated:{session_id}",
+        due_at_utc=now + timedelta(minutes=3),
+    )
     rev += 1
     await record_event(
         session,
@@ -1170,6 +1201,12 @@ async def _handle_update_meal_stage(state: _ActionState) -> CommandOutcome:
     expected_version = state.expected_version
     sid = UUID(str(payload["session_id"]))
     stage = str(payload["meal_stage"]).upper()
+    if stage == "CLEANING":
+        raise AppError(
+            422,
+            "DEPARTURE_REQUIRED",
+            "Use mark_departed to move a table into cleaning after guests leave.",
+        )
     if stage not in VALID_MEAL_STAGES:
         raise AppError(422, "INVALID_MEAL_STAGE", f"Unknown meal stage '{stage}'.")
     sess = (
@@ -1180,18 +1217,41 @@ async def _handle_update_meal_stage(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if sess is None:
         raise AppError(404, "SESSION_NOT_FOUND", "Active table session not found.")
+    if sess["departed_at"] is not None or sess["meal_stage"] == "CLEANING":
+        raise AppError(409, "TABLE_CLEANING", "Cannot change meal stage while table is cleaning.")
     if expected_version is not None and int(sess["version"]) != expected_version:
         raise AppError(409, "VERSION_CONFLICT", "Table session was updated elsewhere.")
+
+    prev_stage = str(sess["meal_stage"])
+    correction_reason = str(payload.get("correction_reason") or "").strip() or None
     await session.execute(
         text(
             """
             UPDATE table_sessions
-            SET meal_stage = :stage, version = version + 1, updated_at = :now
+            SET meal_stage = :stage,
+                stage_updated_at = :now,
+                version = version + 1,
+                updated_at = :now
             WHERE outlet_id = :oid AND id = :sid
             """
         ),
         {"oid": outlet_id, "sid": sid, "stage": stage, "now": now},
     )
+    if stage == "BILL_REQUESTED":
+        await create_service_task_in_tx(
+            session,
+            outlet_id=outlet_id,
+            section_code=str(sess["section_code"]),
+            table_id=sess["table_id"],
+            session_id=sid,
+            visit_id=sess["visit_id"],
+            task_type="BILL_REQUESTED",
+            title=f"Bill requested ({sess['party_size']}p)",
+            priority="HIGH",
+            created_by=actor.user_id,
+            dedup_key=f"bill:{sid}",
+            due_at_utc=now + timedelta(minutes=5),
+        )
     rev += 1
     await record_event(
         session,
@@ -1202,12 +1262,24 @@ async def _handle_update_meal_stage(state: _ActionState) -> CommandOutcome:
         action="MEAL_STAGE_UPDATED",
         entity_type="TABLE_SESSION",
         entity_id=sid,
-        reason=stage,
+        reason=correction_reason or stage,
         occurred_at=now,
+        metadata={"previous_stage": prev_stage, "new_stage": stage},
     )
+    if stage in {"PAYMENT", "PAYMENT_COMPLETED", "FINISHING"}:
+        rev, _ = await recompute_outlet_wait_estimates(
+            session, outlet_id=outlet_id, now_utc=now, current_revision=rev
+        )
     return CommandOutcome(
         status_code=200,
-        body={"session_id": str(sid), "meal_stage": stage, "reset_at": None, "table_ready": False},
+        body={
+            "session_id": str(sid),
+            "meal_stage": stage,
+            "previous_stage": prev_stage,
+            "stage_updated_at": now.isoformat(),
+            "reset_at": None,
+            "table_ready": False,
+        },
         new_revision=rev,
     )
 
@@ -1346,6 +1418,25 @@ async def _handle_mark_departed(state: _ActionState) -> CommandOutcome:
             ),
             {"oid": outlet_id, "bid": sess["booking_id"], "now": now},
         )
+    tlabel = await session.scalar(
+        text("SELECT label FROM physical_tables WHERE outlet_id = :oid AND id = :pid"),
+        {"oid": outlet_id, "pid": sess["table_id"]},
+    )
+    await create_service_task_in_tx(
+        session,
+        outlet_id=outlet_id,
+        section_code=str(sess["section_code"]),
+        table_id=sess["table_id"],
+        session_id=sid,
+        visit_id=sess["visit_id"],
+        task_type="TABLE_CLEANING",
+        title=f"Clean and reset {tlabel or 'table'}",
+        notes="Guests departed; clean and confirm ready.",
+        priority="HIGH",
+        created_by=actor.user_id,
+        dedup_key=f"clean:{sid}",
+        due_at_utc=now + timedelta(minutes=snapshot.policy.reset_minutes),
+    )
     rev += 1
     await record_event(
         session,
@@ -1453,6 +1544,19 @@ async def _handle_reset_table(state: _ActionState) -> CommandOutcome:
                     ),
                     {"oid": outlet_id, "vid": sess["visit_id"], "now": now},
                 )
+    if await session.scalar(text("SELECT to_regclass('public.service_tasks') IS NOT NULL")):
+        await session.execute(
+            text(
+                """
+                UPDATE service_tasks
+                SET status = 'COMPLETED', completed_at_utc = :now, completed_by = :by,
+                    version = version + 1, updated_at = :now
+                WHERE outlet_id = :oid AND table_id = :tid AND task_type = 'TABLE_CLEANING'
+                  AND status IN ('OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'ESCALATED')
+                """
+            ),
+            {"oid": outlet_id, "tid": sess["table_id"], "now": now, "by": actor.user_id},
+        )
     rev += 1
     await record_event(
         session,
@@ -1956,14 +2060,18 @@ async def execute_team_action(
     re-checking role and server section scope inside the transaction prevents stale-grant writes.
     """
     min_role = (
-        "server"
-        if action in SERVER_ALLOWED_ACTIONS
-        else ("manager" if action in MANAGER_REQUIRED_ACTIONS else "host")
+        "cleaner"
+        if action in CLEANER_ALLOWED_ACTIONS
+        else (
+            "server"
+            if action in SERVER_ALLOWED_ACTIONS
+            else ("manager" if action in MANAGER_REQUIRED_ACTIONS else "host")
+        )
     )
 
     async def _recheck(s: AsyncSession, a: Actor, o: UUID) -> None:
         member = await verify_staff_membership(s, a, o, min_role=min_role)
-        # Re-check section scope for servers
+        # Re-check section scope for servers (cleaner can reset any cleaning table in outlet)
         if member["role"] == "server" and member["section_scope"]:
             target_session_id = payload.get("session_id")
             if target_session_id:

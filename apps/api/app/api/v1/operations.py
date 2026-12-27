@@ -23,6 +23,13 @@ from app.services.floor_editor_service import (
 )
 from app.services.operations_service import get_floor_snapshot, get_recommendations
 from app.services.r4_queries import get_reservations_and_timeline, get_walkin_preview
+from app.services.r6_coordination import (
+    act_on_service_task,
+    create_service_task,
+    execute_staff_coordination_action,
+    get_staff_coordination_snapshot,
+    list_service_tasks,
+)
 from app.services.tx import Actor
 
 router = APIRouter(tags=["operations"])
@@ -45,6 +52,31 @@ class FloorDraftRequest(BaseModel):
 class PublishFloorRequest(BaseModel):
     draft_id: UUID | None = None
     expected_draft_revision: int | None = None
+
+
+class CreateTaskRequest(BaseModel):
+    section_code: str = Field(..., min_length=1, max_length=32)
+    task_type: str = Field(..., min_length=1, max_length=64)
+    title: str = Field(..., min_length=1, max_length=160)
+    table_id: UUID | None = None
+    session_id: UUID | None = None
+    visit_id: UUID | None = None
+    notes: str | None = Field(default=None, max_length=500)
+    priority: str = "NORMAL"
+    assigned_to_user_id: str | None = None
+    assigned_to_name: str | None = None
+    dedup_key: str | None = None
+    due_in_minutes: int | None = Field(default=None, ge=1, le=240)
+
+
+class TaskActionRequest(BaseModel):
+    action: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class StaffCoordinationActionRequest(BaseModel):
+    action: str
+    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.get("/outlets/{outlet_id}/floor")
@@ -234,5 +266,117 @@ async def publish_floor(
         idempotency_key=idempotency_key,
         draft_id=body.draft_id if body else None,
         expected_draft_revision=body.expected_draft_revision if body else None,
+    )
+    return JSONResponse(status_code=outcome.status_code, content=outcome.body)
+
+
+# --- R6: Service Tasks & Live Staff Coordination ---
+
+
+@router.get("/outlets/{outlet_id}/tasks")
+async def get_tasks(
+    outlet_id: UUID,
+    status: str | None = Query(default=None),
+    section: str | None = Query(default=None),
+    include_completed: bool = Query(default=False),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await list_service_tasks(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        status_filter=status,
+        section_filter=section,
+        include_completed=include_completed,
+    )
+
+
+@router.post("/outlets/{outlet_id}/tasks")
+async def post_task(
+    outlet_id: UUID,
+    body: CreateTaskRequest,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    outcome = await create_service_task(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        section_code=body.section_code,
+        task_type=body.task_type,
+        title=body.title,
+        table_id=body.table_id,
+        session_id=body.session_id,
+        visit_id=body.visit_id,
+        notes=body.notes,
+        priority=body.priority,
+        assigned_to_user_id=body.assigned_to_user_id,
+        assigned_to_name=body.assigned_to_name,
+        dedup_key=body.dedup_key,
+        due_in_minutes=body.due_in_minutes,
+        idempotency_key=idempotency_key,
+    )
+    return JSONResponse(status_code=outcome.status_code, content=outcome.body)
+
+
+@router.post("/outlets/{outlet_id}/tasks/{task_id}/actions")
+async def post_task_action(
+    outlet_id: UUID,
+    task_id: UUID,
+    body: TaskActionRequest,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    outcome = await act_on_service_task(
+        db,
+        outlet_id=outlet_id,
+        task_id=task_id,
+        actor=actor,
+        action=body.action,
+        payload=body.payload,
+        idempotency_key=idempotency_key,
+        expected_version=parse_if_match(if_match),
+    )
+    return JSONResponse(status_code=outcome.status_code, content=outcome.body)
+
+
+@router.get("/outlets/{outlet_id}/staff-coordination")
+async def get_staff_coordination(
+    outlet_id: UUID,
+    service_date: date | None = Query(default=None, alias="date"),
+    shift: str = Query(default="Dinner"),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await get_staff_coordination_snapshot(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        service_date=service_date,
+        shift_name=shift,
+    )
+
+
+@router.post("/outlets/{outlet_id}/staff-coordination/actions")
+async def post_staff_coordination_action(
+    outlet_id: UUID,
+    body: StaffCoordinationActionRequest,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    outcome = await execute_staff_coordination_action(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        action=body.action,
+        payload=body.payload,
+        idempotency_key=idempotency_key,
+        expected_version=parse_if_match(if_match),
     )
     return JSONResponse(status_code=outcome.status_code, content=outcome.body)

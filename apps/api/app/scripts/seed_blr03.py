@@ -95,6 +95,7 @@ BLR03_COMBO_DEFS: list[tuple[str, list[str], int, list[str], list[str]]] = [
 ]
 
 OPERATIONAL_TABLES_TO_CLEAR = [
+    "service_tasks",
     "external_commitments",
     "aggregator_configs",
     "model_evaluations",
@@ -221,7 +222,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                 },
             )
 
-    # Staff memberships (strictly isolated to BLR-03)
+    # Staff memberships (preserve indices 1..7 so repeated seeds never collide with existing UUIDs)
     staff_members = [
         ("owner", "blr03-owner", "Priya Sundaram", None),
         ("manager", "blr03-manager", "Karthik Hegde", None),
@@ -230,6 +231,14 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
         ("server", "blr03-server-rooftop", "Divya Menon (Rooftop)", "ROOFTOP"),
         ("server", "blr03-server-garden", "Rahul Shetty (Garden)", "GARDEN"),
         ("server", "blr03-server-private", "Sneha Joshi (Private)", "PRIVATE"),
+        # R6 additions (1 manager, 2 hosts, 8 servers, 2 cleaners total)
+        ("host", "blr03-host-2", "Meera Nair", None),
+        ("server", "blr03-server-2", "Deepak Nair (Main)", "MAIN"),
+        ("server", "blr03-server-rooftop-2", "Tanvi Rao (Rooftop)", "ROOFTOP"),
+        ("server", "blr03-server-garden-2", "Ankit Verma (Garden)", "GARDEN"),
+        ("server", "blr03-server-private-2", "Kiran Rao (Private)", "PRIVATE"),
+        ("cleaner", "blr03-cleaner-1", "Suresh Babu (Cleaning)", None),
+        ("cleaner", "blr03-cleaner-2", "Lakshmi Devi (Cleaning)", None),
     ]
     for idx, (role, uid, dname, scope) in enumerate(staff_members, start=1):
         await session.execute(
@@ -237,7 +246,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                 """
                 INSERT INTO memberships (id, outlet_id, user_id, display_name, role, section_scope, active)
                 VALUES (:id, :oid, :uid, :dname, :role, :scope, true)
-                ON CONFLICT (outlet_id, id) DO UPDATE SET active = true, revoked_at = NULL
+                ON CONFLICT (outlet_id, id) DO UPDATE SET active = true, revoked_at = NULL, section_scope = EXCLUDED.section_scope
                 """
             ),
             {
@@ -252,6 +261,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
 
     # Roster for Saturday 2027-01-09 Dinner if table exists
     if await session.scalar(text("SELECT to_regclass('public.roster') IS NOT NULL")):
+        # Preserve existing roster UUIDs (1..6) and append new R6 staff (7..10)
         roster_rows = [
             ("blr03-server", "Arjun Verma", "MAIN", "server", True),
             ("blr03-server-2", "Deepak Nair", "MAIN", "server", True),
@@ -259,6 +269,10 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
             ("blr03-server-rooftop-2", "Tanvi Rao", "ROOFTOP", "server", False),
             ("blr03-server-garden", "Rahul Shetty", "GARDEN", "server", True),
             ("blr03-server-private", "Sneha Joshi", "PRIVATE", "server", False),
+            ("blr03-server-garden-2", "Ankit Verma", "GARDEN", "server", True),
+            ("blr03-server-private-2", "Kiran Rao", "PRIVATE", "server", True),
+            ("blr03-cleaner-1", "Suresh Babu", "MAIN", "cleaner", False),
+            ("blr03-cleaner-2", "Lakshmi Devi", "ROOFTOP", "cleaner", False),
         ]
         for idx, (uid, name, sec, role, donor) in enumerate(roster_rows, start=1):
             await session.execute(
@@ -437,6 +451,9 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                 {"oid": BLR03_ID, "cid": cid, "pid": BLR03_TABLES[m_label]},
             )
 
+    # Ensure initial R6 service tasks exist on both fresh and upgraded DBs
+    await _seed_initial_service_tasks(session)
+
     # Check whether operational scenario already seeded (skip if exists for idempotency)
     has_scenario = await session.scalar(
         text("SELECT 1 FROM table_sessions WHERE outlet_id = :oid LIMIT 1"),
@@ -519,12 +536,12 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                 """
                 INSERT INTO table_sessions (
                     id, outlet_id, table_id, visit_id, party_size, section_code,
-                    meal_stage, seated_at, departed_at,
+                    meal_stage, seated_at, stage_updated_at, departed_at,
                     expected_ready_low_utc, expected_ready_utc, expected_ready_high_utc,
                     overrun_flagged, service_notes, version
                 ) VALUES (
                     :sid, :oid, :tid, :vid, :psize, :sec,
-                    :stage, :seated, :departed,
+                    :stage, :seated, :seated, :departed,
                     :low, :exp, :high,
                     :overrun, :notes, 1
                 )
@@ -777,5 +794,48 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                 "offer_id": offer_id,
                 "s": _ist(19, 29),
                 "e": _ist(20, 54),
+            },
+        )
+
+async def _seed_initial_service_tasks(session: AsyncSession) -> None:
+    # Seed initial deduplicated R6 service tasks idempotently on both fresh and upgraded DBs
+    if not await session.scalar(text("SELECT to_regclass('public.service_tasks') IS NOT NULL")):
+        return
+    initial_tasks = [
+        ("M3", "MAIN", "TABLE_CLEANING", "Clean and reset M3", "Guests departed; wipe and reset for 2.", "HIGH", "blr03-cleaner-1", "Suresh Babu", "clean:BLR03:M3"),
+        ("R2", "ROOFTOP", "TABLE_CLEANING", "Clean and reset R2", "Reset outdoor table before next turn.", "HIGH", "blr03-cleaner-2", "Lakshmi Devi", "clean:BLR03:R2"),
+        ("G7", "GARDEN", "TABLE_CLEANING", "Clean and reset G7", "Prepare garden 4-top.", "NORMAL", "blr03-cleaner-1", "Suresh Babu", "clean:BLR03:G7"),
+        ("M8", "MAIN", "SERVICE_ASSISTANCE", "Review allergy note on M8", "Guest supplied dietary information; review required.", "URGENT", "blr03-server", "Arjun Verma", "note:BLR03:M8"),
+        ("R4", "ROOFTOP", "HIGH_CHAIR_REQUIRED", "High chair requested at R4", "Bring sanitized high chair to Rooftop R4.", "HIGH", "blr03-server-rooftop", "Divya Menon", "hc:BLR03:R4"),
+    ]
+    for idx, (tlabel, sec, ttype, title, notes, prio, auid, aname, dkey) in enumerate(initial_tasks, start=1):
+        await session.execute(
+            text(
+                """
+                INSERT INTO service_tasks (
+                    id, outlet_id, section_code, table_id, task_type, title, notes,
+                    priority, status, assigned_to_user_id, assigned_to_name,
+                    created_by, dedup_key, due_at_utc
+                ) VALUES (
+                    :id, :oid, :sec, :tid, :ttype, :title, :notes,
+                    :prio, 'OPEN', :auid, :aname,
+                    'system:seed', :dkey, :due
+                )
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {
+                "id": UUID(f"39900000-0000-0000-0003-{idx:012d}"),
+                "oid": BLR03_ID,
+                "sec": sec,
+                "tid": BLR03_TABLES[tlabel],
+                "ttype": ttype,
+                "title": title,
+                "notes": notes,
+                "prio": prio,
+                "auid": auid,
+                "aname": aname,
+                "dkey": dkey,
+                "due": _ist(19, 40),
             },
         )

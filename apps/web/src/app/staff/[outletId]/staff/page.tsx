@@ -2,63 +2,60 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { ApiError, apiFetch } from "@/lib/api";
-import type { FloorSnapshot } from "@/lib/workspaceTypes";
+import { AlertTriangle, ArrowRightLeft, Plus, Users } from "lucide-react";
+import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
+import type {
+  FloorSnapshot,
+  ServiceTask,
+  StaffCoordinationSnapshot,
+} from "@/lib/workspaceTypes";
 import { ApplicationShell } from "@/components/workspace/ApplicationShell";
 import type { SyncState } from "@/components/workspace/ConnectionStatus";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingState } from "@/components/ui/LoadingState";
 
-interface ForecastStaffing {
-  service_date: string;
-  staffing: {
-    points_per_server: number;
-    sections: {
-      section_code: string;
-      workload_points: number;
-      required_servers: number;
-      projected_assigned: number;
-      min_coverage: number;
-    }[];
-    proposed_moves: {
-      from_section: string;
-      to_section: string;
-      count: number;
-      reason: string;
-    }[];
-    uncovered_positions: {
-      section_code: string;
-      uncovered_count: number;
-      reason: string;
-    }[];
-    total_uncovered: number;
-  };
-  decisions?: { id: string; decision: string; reason: string; decided_by: string; decided_at: string }[];
-}
+const INDICATOR_STYLE: Record<string, string> = {
+  GREEN: "border-emerald-300 bg-emerald-50 text-emerald-900",
+  AMBER: "border-amber-300 bg-amber-50 text-amber-900",
+  RED: "border-red-300 bg-red-50 text-red-900",
+  GREY: "border-slate-300 bg-slate-100 text-slate-700",
+};
 
 export default function StaffWorkloadPage() {
   const params = useParams<{ outletId: string }>();
   const outletId = params.outletId;
 
   const [snapshot, setSnapshot] = useState<FloorSnapshot | null>(null);
-  const [staffingData, setStaffingData] = useState<ForecastStaffing | null>(null);
+  const [coord, setCoord] = useState<StaffCoordinationSnapshot | null>(null);
+  const [tasks, setTasks] = useState<ServiceTask[]>([]);
   const [syncState, setSyncState] = useState<SyncState>("polling");
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const [tempName, setTempName] = useState("");
+  const [tempSection, setTempSection] = useState("MAIN");
+  const [dismissReason, setDismissReason] = useState("Monitoring next 15 minutes");
 
   const load = useCallback(async () => {
     try {
       const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
       setSnapshot(fl.data);
+      const sdate = fl.data.current_shift?.service_date || new Date().toISOString().slice(0, 10);
+      const [cr, tk] = await Promise.all([
+        apiFetch<StaffCoordinationSnapshot>(`/outlets/${outletId}/staff-coordination?date=${sdate}`),
+        apiFetch<{ tasks: ServiceTask[] }>(`/outlets/${outletId}/tasks`),
+      ]);
+      setCoord(cr.data);
+      setTasks(tk.data.tasks || []);
+      if (cr.data.sections[0] && !cr.data.sections.some((s) => s.section_code === tempSection)) {
+        setTempSection(cr.data.sections[0].section_code);
+      }
       setAuthRequired(false);
       setSyncState("live");
-      const sdate = fl.data.current_shift?.service_date || new Date().toISOString().slice(0, 10);
-      const fc = await apiFetch<ForecastStaffing>(`/outlets/${outletId}/forecast?date=${sdate}`);
-      setStaffingData(fc.data);
       setLastSyncedAt(new Date().toISOString());
       setErrorMsg(null);
     } catch (err) {
@@ -67,32 +64,61 @@ export default function StaffWorkloadPage() {
         setAuthRequired(true);
         return;
       }
-      setErrorMsg(err instanceof ApiError ? err.message : "Could not load staffing data.");
+      setErrorMsg(err instanceof ApiError ? err.message : "Could not load staff coordination.");
     }
-  }, [outletId]);
+  }, [outletId, tempSection]);
 
   useEffect(() => {
     void load();
+    const id = window.setInterval(() => void load(), 10000);
+    return () => window.clearInterval(id);
   }, [load]);
 
-  const recordDecision = async (decision: "ACCEPTED" | "DISMISSED") => {
-    if (!staffingData) return;
+  const actCoord = async (
+    action: string,
+    payload: Record<string, unknown>,
+    successMsg: string,
+    ifMatch?: number
+  ) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    try {
+      await apiFetch(`/outlets/${outletId}/staff-coordination/actions`, {
+        method: "POST",
+        idempotencyKey: newIdempotencyKey(`sc-${action}`),
+        ifMatch,
+        body: JSON.stringify({
+          action,
+          payload: {
+            service_date: coord?.service_date,
+            shift_name: coord?.shift_name || "Dinner",
+            ...payload,
+          },
+        }),
+      });
+      setInfoMsg(successMsg);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Staff action failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const actTask = async (taskId: string, action: string, version: number) => {
     setBusy(true);
     setErrorMsg(null);
     try {
-      await apiFetch(`/outlets/${outletId}/staffing-decisions`, {
+      await apiFetch(`/outlets/${outletId}/tasks/${taskId}/actions`, {
         method: "POST",
-        body: JSON.stringify({
-          service_date: staffingData.service_date,
-          decision,
-          reason: `Reviewed on Staff workspace (${decision.toLowerCase()})`,
-          recommendation_summary: staffingData.staffing,
-        }),
+        idempotencyKey: newIdempotencyKey(`mtk-${action}`),
+        ifMatch: version,
+        body: JSON.stringify({ action, payload: {} }),
       });
-      setInfoMsg(`Decision recorded: ${decision}`);
       await load();
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Could not record decision.");
+      setErrorMsg(err instanceof ApiError ? err.message : "Task action failed.");
     } finally {
       setBusy(false);
     }
@@ -106,7 +132,7 @@ export default function StaffWorkloadPage() {
       organizationName={snapshot?.organization_name}
       role={snapshot?.actor_role || "manager"}
       localTimeIso={snapshot?.as_of_utc || null}
-      shiftName={snapshot?.current_shift?.name || "Dinner"}
+      shiftName={coord?.shift_name || snapshot?.current_shift?.name || "Dinner"}
       syncState={syncState}
       lastSyncedAt={lastSyncedAt}
       onRetry={() => void load()}
@@ -115,91 +141,324 @@ export default function StaffWorkloadPage() {
       authRequired={authRequired}
       onDataChanged={() => void load()}
     >
-      {!snapshot && !errorMsg ? (
-        <LoadingState label="Loading staff coverage…" />
+      {!coord && !errorMsg ? (
+        <LoadingState label="Loading staff coordination…" />
       ) : (
-        <div className="mx-auto max-w-5xl space-y-4">
-          <div>
-            <h1 className="text-xl font-bold text-tp-ink">Staff &amp; Section Coverage</h1>
-            <p className="text-xs text-tp-muted">
-              Workload budget: {staffingData?.staffing.points_per_server ?? "—"} points per server ·
-              Uncovered positions: <strong>{staffingData?.staffing.total_uncovered ?? "—"}</strong>
-            </p>
+        <div className="mx-auto max-w-6xl space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-bold text-tp-ink">Staff Allocation &amp; Coordination</h1>
+              <p className="text-xs text-tp-muted">
+                Workload budget: <strong>{coord?.points_per_server ?? "—"} pts/server</strong> ·
+                Uncovered positions: <strong>{coord?.total_uncovered ?? "—"}</strong> ·
+                Unassigned future demand: <strong>{coord?.unassigned_future_demand ?? "—"}</strong>
+              </p>
+            </div>
           </div>
 
-          {errorMsg && <ErrorState title="Unable to load staffing" description={errorMsg} />}
+          {errorMsg && <ErrorState title="Staff coordination error" description={errorMsg} />}
           {infoMsg && (
             <div role="status" className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-xs font-medium text-brand-900">
               {infoMsg}
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {staffingData?.staffing.sections.map((s) => (
-              <div key={s.section_code} className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle">
-                <p className="text-sm font-bold text-tp-ink">{s.section_code}</p>
-                <p className="mt-1 text-xs text-tp-muted">
-                  Workload: <strong className="text-tp-ink">{s.workload_points} pts</strong>
-                </p>
-                <p className="text-xs text-tp-muted">
-                  Required: <strong className="text-tp-ink">{s.required_servers}</strong> · Assigned:{" "}
-                  <strong className="text-tp-ink">{s.projected_assigned}</strong> (min {s.min_coverage})
-                </p>
+          {/* Section Workload Map */}
+          <section aria-label="Section workload map" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {coord?.sections.map((s) => (
+              <div
+                key={s.section_code}
+                data-testid={`coord-section-${s.section_code}`}
+                className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-tp-ink">{s.section_name}</h2>
+                    <p className="text-[11px] text-tp-muted">{s.section_code}</p>
+                  </div>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      INDICATOR_STYLE[s.status_indicator] || INDICATOR_STYLE.GREY
+                    }`}
+                  >
+                    {s.status_indicator}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div>Tables: <strong>{s.active_tables}</strong></div>
+                  <div>Covers: <strong>{s.seated_covers}</strong></div>
+                  <div>New: <strong>{s.newly_seated}</strong></div>
+                  <div>Orders: <strong>{s.awaiting_orders}</strong></div>
+                  <div>Paying: <strong>{s.awaiting_payment}</strong></div>
+                  <div>Cleaning: <strong>{s.cleaning_backlog}</strong></div>
+                  <div>Upcoming: <strong>{s.upcoming_reservations}</strong></div>
+                  <div>Load: <strong>{s.workload_points} pts</strong></div>
+                </div>
+                <div className="border-t border-tp-border pt-2 text-[11px] text-tp-muted">
+                  Staff: <strong className="text-tp-ink">{s.assigned_servers}</strong> / req{" "}
+                  <strong className="text-tp-ink">{s.required_servers}</strong> (min {s.min_coverage})
+                </div>
               </div>
             ))}
-          </div>
+          </section>
 
+          {/* Proposed Transfers & Shortages */}
           <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-3">
-            <h2 className="text-sm font-semibold text-tp-ink">Proposed Reallocations</h2>
-            {(staffingData?.staffing.proposed_moves.length || 0) === 0 ? (
-              <p className="text-xs text-tp-muted">No staff moves currently recommended.</p>
+            <h2 className="flex items-center gap-2 text-sm font-bold text-tp-ink">
+              <ArrowRightLeft className="h-4 w-4 text-brand-700" aria-hidden="true" />
+              Recommendations &amp; Shortages
+            </h2>
+
+            {(coord?.proposed_moves.length || 0) === 0 ? (
+              <p className="text-xs text-tp-muted">No safe surplus staff transfers available right now.</p>
             ) : (
-              staffingData?.staffing.proposed_moves.map((m, i) => (
-                <div key={i} className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-xs text-brand-900">
-                  Move {m.count} server: <strong>{m.from_section} → {m.to_section}</strong>. {m.reason}
-                </div>
-              ))
-            )}
-            {(staffingData?.staffing.uncovered_positions?.length || 0) > 0 && (
-              <div className="space-y-2 border-t border-tp-border pt-3">
-                <h3 className="text-xs font-semibold text-red-900">Uncovered Positions</h3>
-                {staffingData?.staffing.uncovered_positions.map((u, i) => (
-                  <div key={i} className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
-                    <strong>{u.section_code}</strong>: {u.uncovered_count} uncovered — {u.reason}
+              <div className="space-y-2">
+                {coord?.proposed_moves.map((m, i) => (
+                  <div
+                    key={i}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50 p-3 text-xs text-brand-950"
+                  >
+                    <span>
+                      Move {m.count} server: <strong>{m.from_section} → {m.to_section}</strong> — {m.reason}
+                    </span>
+                    <ActionButton
+                      size="sm"
+                      variant="primary"
+                      disabled={busy || syncState === "stale"}
+                      onClick={() =>
+                        void actCoord(
+                          "approve_transfer",
+                          { from_section: m.from_section, to_section: m.to_section, reason: m.reason },
+                          `Transferred server from ${m.from_section} to ${m.to_section}.`
+                        )
+                      }
+                    >
+                      Approve Transfer
+                    </ActionButton>
                   </div>
                 ))}
               </div>
             )}
-            <div className="flex gap-2 pt-1">
+
+            {(coord?.uncovered_positions.length || 0) > 0 && (
+              <div className="space-y-1.5">
+                {coord?.uncovered_positions.map((u, i) => (
+                  <div key={i} className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-900">
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      <strong>{u.section_code} shortage ({u.uncovered_count})</strong> —{" "}
+                      {u.reason_label || "No eligible surplus staff available to transfer"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-tp-border pt-3">
+              <input
+                value={dismissReason}
+                onChange={(e) => setDismissReason(e.target.value)}
+                aria-label="Dismiss reason"
+                className="min-h-[38px] min-w-[220px] flex-1 rounded-lg border border-tp-border px-3 text-xs"
+              />
               <ActionButton
-                variant="primary"
                 size="sm"
-                disabled={busy || syncState === "stale"}
-                loading={busy}
-                onClick={() => void recordDecision("ACCEPTED")}
-              >
-                Accept Recommendation
-              </ActionButton>
-              <ActionButton
                 variant="secondary"
-                size="sm"
                 disabled={busy || syncState === "stale"}
-                loading={busy}
-                onClick={() => void recordDecision("DISMISSED")}
+                onClick={() =>
+                  void actCoord(
+                    "dismiss_recommendation",
+                    { reason: dismissReason, recommendation_summary: coord?.proposed_moves || [] },
+                    "Recommendation dismissed."
+                  )
+                }
               >
                 Dismiss Recommendation
               </ActionButton>
             </div>
-            {(staffingData?.decisions?.length || 0) > 0 && (
-              <div className="space-y-1 border-t border-tp-border pt-3">
-                <h3 className="text-xs font-semibold text-tp-ink">Recent Decisions</h3>
-                <ul className="space-y-1 text-xs text-tp-muted">
-                  {staffingData?.decisions?.slice(0, 5).map((d) => (
-                    <li key={d.id}>
-                      <strong className="text-tp-ink">{d.decision}</strong> — {d.reason} ({d.decided_by})
-                    </li>
+          </section>
+
+          {/* Employee Roster & Live Reassignment */}
+          <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-tp-ink">
+                <Users className="h-4 w-4 text-tp-muted" aria-hidden="true" />
+                Live Shift Roster ({coord?.roster.length ?? 0})
+              </h2>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  value={tempName}
+                  onChange={(e) => setTempName(e.target.value)}
+                  placeholder="Temp support name…"
+                  aria-label="Temporary support name"
+                  className="min-h-[36px] rounded-lg border border-tp-border px-2.5 text-xs"
+                />
+                <select
+                  aria-label="Temporary support section"
+                  value={tempSection}
+                  onChange={(e) => setTempSection(e.target.value)}
+                  className="min-h-[36px] rounded-lg border border-tp-border bg-white px-2 text-xs"
+                >
+                  {coord?.sections.map((s) => (
+                    <option key={s.section_code} value={s.section_code}>
+                      {s.section_code}
+                    </option>
                   ))}
-                </ul>
+                </select>
+                <ActionButton
+                  size="sm"
+                  variant="primary"
+                  disabled={busy || !tempName.trim() || syncState === "stale"}
+                  icon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => {
+                    void actCoord(
+                      "add_temporary_support",
+                      { staff_name: tempName.trim(), section_code: tempSection },
+                      `Added temporary support ${tempName.trim()} to ${tempSection}.`
+                    );
+                    setTempName("");
+                  }}
+                >
+                  Add Support
+                </ActionButton>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-tp-border text-tp-muted">
+                  <tr>
+                    <th className="py-2 pr-3">Employee</th>
+                    <th className="py-2 pr-3">Role</th>
+                    <th className="py-2 pr-3">Section</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-tp-border">
+                  {coord?.roster.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2 pr-3 font-semibold text-tp-ink">
+                        {r.staff_name}
+                        {r.reassigned_from_section && (
+                          <span className="ml-1.5 text-[10px] font-normal text-violet-700">
+                            (from {r.reassigned_from_section})
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-3 capitalize">{r.role}</td>
+                      <td className="py-2 pr-3">
+                        <select
+                          aria-label={`Assign section for ${r.staff_name}`}
+                          value={r.section_code}
+                          disabled={busy || syncState === "stale"}
+                          onChange={(e) =>
+                            void actCoord(
+                              "reassign_section",
+                              { staff_user_id: r.staff_user_id, section_code: e.target.value },
+                              `Moved ${r.staff_name} to ${e.target.value}.`,
+                              r.version
+                            )
+                          }
+                          className="rounded border border-tp-border bg-white px-2 py-1 text-xs"
+                        >
+                          {coord?.sections.map((s) => (
+                            <option key={s.section_code} value={s.section_code}>
+                              {s.section_code}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2 pr-3">{r.status}</td>
+                      <td className="py-2 text-right">
+                        <div className="inline-flex gap-1">
+                          {r.active ? (
+                            <>
+                              <ActionButton
+                                size="sm"
+                                variant="secondary"
+                                disabled={busy || syncState === "stale"}
+                                onClick={() =>
+                                  void actCoord(
+                                    "mark_unavailable",
+                                    { staff_user_id: r.staff_user_id },
+                                    `${r.staff_name} marked unavailable.`,
+                                    r.version
+                                  )
+                                }
+                              >
+                                Unavailable
+                              </ActionButton>
+                              <ActionButton
+                                size="sm"
+                                variant="secondary"
+                                disabled={busy || syncState === "stale"}
+                                onClick={() =>
+                                  void actCoord(
+                                    "end_shift",
+                                    { staff_user_id: r.staff_user_id },
+                                    `Ended shift for ${r.staff_name}.`,
+                                    r.version
+                                  )
+                                }
+                              >
+                                End Shift
+                              </ActionButton>
+                            </>
+                          ) : (
+                            <ActionButton
+                              size="sm"
+                              variant="primary"
+                              disabled={busy || syncState === "stale"}
+                              onClick={() =>
+                                void actCoord(
+                                  "start_shift",
+                                  { staff_user_id: r.staff_user_id },
+                                  `Started shift for ${r.staff_name}.`,
+                                  r.version
+                                )
+                              }
+                            >
+                              Start Shift
+                            </ActionButton>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Active Service Tasks */}
+          <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-2.5">
+            <h2 className="text-sm font-bold text-tp-ink">Active Service Tasks ({tasks.length})</h2>
+            {tasks.length === 0 ? (
+              <p className="text-xs text-tp-muted">No open service tasks.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {tasks.map((tk) => (
+                  <div key={tk.id} className="flex items-center justify-between gap-2 rounded-lg border border-tp-border p-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-tp-ink">
+                        {tk.title} {tk.table_label ? `(${tk.table_label})` : ""}
+                      </p>
+                      <p className="text-[11px] text-tp-muted">
+                        {tk.section_code} · {tk.priority} · {tk.status}
+                        {tk.assigned_to_name ? ` · ${tk.assigned_to_name}` : ""}
+                      </p>
+                    </div>
+                    <ActionButton
+                      size="sm"
+                      variant="primary"
+                      disabled={busy || syncState === "stale"}
+                      onClick={() => void actTask(tk.id, "complete", tk.version)}
+                    >
+                      Done
+                    </ActionButton>
+                  </div>
+                ))}
               </div>
             )}
           </section>

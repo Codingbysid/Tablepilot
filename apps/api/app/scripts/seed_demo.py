@@ -103,6 +103,7 @@ async def seed_outlet(
     if reset_operational:
         # Clean operational rows for this outlet only
         for tbl in [
+            "service_tasks",
             "external_commitments",
             "aggregator_configs",
             "model_evaluations",
@@ -582,12 +583,12 @@ async def seed_demo_data(
                     """
                     INSERT INTO table_sessions (
                         id, outlet_id, table_id, visit_id, party_size, section_code,
-                        meal_stage, seated_at,
+                        meal_stage, seated_at, stage_updated_at,
                         expected_ready_low_utc, expected_ready_utc, expected_ready_high_utc,
                         service_notes, version
                     ) VALUES (
                         :sid, :oid, :tid, :vid, 4, 'MAIN',
-                        'DESSERT', :seated,
+                        'DESSERT', :seated, :seated,
                         :low, :exp, :high,
                         'Shellfish allergy (demo note)', 1
                     )

@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 
 class DemoLoginRequest(BaseModel):
     outlet_code: str = Field(..., examples=["BLR-01"])
-    role: Literal["owner", "manager", "host", "server"]
+    role: Literal["owner", "manager", "host", "captain", "server", "cleaner"]
+    user_id: str | None = Field(default=None, max_length=120)
 
 
 class GuestExchangeRequest(BaseModel):

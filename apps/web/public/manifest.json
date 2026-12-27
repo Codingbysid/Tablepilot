@@ -1,0 +1,10 @@
+{
+  "name": "TablePilot Staff Workspace",
+  "short_name": "TablePilot",
+  "description": "Mobile-first restaurant floor, table service, task, and staff coordination workspace.",
+  "start_url": "/staff/login",
+  "display": "standalone",
+  "background_color": "#101828",
+  "theme_color": "#0F766E",
+  "orientation": "portrait-primary"
+}

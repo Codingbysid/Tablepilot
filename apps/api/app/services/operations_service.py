@@ -471,9 +471,9 @@ async def get_floor_snapshot(
 
     async with session.begin():
         await set_tenant_context(session, outlet_id)
-        member = await verify_staff_membership(session, actor, outlet_id, min_role="server")
-        is_server = member["role"] == "server"
-        section_scope = member["section_scope"]
+        member = await verify_staff_membership(session, actor, outlet_id, min_role="cleaner")
+        is_server = member["role"] in {"server", "cleaner"}
+        section_scope = member["section_scope"] if member["role"] == "server" else None
 
         outlet = (
             await session.execute(
@@ -775,6 +775,11 @@ async def get_floor_snapshot(
                                 "party_size": int(sess["party_size"]),
                                 "meal_stage": sess["meal_stage"],
                                 "seated_at": sess["seated_at"].astimezone(UTC).isoformat(),
+                                "stage_updated_at": (
+                                    (sess.get("stage_updated_at") or sess.get("updated_at") or sess["seated_at"])
+                                    .astimezone(UTC)
+                                    .isoformat()
+                                ),
                                 "elapsed_minutes": elapsed_min,
                                 "expected_ready_low_utc": (
                                     sess["expected_ready_low_utc"].astimezone(UTC).isoformat()

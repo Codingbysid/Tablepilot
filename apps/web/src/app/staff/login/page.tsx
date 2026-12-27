@@ -145,6 +145,7 @@ export default function StaffLoginPage() {
               >
                 <option value="host">Host — Live floor, arrivals, waitlist &amp; seating</option>
                 <option value="server">Server — Assigned section &amp; table service</option>
+                <option value="cleaner">Cleaning Staff — Table turnover &amp; cleaning tasks</option>
                 <option value="manager">Manager — Floor layout, staff &amp; operations</option>
                 <option value="owner">Owner — Analytics, billing &amp; outlet oversight</option>
               </select>
