@@ -103,6 +103,7 @@ async def seed_outlet(
     if reset_operational:
         # Clean operational rows for this outlet only
         for tbl in [
+            "queue_priority_overrides",
             "service_tasks",
             "external_commitments",
             "aggregator_configs",
@@ -265,6 +266,7 @@ async def seed_outlet(
         ("host", f"{staff_prefix}-host", f"{code} Host", None),
         ("server", f"{staff_prefix}-server", f"{code} Server (Main)", "MAIN"),
         ("cleaner", f"{staff_prefix}-cleaner", f"{code} Cleaner", None),
+        ("captain", f"{staff_prefix}-captain", f"{code} Captain", "MAIN"),
     ]
     for idx, (role, uid, dname, sec_scope) in enumerate(roles, start=1):
         mid = UUID(f"28000000-0000-0000-{code[-1]}000-{idx:012d}")
@@ -750,6 +752,12 @@ async def seed_demo_data(
                     "e": _ist(21, 25),
                 },
             )
+
+        if await session.scalar(text("SELECT to_regclass('public.staff_credentials') IS NOT NULL")):
+            from app.services.staff_auth_service import seed_demo_credentials
+
+            for oid in (BLR01_ID, BLR02_ID, BLR03_ID):
+                await seed_demo_credentials(session, oid)
 
 
 async def main() -> None:

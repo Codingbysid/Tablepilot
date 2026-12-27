@@ -95,6 +95,7 @@ BLR03_COMBO_DEFS: list[tuple[str, list[str], int, list[str], list[str]]] = [
 ]
 
 OPERATIONAL_TABLES_TO_CLEAR = [
+    "queue_priority_overrides",
     "service_tasks",
     "external_commitments",
     "aggregator_configs",
@@ -296,6 +297,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
         ("server", "blr03-server-private-2", "Kiran Rao (Private)", "PRIVATE"),
         ("cleaner", "blr03-cleaner-1", "Suresh Babu (Cleaning)", None),
         ("cleaner", "blr03-cleaner-2", "Lakshmi Devi (Cleaning)", None),
+        ("captain", "blr03-captain", "Ananya Captain (Main)", "MAIN"),
     ]
     for idx, (role, uid, dname, scope) in enumerate(staff_members, start=1):
         await session.execute(
@@ -750,6 +752,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                         party_size, service_date, joined_at,
                         required_features, optional_preferences,
                         state, wait_low_minutes, wait_high_minutes,
+                        quoted_wait_low_minutes, quoted_wait_high_minutes, quoted_at,
                         estimate_status, explanation_text, reason_codes,
                         estimate_as_of_utc, version
                     ) VALUES (
@@ -757,6 +760,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                         :psize, :sdate, :jat,
                         CAST(:req AS jsonb), CAST(:prefs AS jsonb),
                         'WAITING', :wl, :wh,
+                        :wl, :wh, :jat,
                         'ESTIMATED', :expl, '[]'::jsonb,
                         :as_of, 1
                     )
@@ -791,6 +795,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                     party_size, service_date, joined_at,
                     required_features, optional_preferences,
                     state, active_offer_id, wait_low_minutes, wait_high_minutes,
+                    quoted_wait_low_minutes, quoted_wait_high_minutes, quoted_at,
                     estimate_status, explanation_text, reason_codes,
                     estimate_as_of_utc, version
                 ) VALUES (
@@ -798,6 +803,7 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                     4, :sdate, :jat,
                     '["step_free"]'::jsonb, '["outdoor"]'::jsonb,
                     'OFFERED', :offer_id, 0, 0,
+                    0, 0, :jat,
                     'READY_OFFERED', 'Table G5 is ready — waiting for confirmation.', '[]'::jsonb,
                     :as_of, 2
                 )

@@ -16,6 +16,12 @@ class GuestExchangeRequest(BaseModel):
     token: str = Field(..., min_length=10)
 
 
+class StaffPasswordLoginRequest(BaseModel):
+    outlet_code: str = Field(..., examples=["BLR-01"])
+    user_id: str = Field(..., min_length=2, max_length=120)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
 class CreateHoldRequest(BaseModel):
     start_utc: datetime
     party_size: int = Field(..., ge=1, le=20)

@@ -106,7 +106,12 @@ async def _handle_staff_booking(state: _ActionState) -> CommandOutcome:
     now = state.now
     rev = state.rev
     ctx = state.ctx
-    start_utc = datetime.fromisoformat(str(payload["start_utc"])).astimezone(UTC)
+    if not payload.get("start_utc"):
+        raise AppError(422, "VALIDATION_ERROR", "Reservation start time is required.")
+    try:
+        start_utc = datetime.fromisoformat(str(payload["start_utc"])).astimezone(UTC)
+    except ValueError as exc:
+        raise AppError(422, "VALIDATION_ERROR", "Reservation start time must be an ISO timestamp.") from exc
     party_size = int(payload["party_size"])
     req = list(payload.get("required_features") or [])
     prefs = list(payload.get("optional_preferences") or [])
@@ -609,6 +614,19 @@ async def _handle_issue_offer(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"offer_id": str(offer_id), "table_label": tbl.label},
     )
+    from app.services.queue_fairness import record_eligible_skips
+
+    rev, _ = await record_eligible_skips(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        seated_queue_id=qid,
+        table_ids=(table_id,),
+        table_labels=(tbl.label,),
+    )
     return CommandOutcome(
         status_code=201,
         body={
@@ -1046,6 +1064,19 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"table_label": primary_tbl.label, "wait_minutes": wait_min},
     )
+    from app.services.queue_fairness import record_eligible_skips
+
+    rev, _ = await record_eligible_skips(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        seated_queue_id=qid,
+        table_ids=tuple(chosen.table_ids),
+        table_labels=tuple(chosen.labels),
+    )
     rev, _ = await recompute_outlet_wait_estimates(
         session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
@@ -1198,6 +1229,19 @@ async def _handle_seat_walkin(state: _ActionState) -> CommandOutcome:
         entity_id=session_id,
         reason=None,
         occurred_at=now,
+    )
+    from app.services.queue_fairness import record_eligible_skips
+
+    rev, _ = await record_eligible_skips(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        seated_queue_id=None,
+        table_ids=(table_id,),
+        table_labels=(tbl.label,),
     )
     return CommandOutcome(
         status_code=201,
@@ -2115,6 +2159,10 @@ async def execute_team_action(
         handler = _ACTION_HANDLERS.get(action)
         if handler is None:
             raise AppError(422, "UNKNOWN_ACTION", f"Unsupported action '{action}'.")
+        from app.services.onboarding_service import require_live_reservations
+
+        if action in {"staff_booking", "staff_join_queue"}:
+            await require_live_reservations(session, outlet_id)
         snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=ctx.now_utc)
         state = _ActionState(
             session=session,

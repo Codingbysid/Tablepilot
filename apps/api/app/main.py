@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.adapters.db import dispose_engine
+from app.adapters.sse import start_revision_listener, stop_revision_listener
 from app.api.v1 import (
     aggregators,
     assistant,
@@ -20,6 +21,7 @@ from app.api.v1 import (
     intelligence,
     operations,
     queue,
+    staff_admin,
     whatsapp,
 )
 from app.core.config import get_settings
@@ -32,7 +34,9 @@ logger = logging.getLogger("tablepilot.api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    await start_revision_listener()
     yield
+    await stop_revision_listener()
     await dispose_engine()
 
 
@@ -73,6 +77,30 @@ def create_app() -> FastAPI:
     async def security_and_correlation_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
         corr_id = request.headers.get("X-Correlation-ID") or str(uuid4())
         request.state.correlation_id = corr_id
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            auth_header = request.headers.get("Authorization", "")
+            staff_cookie = request.cookies.get("tp_staff_session")
+            if staff_cookie and not auth_header.startswith("Bearer "):
+                origin = request.headers.get("Origin") or ""
+                referer = request.headers.get("Referer") or ""
+                allowed = {app_settings.PUBLIC_APP_URL.rstrip("/")}
+                if not app_settings.is_production:
+                    allowed.update({"http://localhost:3000", "http://127.0.0.1:3000"})
+                source = origin or referer
+                if source:
+                    normalized = source.rstrip("/")
+                    if not any(normalized == item or normalized.startswith(item + "/") for item in allowed):
+                        return JSONResponse(
+                            status_code=403,
+                            content={
+                                "error": {
+                                    "code": "CSRF_REJECTED",
+                                    "message": "This write was blocked because the request origin is not trusted.",
+                                    "details": {},
+                                    "correlation_id": corr_id,
+                                }
+                            },
+                        )
         response = await call_next(request)
         response.headers["X-Correlation-ID"] = corr_id
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -109,6 +137,7 @@ def create_app() -> FastAPI:
     app.include_router(assistant.router, prefix="/v1")
     app.include_router(whatsapp.router, prefix="/v1")
     app.include_router(aggregators.router, prefix="/v1")
+    app.include_router(staff_admin.router, prefix="/v1")
     return app
 
 

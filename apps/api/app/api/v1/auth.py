@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_db, set_system_bypass, set_tenant_context
-from app.api.v1.schemas import DemoLoginRequest, GuestExchangeRequest
+from app.api.v1.schemas import DemoLoginRequest, GuestExchangeRequest, StaffPasswordLoginRequest
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import rate_limit_dependency
@@ -18,6 +18,7 @@ from app.core.security import (
     verify_session,
 )
 from app.services.booking_service import resolve_guest_grant
+from app.services.staff_auth_service import authenticate_staff_password
 from app.services.tx import Actor
 
 router = APIRouter(tags=["auth"])
@@ -66,6 +67,7 @@ def get_optional_staff_actor(request: Request) -> Actor | None:
         role=str(data["role"]),
         outlet_id=UUID(str(data["outlet_id"])),
         section_scope=data.get("section_scope"),
+        session_version=int(data["session_version"]) if data.get("session_version") is not None else None,
     )
 
 
@@ -192,6 +194,44 @@ async def demo_login(
         "outlet_code": outlet["code"],
         "outlet_slug": outlet["slug"],
         "outlet_name": outlet["name"],
+        "section_scope": membership["section_scope"],
+        "session_token": f"staff.{signed}",
+    }
+
+
+@router.post("/auth/login", dependencies=[Depends(_auth_rl)])
+async def staff_password_login(
+    body: StaffPasswordLoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    async with db.begin():
+        membership = await authenticate_staff_password(
+            db,
+            outlet_code=body.outlet_code,
+            user_id=body.user_id,
+            password=body.password,
+        )
+    payload = {
+        "kind": "staff",
+        "user_id": membership["user_id"],
+        "role": membership["role"],
+        "outlet_id": str(membership["outlet_id"]),
+        "outlet_code": membership["outlet_code"],
+        "outlet_slug": membership["outlet_slug"],
+        "section_scope": membership["section_scope"],
+        "session_version": membership["session_version"],
+    }
+    signed = sign_session(payload)
+    _set_cookie(response, STAFF_COOKIE_NAME, signed)
+    return {
+        "user_id": membership["user_id"],
+        "display_name": membership["display_name"],
+        "role": membership["role"],
+        "outlet_id": str(membership["outlet_id"]),
+        "outlet_code": membership["outlet_code"],
+        "outlet_slug": membership["outlet_slug"],
+        "outlet_name": membership["outlet_name"],
         "section_scope": membership["section_scope"],
         "session_token": f"staff.{signed}",
     }

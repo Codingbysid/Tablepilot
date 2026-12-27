@@ -6,7 +6,13 @@ import logging
 from collections import defaultdict
 from uuid import UUID
 
+import asyncpg
+
+from app.core.config import get_settings
+
 logger = logging.getLogger("tablepilot.sse")
+
+NOTIFY_CHANNEL = "tablepilot_revisions"
 
 
 class OutletEventBroker:
@@ -46,7 +52,75 @@ class OutletEventBroker:
 
 
 broker = OutletEventBroker()
+_listener_task: asyncio.Task[None] | None = None
+_listener_conn: asyncpg.Connection | None = None
+
+
+def _asyncpg_dsn() -> str:
+    url = get_settings().DATABASE_URL
+    return url.replace("postgresql+asyncpg://", "postgresql://")
 
 
 async def notify_outlet_revision(outlet_id: UUID, revision: int) -> None:
     await broker.publish_revision(outlet_id, revision)
+    try:
+        conn = await asyncpg.connect(_asyncpg_dsn())
+        try:
+            await conn.execute(
+                "SELECT pg_notify($1, $2)",
+                NOTIFY_CHANNEL,
+                json.dumps({"outlet_id": str(outlet_id), "revision": revision}),
+            )
+        finally:
+            await conn.close()
+    except Exception:
+        logger.exception("Failed to publish cross-instance revision notification")
+
+
+async def _listen_loop() -> None:
+    global _listener_conn
+    while True:
+        try:
+            _listener_conn = await asyncpg.connect(_asyncpg_dsn())
+
+            def _on_notify(
+                _conn: asyncpg.Connection, _pid: int, _channel: str, payload: str
+            ) -> None:
+                try:
+                    data = json.loads(payload)
+                    outlet_id = data["outlet_id"]
+                    revision = int(data["revision"])
+                except Exception:
+                    return
+                asyncio.create_task(broker.publish_revision(outlet_id, revision))
+
+            await _listener_conn.add_listener(NOTIFY_CHANNEL, _on_notify)
+            while True:
+                await asyncio.sleep(30)
+                await _listener_conn.execute("SELECT 1")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Revision listener disconnected; retrying")
+            await asyncio.sleep(1)
+        finally:
+            if _listener_conn is not None:
+                await _listener_conn.close()
+                _listener_conn = None
+
+
+async def start_revision_listener() -> None:
+    global _listener_task
+    if _listener_task is None or _listener_task.done():
+        _listener_task = asyncio.create_task(_listen_loop())
+
+
+async def stop_revision_listener() -> None:
+    global _listener_task
+    if _listener_task is not None:
+        _listener_task.cancel()
+        try:
+            await _listener_task
+        except asyncio.CancelledError:
+            pass
+        _listener_task = None

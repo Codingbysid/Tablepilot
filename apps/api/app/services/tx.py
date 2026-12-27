@@ -35,6 +35,7 @@ class Actor:
     section_scope: str | None = None
     grant_resource_type: str | None = None
     grant_resource_id: UUID | None = None
+    session_version: int | None = None
 
     @property
     def scope_key(self) -> str:

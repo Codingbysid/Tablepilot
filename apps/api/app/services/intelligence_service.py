@@ -14,6 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db import set_tenant_context
 from app.core.clock import effective_now_utc, format_local_iso
 from app.core.errors import AppError
+from app.domain.forecast_engine import (
+    OccupancyState,
+    build_horizon_buckets,
+    choose_forecast_mode,
+    duration_estimates,
+    remaining_dining_minutes,
+)
 from app.domain.forecasting import (
     SectionStaffState,
     compute_staffing_recommendations,
@@ -651,11 +658,13 @@ async def get_demand_and_staffing_forecast(
             )
         ).mappings().all()
 
-        # Build 6 x 15-minute buckets for next 90 minutes
+        # Build 6 x 15-minute buckets for next 90 minutes, carrying occupancy forward.
         buckets: list[dict[str, Any]] = []
         mode_overall = "booked-only"
         obs_count = len(hist_dates_rows)
-        for i in range(6):
+        booked_by_bucket: list[int] = []
+        walkin_by_bucket: list[float] = []
+        for i in range(12):
             b_start = now_utc + timedelta(minutes=i * 15)
             b_end = b_start + timedelta(minutes=15)
             booked_covers = sum(
@@ -667,25 +676,128 @@ async def get_demand_and_staffing_forecast(
             for sc in cap_by_section:
                 med, mode, _ = compute_walkin_baseline(hist_walkin_totals[sc])
                 if med is not None:
-                    # Spread historical shift walk-ins evenly across 20 15-min dinner buckets
+                    # Historical shift median remains the cold-start walk-in baseline.
+                    # Occupancy is carried separately so seated covers are not reset each bucket.
                     est_walkins += round(med / 20.0, 2)
                     mode_overall = mode
-            total_cap = sum(cap_by_section.values())
-            pred_demand = round(booked_covers + est_walkins, 2)
-            proj_seated = min(pred_demand, float(total_cap))
-            unmet = round(max(0.0, pred_demand - float(total_cap)), 2)
+            booked_by_bucket.append(booked_covers)
+            walkin_by_bucket.append(est_walkins)
+
+        live_occ = (
+            await session.execute(
+                text(
+                    """
+                    SELECT ts.visit_id, ts.section_code, ts.meal_stage, ts.departed_at, ts.seated_at, v.party_size
+                    FROM table_sessions ts
+                    LEFT JOIN visits v ON v.outlet_id = ts.outlet_id AND v.id = ts.visit_id
+                    WHERE ts.outlet_id = :oid AND ts.reset_at IS NULL
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().all()
+        seen_occ: set[str] = set()
+        occupied_covers = 0
+        occupied_tables = 0
+        cleaning_tables = 0
+        duration_samples: list[int] = []
+        section_occupied_covers: dict[str, int] = {code: 0 for code in cap_by_section}
+        section_seen: dict[str, set[str]] = {code: set() for code in cap_by_section}
+        for sr in live_occ:
+            if sr["meal_stage"] == "CLEANING" or sr["departed_at"] is not None:
+                cleaning_tables += 1
+                continue
+            occupied_tables += 1
+            vkey = str(sr["visit_id"] or "")
+            section_code = str(sr["section_code"] or "")
+            if vkey and vkey in seen_occ:
+                continue
+            if vkey:
+                seen_occ.add(vkey)
+            covers = int(sr["party_size"] or 0)
+            occupied_covers += covers
+            if section_code in section_occupied_covers and (not vkey or vkey not in section_seen[section_code]):
+                if vkey:
+                    section_seen[section_code].add(vkey)
+                section_occupied_covers[section_code] += covers
+            if sr["seated_at"] is not None:
+                elapsed = int((now_utc - sr["seated_at"].astimezone(UTC)).total_seconds() // 60)
+                duration_samples.append(max(elapsed, 1))
+
+        closed_tables = int(
+            await session.scalar(
+                text(
+                    """
+                    SELECT COUNT(DISTINCT table_id) FROM closures
+                    WHERE outlet_id = :oid AND active = true
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            or 0
+        )
+        total_tables = sum(1 for _ in cap_by_section) and int(
+            await session.scalar(
+                text(
+                    """
+                    SELECT COUNT(*) FROM tables t
+                    JOIN floor_versions f ON f.outlet_id = t.outlet_id AND f.id = t.floor_version_id
+                    WHERE t.outlet_id = :oid AND f.status = 'PUBLISHED' AND t.active = true
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            or 0
+        )
+        total_cap = sum(cap_by_section.values())
+        duration = duration_estimates(duration_samples, policy_dining=75)
+        expected_departures = []
+        remaining_occ = occupied_covers
+        remaining_now = remaining_dining_minutes(
+            elapsed_minutes=int(duration_samples[0] if duration_samples else 0),
+            expected_total=int(duration["median_minutes"]),
+        )
+        for i in range(12):
+            # Conservative: departures only after remaining dining time, never before now.
+            dep = 0
+            if i * 15 >= max(15, remaining_now):
+                dep = min(remaining_occ, max(0, occupied_covers // 6))
+            expected_departures.append(dep)
+        occupancy = OccupancyState(
+            occupied_covers=occupied_covers,
+            occupied_tables=occupied_tables,
+            cleaning_tables=cleaning_tables,
+            closed_tables=closed_tables,
+            available_tables=max(0, total_tables - occupied_tables - cleaning_tables - closed_tables),
+            available_seats=max(0, total_cap - occupied_covers),
+            total_tables=total_tables,
+            total_seats=total_cap,
+        )
+        carried = build_horizon_buckets(
+            now_utc=now_utc,
+            horizon_minutes=180,
+            interval_minutes=15,
+            booked_by_bucket=booked_by_bucket,
+            walkin_by_bucket=walkin_by_bucket,
+            occupancy=occupancy,
+            expected_departures_by_bucket=expected_departures,
+            dining_minutes=int(duration["median_minutes"]),
+            reset_minutes=10,
+        )
+        for i, bucket in enumerate(carried):
+            b_start = now_utc + timedelta(minutes=i * 15)
             buckets.append(
                 {
-                    "bucket_start_utc": b_start.isoformat(),
+                    **bucket,
                     "local_label": format_local_iso(b_start, tz_name)[11:16],
-                    "booked_covers": booked_covers,
-                    "expected_walkin_covers": round(est_walkins, 2),
-                    "predicted_demand": pred_demand,
-                    "projected_seated_covers": proj_seated,
-                    "unmet_demand": unmet,
-                    "capacity": total_cap,
+                    "predicted_demand": round(
+                        bucket["booked_covers"] + bucket["expected_walkin_covers"], 2
+                    ),
                 }
             )
+        forecast_mode = choose_forecast_mode(
+            historical_observations=obs_count, has_intraday_history=False
+        )
 
         # Compute current workload points per section from active sessions + actual allocated bookings
         # (section-order independent; combined-table visits counted once!)
@@ -845,8 +957,69 @@ async def get_demand_and_staffing_forecast(
         "service_date": target_date.isoformat(),
         "as_of_utc": now_utc.isoformat(),
         "mode": mode_overall,
+        "forecast_mode": forecast_mode,
+        "confidence": "LOW" if forecast_mode in {"BOOKED_ONLY", "POLICY_BASELINE"} else "MEDIUM",
+        "duration_model": duration,
+        "current_occupancy": {
+            "occupied_covers": occupied_covers,
+            "occupied_tables": occupied_tables,
+            "cleaning_tables": cleaning_tables,
+            "closed_tables": closed_tables,
+            "available_tables": occupancy.available_tables,
+        },
         "historical_observations": obs_count,
-        "buckets_90m": buckets,
+        "buckets_90m": buckets[:6],
+        "buckets_180m": buckets,
+        "horizons": {
+            "30": buckets[:2],
+            "60": buckets[:4],
+            "90": buckets[:6],
+            "180": buckets[:12],
+        },
+        "heatmap": {
+            "interval_minutes": 15,
+            "rows": [
+                {
+                    "section_code": s["code"],
+                    "capacity": cap_by_section.get(s["code"], 0),
+                    "cells": [
+                        {
+                            "local_label": b["local_label"],
+                            "projected_occupied_covers": (
+                                round(
+                                    section_occupied_covers.get(s["code"], 0)
+                                    * (b["occupied_covers"] / occupied_covers),
+                                    2,
+                                )
+                                if occupied_covers
+                                else 0
+                            ),
+                            "expected_arrivals": b["expected_arrivals"],
+                            "available_tables": b["available_physical_tables"],
+                            "utilisation": round(
+                                (
+                                    (
+                                        section_occupied_covers.get(s["code"], 0)
+                                        * (b["occupied_covers"] / occupied_covers)
+                                    )
+                                    / cap_by_section.get(s["code"], 1)
+                                )
+                                if occupied_covers and cap_by_section.get(s["code"])
+                                else 0,
+                                3,
+                            ),
+                            "actual_occupied_covers": section_occupied_covers.get(s["code"], 0),
+                            "confidence": "LOW"
+                            if forecast_mode in {"BOOKED_ONLY", "POLICY_BASELINE"}
+                            else "MEDIUM",
+                        }
+                        for b in buckets[:12]
+                    ],
+                }
+                for s in sections
+            ],
+            "actual_occupied_covers": occupied_covers,
+        },
         "next_shift_preview": {
             "service_date": (target_date + timedelta(days=1)).isoformat(),
             "mode": mode_overall,

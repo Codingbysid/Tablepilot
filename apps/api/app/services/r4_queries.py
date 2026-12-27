@@ -10,9 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import set_tenant_context
 from app.core.clock import Clock, effective_now_utc, format_local_12h, format_local_iso
+from app.domain.operational_decisions import natural_table_key
 from app.domain.planner import build_planning_window, evaluate_candidates
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.booking_service import verify_staff_membership
+from app.services.decision_service import preview_party_decision
 from app.services.tx import Actor, load_outlet_snapshot
 
 
@@ -54,7 +56,7 @@ async def get_walkin_preview(
                     SELECT party_size, required_features, optional_preferences
                     FROM queue_entries
                     WHERE outlet_id = :oid AND state = 'WAITING'
-                    ORDER BY joined_at, id
+                    ORDER BY joined_at, created_at, id
                     """
                 ),
                 {"oid": outlet_id},
@@ -170,24 +172,68 @@ async def get_walkin_preview(
             {"table_id": str(tbl.physical_table_id), "label": tbl.label, "reason": msg}
         )
 
+    preview_queue_rows = [
+        {
+            "id": f"preview-prior-{idx}",
+            "party_size": size,
+            "required_features": list(req_f),
+            "optional_preferences": list(prefs_f),
+            "state": "WAITING",
+            "joined_at": now_utc,
+            "skip_count": 0,
+            "skip_reasons": [],
+        }
+        for idx, (size, req_f, prefs_f) in enumerate(prior_parties)
+    ]
+    # Use synthetic earlier joined_at so a new walk-in is ranked behind the current queue.
+    for row in preview_queue_rows:
+        row["joined_at"] = now_utc.replace(microsecond=0)
+        row["id"] = __import__("uuid").uuid4()
+    decision = preview_party_decision(
+        snapshot,
+        party_size=party_size,
+        required_features=req,
+        optional_preferences=prefs,
+        queue_rows=preview_queue_rows,
+        now=now_utc,
+    )
+    rec_raw = decision.get("recommended_table_labels") or []
+    rec_labels = tuple(str(label) for label in rec_raw) if isinstance(rec_raw, list) else ()
+    for bucket in (compatible_singles, compatible_combos):
+        for entry in bucket:
+            raw_labels = entry.get("labels") or []
+            labels = tuple(str(label) for label in raw_labels) if isinstance(raw_labels, list) else ()
+            is_recommended = bool(rec_labels) and labels == rec_labels
+            entry["recommended"] = is_recommended
+            prefix = "Recommended " if is_recommended else ""
+            explanation = str(entry.get("explanation") or "")
+            until_txt = explanation.split("remains available ", 1)[-1]
+            entry["explanation"] = (
+                f"{prefix}{entry['label']} — seats {entry['effective_seats']} and remains available {until_txt}"
+            )
+        bucket.sort(key=lambda item: (not bool(item["recommended"]), natural_table_key(str(item["label"]))))
     return {
         "outlet_code": str(outlet["code"]),
         "as_of": format_local_iso(now_utc, tz_name),
         "party_size": party_size,
         "can_seat_now": len(plan.feasible) > 0,
+        "queue_allows_immediate": bool(decision.get("eligible_now")),
         "outside_service_hours": plan.review_reason == "OUTSIDE_SERVICE_HOURS",
         "dining_minutes": snapshot.policy.dining_minutes,
         "reset_minutes": snapshot.policy.reset_minutes,
         "wait_estimate": {
-            "action": est.action,
-            "range_low_minutes": est.range_low_minutes,
-            "range_high_minutes": est.range_high_minutes,
-            "estimate_status": est.estimate_status,
-            "explanation": est.explanation,
+            "action": decision.get("action") or est.action,
+            "range_low_minutes": decision.get("wait_low_minutes", est.range_low_minutes),
+            "range_high_minutes": decision.get("wait_high_minutes", est.range_high_minutes),
+            "estimate_status": decision.get("estimate_status") or est.estimate_status,
+            "explanation": decision.get("explanation")
+            or decision.get("plain_language_summary")
+            or est.explanation,
         },
         "compatible_tables": compatible_singles,
         "compatible_combinations": compatible_combos,
         "blocked_tables": blocked_tables,
+        "queue_decision": decision,
     }
 
 
@@ -285,6 +331,7 @@ async def get_reservations_and_timeline(
         # Filter tables by section if provided
         if section_filter:
             tables_rows = [r for r in tables_rows if r["section_code"] == section_filter.upper()]
+        tables_rows.sort(key=lambda r: (str(r["section_code"]), natural_table_key(str(r["label"]))))
         pid_to_label = {str(r["physical_table_id"]): str(r["label"]) for r in tables_rows}
 
         # Claims & closures for timeline blocks

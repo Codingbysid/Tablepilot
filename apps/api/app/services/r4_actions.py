@@ -164,6 +164,7 @@ async def handle_staff_join_queue(state: _ActionState) -> CommandOutcome:
                 party_size, service_date, joined_at,
                 required_features, optional_preferences, service_notes,
                 state, wait_low_minutes, wait_high_minutes,
+                quoted_wait_low_minutes, quoted_wait_high_minutes, quoted_at,
                 estimate_status, explanation_text, reason_codes,
                 estimate_as_of_utc, version
             ) VALUES (
@@ -171,6 +172,7 @@ async def handle_staff_join_queue(state: _ActionState) -> CommandOutcome:
                 :psize, :sdate, :now,
                 CAST(:req AS jsonb), CAST(:prefs AS jsonb), :notes,
                 'WAITING', :low, :high,
+                :low, :high, :now,
                 :estatus, :expl, CAST(:rcodes AS jsonb),
                 :now, 1
             )
@@ -631,6 +633,20 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
         reason=f"Seated {guest_name} across {combo.label}",
         occurred_at=now,
         metadata={"combination_label": combo.label, "table_labels": list(chosen.labels)},
+    )
+    from app.services.queue_fairness import record_eligible_skips
+
+    qid_raw = payload.get("queue_entry_id")
+    rev, _ = await record_eligible_skips(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=state.actor,
+        now=now,
+        revision=rev,
+        seated_queue_id=UUID(str(qid_raw)) if qid_raw else None,
+        table_ids=tuple(combo.member_table_ids),
+        table_labels=tuple(chosen.labels),
     )
     return CommandOutcome(
         status_code=201,

@@ -15,9 +15,15 @@ from app.core.clock import Clock, effective_now_utc, format_local_12h, format_lo
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import generate_reference_code, generate_token, hash_token
+from app.domain.operational_decisions import decision_to_dict, overlay_queue_row
 from app.domain.planner import build_planning_window, evaluate_candidates
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.booking_service import resolve_outlet_by_slug, verify_staff_membership
+from app.services.decision_service import (
+    apply_decisions_to_queue_list,
+    decisions_for_queue_rows,
+    load_queue_party_rows,
+)
 from app.services.tx import (
     Actor,
     CommandContext,
@@ -38,7 +44,16 @@ def _serialize_queue_guest(row: dict[str, Any], offer: dict[str, Any] | None, tz
         "estimate_status": row["estimate_status"],
         "wait_low_minutes": row["wait_low_minutes"],
         "wait_high_minutes": row["wait_high_minutes"],
+        "quoted_wait_low_minutes": row.get("quoted_wait_low_minutes", row["wait_low_minutes"]),
+        "quoted_wait_high_minutes": row.get("quoted_wait_high_minutes", row["wait_high_minutes"]),
+        "quoted_at": (
+            row["quoted_at"].astimezone(UTC).isoformat()
+            if row.get("quoted_at") is not None
+            else None
+        ),
         "explanation": row["explanation_text"],
+        "current_status": row.get("current_status"),
+        "decision": row.get("decision"),
         "joined_at": row["joined_at"].astimezone(UTC).isoformat(),
         "estimate_as_of_utc": row["estimate_as_of_utc"].astimezone(UTC).isoformat(),
         "local_as_of": format_local_iso(row["estimate_as_of_utc"], tz_name),
@@ -94,24 +109,28 @@ async def join_public_queue(
     async def _handle(ctx: CommandContext) -> CommandOutcome:
         if not payload["guest_display_name"]:
             raise AppError(422, "VALIDATION_ERROR", "Display name is required.")
+        from app.services.onboarding_service import require_live_reservations
+
+        await require_live_reservations(session, oid)
         snapshot = await load_outlet_snapshot(session, oid, now_utc=ctx.now_utc)
         local_date = ctx.now_utc.astimezone(ZoneInfo(tz_name)).date()
 
-        prior_count = int(
-            await session.scalar(
-                text(
-                    "SELECT count(*) FROM queue_entries WHERE outlet_id = :oid AND state IN ('WAITING', 'OFFERED')"
-                ),
-                {"oid": oid},
+        prior_rows = await load_queue_party_rows(session, oid)
+        prior_parties = [
+            (
+                int(r["party_size"]),
+                list(r["required_features"] or []),
+                list(r["optional_preferences"] or []),
             )
-            or 0
-        )
+            for r in prior_rows
+            if r["state"] == "WAITING"
+        ]
         est = estimate_wait_for_party(
             snapshot,
             party_size=party_size,
             required_features=req_norm,
             optional_preferences=prefs_norm,
-            prior_queue_count=prior_count,
+            prior_parties=prior_parties,
         )
 
         contact_id: UUID | None = None
@@ -145,6 +164,7 @@ async def join_public_queue(
                     party_size, service_date, joined_at,
                     required_features, optional_preferences, service_notes,
                     state, wait_low_minutes, wait_high_minutes,
+                    quoted_wait_low_minutes, quoted_wait_high_minutes, quoted_at,
                     estimate_status, explanation_text, reason_codes,
                     estimate_as_of_utc, version
                 ) VALUES (
@@ -152,6 +172,7 @@ async def join_public_queue(
                     :psize, :sdate, :now,
                     CAST(:req AS jsonb), CAST(:prefs AS jsonb), :notes,
                     'WAITING', :low, :high,
+                    :low, :high, :now,
                     :estatus, :expl, CAST(:rcodes AS jsonb),
                     :now, 1
                 )
@@ -287,7 +308,41 @@ async def get_queue_entry_guest(
                     {"oid": oid, "offer_id": row["active_offer_id"]},
                 )
             ).mappings().first()
-    return _serialize_queue_guest(dict(row), dict(offer_row) if offer_row else None, str(row["timezone"]))
+        tz_name = str(row["timezone"])
+        now_utc = effective_now_utc(
+            (
+                await session.execute(
+                    text("SELECT demo_clock_utc FROM outlet_state WHERE outlet_id = :oid"),
+                    {"oid": oid},
+                )
+            ).scalar()
+        )
+        snapshot = await load_outlet_snapshot(session, oid, now_utc=now_utc)
+        queue_rows = await load_queue_party_rows(session, oid)
+        decisions = decisions_for_queue_rows(snapshot, queue_rows, now=now_utc)
+        live_row = dict(row)
+        live_row["offer_status"] = offer_row["status"] if offer_row else None
+        decision = decisions.get(str(queue_id))
+        if decision is not None:
+            overlay = overlay_queue_row(
+                {
+                    **live_row,
+                    "id": str(live_row["id"]),
+                    "explanation": live_row["explanation_text"],
+                    "reason_codes": list(live_row["reason_codes"] or []),
+                },
+                decision,
+            )
+            live_row["wait_low_minutes"] = overlay["wait_low_minutes"]
+            live_row["wait_high_minutes"] = overlay["wait_high_minutes"]
+            live_row["estimate_status"] = overlay["estimate_status"]
+            live_row["explanation_text"] = overlay["explanation"]
+            live_row["quoted_wait_low_minutes"] = overlay.get("quoted_wait_low_minutes")
+            live_row["quoted_wait_high_minutes"] = overlay.get("quoted_wait_high_minutes")
+            live_row["quoted_at"] = row.get("quoted_at")
+            live_row["current_status"] = overlay.get("current_status")
+            live_row["decision"] = overlay.get("decision")
+    return _serialize_queue_guest(live_row, dict(offer_row) if offer_row else None, tz_name)
 
 
 async def guest_queue_action(
@@ -981,7 +1036,7 @@ async def get_floor_snapshot(
                         LEFT JOIN offers o ON o.outlet_id = q.outlet_id AND o.id = q.active_offer_id
                         WHERE q.outlet_id = :oid
                           AND q.state IN ('WAITING', 'OFFERED', 'REVIEW')
-                        ORDER BY q.joined_at, q.id
+                        ORDER BY q.joined_at, q.created_at, q.id
                         """
                     ),
                     {"oid": outlet_id},
@@ -1050,6 +1105,13 @@ async def get_floor_snapshot(
                         ),
                         "wait_low_minutes": qr["wait_low_minutes"],
                         "wait_high_minutes": qr["wait_high_minutes"],
+                        "quoted_wait_low_minutes": qr.get("quoted_wait_low_minutes", qr["wait_low_minutes"]),
+                        "quoted_wait_high_minutes": qr.get("quoted_wait_high_minutes", qr["wait_high_minutes"]),
+                        "quoted_at": (
+                            qr["quoted_at"].astimezone(UTC).isoformat()
+                            if qr.get("quoted_at") is not None
+                            else qr["joined_at"].astimezone(UTC).isoformat()
+                        ),
                         "estimate_status": qr["estimate_status"],
                         "explanation": qr["explanation_text"],
                         "reason_codes": list(qr["reason_codes"] or []),
@@ -1129,6 +1191,12 @@ async def get_floor_snapshot(
                         }
                     )
 
+            if queue_list and at_offset_minutes == 0:
+                snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
+                queue_rows = await load_queue_party_rows(session, outlet_id)
+                decisions = decisions_for_queue_rows(snapshot, queue_rows, now=now_utc)
+                queue_list = apply_decisions_to_queue_list(queue_list, decisions)
+
     return {
         "outlet": {
             "id": str(outlet["id"]),
@@ -1158,6 +1226,7 @@ async def get_floor_snapshot(
         "bookings": bookings_list,
         "queue": queue_list,
         "alerts": alerts,
+        "decision_computed_at": now_utc.isoformat(),
     }
 
 
@@ -1242,7 +1311,7 @@ async def get_recommendations(
                         """
                         SELECT party_size, required_features, optional_preferences FROM queue_entries
                         WHERE outlet_id = :oid AND state = 'WAITING'
-                        ORDER BY joined_at, id LIMIT 1
+                        ORDER BY joined_at, created_at, id LIMIT 1
                         """
                     ),
                     {"oid": outlet_id},
@@ -1257,12 +1326,48 @@ async def get_recommendations(
                 target_size = 4
 
         resolved_size: int = target_size if target_size is not None else 4
+        queue_rows = await load_queue_party_rows(session, outlet_id)
+        selected_decision = None
+        if queue_entry_id is not None:
+            selected_decision = decisions_for_queue_rows(snapshot, queue_rows, now=now_utc).get(
+                str(queue_entry_id)
+            )
+        elif booking_id is None and has_active_target:
+            first_waiting = next((r for r in queue_rows if r["state"] == "WAITING"), None)
+            if first_waiting is not None:
+                selected_decision = decisions_for_queue_rows(snapshot, queue_rows, now=now_utc).get(
+                    str(first_waiting["id"])
+                )
         est = estimate_wait_for_party(
             snapshot,
             party_size=resolved_size,
             required_features=target_req,
             optional_preferences=target_prefs,
         )
+        rec_action = est.action
+        rec_low = est.range_low_minutes
+        rec_high = est.range_high_minutes
+        rec_reasons = list(est.reason_codes)
+        rec_expl = est.explanation
+        rec_labels = list(est.candidate_labels)
+        rec_ids = [str(t) for t in est.candidate_table_ids]
+        rec_review = est.next_review_at_utc
+        if selected_decision is not None:
+            rec_action = selected_decision.action
+            rec_low = selected_decision.wait_low_minutes
+            rec_high = selected_decision.wait_high_minutes
+            rec_reasons = list(est.reason_codes or selected_decision.reason_codes)
+            rec_expl = selected_decision.explanation
+            rec_labels = list(
+                selected_decision.recommended_table_labels or selected_decision.candidate_labels
+            )
+            rec_ids = [
+                str(t)
+                for t in (
+                    selected_decision.recommended_table_ids or selected_decision.candidate_table_ids
+                )
+            ]
+            rec_review = selected_decision.next_review_at
 
         # Build plain-language per-table guidance without exposing raw reason codes
         imm_win = build_planning_window(now_utc, snapshot.policy)
@@ -1351,7 +1456,9 @@ async def get_recommendations(
                 }
             )
 
-        plain_summary = est.explanation
+        plain_summary = rec_expl
+        if selected_decision is not None:
+            plain_summary = selected_decision.plain_language_summary
         if not has_active_target:
             plain_summary = "No waiting parties right now. Select a guest or table to review seating options."
 
@@ -1361,19 +1468,22 @@ async def get_recommendations(
         "as_of": format_local_iso(now_utc, tz_name),
         "party_size": resolved_size,
         "has_active_target": has_active_target,
-        "action": est.action,
+        "action": rec_action,
         "range_minutes": (
-            [est.range_low_minutes, est.range_high_minutes]
-            if est.range_low_minutes is not None and est.range_high_minutes is not None
-            else None
+            [rec_low, rec_high] if rec_low is not None and rec_high is not None else None
         ),
-        "reasons": list(est.reason_codes),
-        "explanation": est.explanation,
+        "reasons": rec_reasons,
+        "explanation": rec_expl,
         "plain_summary": plain_summary,
-        "candidate_labels": list(est.candidate_labels),
-        "candidate_table_ids": [str(t) for t in est.candidate_table_ids],
+        "candidate_labels": rec_labels,
+        "candidate_table_ids": rec_ids,
         "compatible_table_ids": feasible_ids,
         "compatible_table_labels": feasible_labels,
         "table_guidance": table_guidance,
-        "next_review_at": format_local_iso(est.next_review_at_utc, tz_name),
+        "next_review_at": format_local_iso(rec_review, tz_name),
+        "decision": decision_to_dict(selected_decision) if selected_decision is not None else None,
+        "computed_at": now_utc.isoformat(),
+        "valid_until": (
+            selected_decision.valid_until.isoformat() if selected_decision is not None else None
+        ),
     }

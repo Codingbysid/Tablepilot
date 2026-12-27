@@ -14,7 +14,7 @@ from app.adapters.providers import get_messaging_adapter
 from app.adapters.sse import notify_outlet_revision
 from app.adapters.whatsapp import send_whatsapp_message
 from app.core.clock import effective_now_utc
-from app.domain.wait_estimator import estimate_wait_for_party
+from app.services.decision_service import decisions_for_queue_rows, load_queue_party_rows
 from app.services.tx import (
     Actor,
     load_outlet_snapshot,
@@ -83,42 +83,21 @@ async def recompute_outlet_wait_estimates(
     if updated > 0:
         snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
 
-    waiting_rows = (
-        await session.execute(
-            text(
-                """
-                SELECT id, party_size, required_features, optional_preferences,
-                       wait_low_minutes, wait_high_minutes, estimate_status, explanation_text
-                FROM queue_entries
-                WHERE outlet_id = :oid AND state = 'WAITING'
-                ORDER BY joined_at, id
-                """
-            ),
-            {"oid": outlet_id},
-        )
-    ).mappings().all()
-
-    prior_parties: list[tuple[int, list[str], list[str]]] = []
+    waiting_rows = await load_queue_party_rows(session, outlet_id)
+    waiting_rows = [qr for qr in waiting_rows if qr["state"] == "WAITING"]
+    decisions = decisions_for_queue_rows(snapshot, waiting_rows, now=now_utc)
     for qr in waiting_rows:
-        est = estimate_wait_for_party(
-            snapshot,
-            party_size=int(qr["party_size"]),
-            required_features=list(qr["required_features"] or []),
-            optional_preferences=list(qr["optional_preferences"] or []),
-            prior_parties=prior_parties,
-        )
-        prior_parties.append(
-            (
-                int(qr["party_size"]),
-                list(qr["required_features"] or []),
-                list(qr["optional_preferences"] or []),
-            )
-        )
+        decision = decisions[str(qr["id"])]
+        est_low = decision.wait_low_minutes
+        est_high = decision.wait_high_minutes
+        est_status = decision.estimate_status
+        est_expl = decision.explanation
+        est_codes = decision.reason_codes
         changed = (
-            est.range_low_minutes != qr["wait_low_minutes"]
-            or est.range_high_minutes != qr["wait_high_minutes"]
-            or est.estimate_status != qr["estimate_status"]
-            or est.explanation != qr["explanation_text"]
+            est_low != qr["wait_low_minutes"]
+            or est_high != qr["wait_high_minutes"]
+            or est_status != qr["estimate_status"]
+            or est_expl != qr["explanation_text"]
         )
         await session.execute(
             text(
@@ -138,11 +117,11 @@ async def recompute_outlet_wait_estimates(
             {
                 "oid": outlet_id,
                 "qid": qr["id"],
-                "low": est.range_low_minutes,
-                "high": est.range_high_minutes,
-                "estatus": est.estimate_status,
-                "expl": est.explanation,
-                "rcodes": json.dumps(list(est.reason_codes)),
+                "low": est_low,
+                "high": est_high,
+                "estatus": est_status,
+                "expl": est_expl,
+                "rcodes": json.dumps(list(est_codes)),
                 "now": now_utc,
                 "changed": changed,
             },
@@ -290,6 +269,22 @@ async def run_worker_once(session: AsyncSession) -> dict[str, Any]:
                 )
             ).mappings().first()
             if state is None:
+                continue
+            ready = await session.scalar(
+                text(
+                    """
+                    SELECT EXISTS (SELECT 1 FROM policies WHERE outlet_id = :oid)
+                    """
+                ),
+                {"oid": oid},
+            )
+            onboarding = None
+            if await session.scalar(text("SELECT to_regclass('public.onboarding_progress') IS NOT NULL")):
+                onboarding = await session.scalar(
+                    text("SELECT status FROM onboarding_progress WHERE outlet_id = :oid"),
+                    {"oid": oid},
+                )
+            if not ready or (onboarding is not None and str(onboarding) != "ACTIVE"):
                 continue
             now_utc = effective_now_utc(state["demo_clock_utc"])
             rev = int(state["revision"])
