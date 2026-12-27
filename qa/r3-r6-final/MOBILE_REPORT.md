@@ -1,24 +1,26 @@
-# TablePilot AI — Mobile & Responsive Audit Report (`integration/r1-r6-audit`)
+# TablePilot AI — Mobile and Responsive Report (`integration/r1-r6-final`)
 
-## 1. Overflow Matrix (Automated Playwright Chromium Verification)
-Verified `document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1` across every route tested:
+## Automated overflow checks
 
-| Route | `360×800` | `390×844` | `768×1024` | `1024×768` | `1440×900` | Spec |
+Playwright Chromium asserted `scrollWidth <= clientWidth + 1`. Final suite: **11/11 passed**.
+
+| Route | 360×800 | 390×844 | 768×1024 | 1024×768 | 1440×900 | Spec |
 | --- | :---: | :---: | :---: | :---: | :---: | --- |
-| `/book/[slug]` (guest) | PASS | — | — | — | — | `m3_operations_and_a10.spec.ts` |
+| `/book/blr-01` | PASS | — | — | — | — | `m3_operations_and_a10.spec.ts` |
 | `/staff/login` | — | — | — | — | PASS | `r1_r6_final_audit.spec.ts` |
-| `/staff/[outletId]/floor` | PASS | PASS | PASS | PASS | PASS | `r3_workspace.spec.ts`, `r1_r6_final_audit.spec.ts` |
-| `/staff/[outletId]/reservations` | PASS | PASS | — | — | PASS | `r1_r6_final_audit.spec.ts` |
-| `/staff/[outletId]/waitlist` | PASS | PASS | — | — | PASS | `r1_r6_final_audit.spec.ts` |
-| `/staff/[outletId]/editor` | PASS | PASS | PASS | PASS | PASS | `r5_floor_builder.spec.ts`, `r1_r6_final_audit.spec.ts` |
-| `/staff/[outletId]/staff` | PASS | PASS | — | — | PASS | `r1_r6_final_audit.spec.ts` |
-| `/staff/[outletId]/owner` | PASS | PASS | — | — | PASS | `r1_r6_final_audit.spec.ts` |
-| `/staff/[outletId]/server` | PASS | PASS | — | — | PASS | `r1_r6_final_audit.spec.ts` |
+| `/staff/[BLR-03]/floor` | PASS | PASS | PASS | PASS | PASS | `r3`, `r1_r6` |
+| `/staff/[BLR-03]/reservations` | PASS | PASS | — | — | PASS | `r1_r6` |
+| `/staff/[BLR-03]/waitlist` | PASS | PASS | — | — | PASS | `r1_r6` |
+| `/staff/[BLR-03]/editor` | PASS | PASS | PASS | PASS | PASS | `r5`, `r1_r6` |
+| `/staff/[BLR-03]/staff` | PASS | PASS | — | — | PASS | `r1_r6` |
+| `/staff/[BLR-03]/owner` | PASS | PASS | — | — | PASS | `r1_r6` |
+| `/staff/[BLR-03]/server` | PASS | PASS | PASS | PASS | PASS | `r6` 6-viewport audit, `r1_r6` |
 
-*(Additional `r3_workspace.spec.ts` check confirmed zero horizontal overflow on `/floor` across all 9 breakpoints: `1920×1080`, `1440×900`, `1366×768`, `1280×800`, `1024×768`, `820×1180`, `768×1024`, `390×844`, `360×800`.)*
+## Screenshot evidence
 
-## 2. Touch & Mobile UX Observations
-- **Server mobile workspace (`09-server-mobile-workspace.png`, `390×844`):** Clean single-column table cards, large `Guests left` / `Acknowledge Note` touch buttons (`min-h-[44px]`), stage chips (`Seated`..`Finishing`), bottom navigation (`Service` / `Sign out`), zero guest contact directory leaked.
-- **Floor-plan builder on tablet (`1024×768`):** Switched 3-column breakpoint from `lg:` to `xl:` in R5 so `1024×768` tablets show a full-width canvas with tab switchers (`Canvas`, `List`, `Library`, `Props`).
-- **Touch guard:** On touch pointers in `BuilderCanvas.tsx`, dragging requires selecting a table first to prevent accidental table displacement during scroll/pan.
-- **Unverified:** Real physical iOS Safari (WebKit) pinch-zoom, Android Chrome software keyboard overlap inside drawers, and VoiceOver/TalkBack gestures remain to be tested on real devices before pilot launch.
+- `09-server-mobile-workspace.png` — BLR-03 MAIN server at 390×844 after default login fix. Cards show meal stage, allergy note, overrun, and bottom nav.
+- `r1_r6_final_audit.spec.ts` also walked 360×800 and 390×844 on all seven staff routes with zero horizontal overflow.
+
+## Not verified
+
+Physical devices, iOS Safari, Android Chrome touch gestures, and screen readers were not used. Mobile results are Chromium viewport emulation only.

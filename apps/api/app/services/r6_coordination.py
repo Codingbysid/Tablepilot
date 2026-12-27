@@ -246,7 +246,9 @@ async def create_service_task(
         raise AppError(422, "INVALID_PRIORITY", f"Unsupported priority '{priority}'.")
 
     async def _recheck(s: AsyncSession, a: Actor, o: UUID) -> None:
-        await verify_staff_membership(s, a, o, min_role="cleaner")
+        member = await verify_staff_membership(s, a, o, min_role="cleaner")
+        if member["role"] == "cleaner" and norm_type != "TABLE_CLEANING":
+            raise AppError(403, "FORBIDDEN", "Cleaning staff can only create table-cleaning tasks.")
 
     async def _handle(ctx: CommandContext) -> CommandOutcome:
         due = ctx.now_utc + timedelta(minutes=due_in_minutes) if due_in_minutes else None
@@ -382,6 +384,11 @@ async def act_on_service_task(
         ).mappings().first()
         if task is None:
             raise AppError(404, "TASK_NOT_FOUND", "Service task not found.")
+        member = await verify_staff_membership(session, actor, outlet_id, min_role="cleaner")
+        if member["role"] == "cleaner":
+            assigned = task["assigned_to_user_id"] == actor.user_id
+            if str(task["task_type"]) != "TABLE_CLEANING" and not assigned:
+                raise AppError(403, "FORBIDDEN", "Cleaning staff can only act on cleaning tasks.")
         if expected_version is not None and int(task["version"]) != expected_version:
             raise AppError(409, "VERSION_CONFLICT", "Task was updated by another staff member.")
 

@@ -81,7 +81,10 @@ export default function QueueStatusPage() {
     let es: EventSource | null = null;
     try {
       es = new EventSource(`${API_BASE}/guest/events`, { withCredentials: true });
-      es.onopen = () => setSyncState("live");
+      es.onopen = () => {
+        setSyncState("live");
+        void fetchStatus(queueId);
+      };
       es.onmessage = () => {
         void fetchStatus(queueId);
       };
@@ -91,7 +94,7 @@ export default function QueueStatusPage() {
     }
     const poll = window.setInterval(() => {
       void fetchStatus(queueId);
-    }, 10000);
+    }, 3000);
     return () => {
       if (es) es.close();
       window.clearInterval(poll);
@@ -134,7 +137,7 @@ export default function QueueStatusPage() {
           {syncState === "live"
             ? "Live updates on"
             : syncState === "polling"
-              ? "Polling every 10s"
+              ? "Polling every 3s"
               : "Connection stale"}
         </span>
       </div>

@@ -22,8 +22,17 @@ def _ist(hour: int, minute: int) -> datetime:
 
 
 async def _login(client: AsyncClient, outlet_code: str, role: str) -> dict[str, str]:
+    return await _login_user(client, outlet_code, role, None)
+
+
+async def _login_user(
+    client: AsyncClient, outlet_code: str, role: str, user_id: str | None
+) -> dict[str, str]:
     client.cookies.clear()
-    r = await client.post("/v1/auth/demo-login", json={"outlet_code": outlet_code, "role": role})
+    payload: dict[str, str] = {"outlet_code": outlet_code, "role": role}
+    if user_id:
+        payload["user_id"] = user_id
+    r = await client.post("/v1/auth/demo-login", json=payload)
     assert r.status_code == 200, r.text
     token = r.json()["session_token"]
     client.cookies.clear()
@@ -51,6 +60,7 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
     mgr = await _login(client, "BLR-03", "manager")
     owner = await _login(client, "BLR-03", "owner")
     server = await _login(client, "BLR-03", "server")
+    cleaner = await _login(client, "BLR-03", "cleaner")
     blr01_mgr = await _login(client, "BLR-01", "manager")
     blr02_mgr = await _login(client, "BLR-02", "manager")
 
@@ -77,6 +87,9 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
         "transfers_completed": 0,
         "closures_created": 0,
         "closures_reopened": 0,
+        "staff_transfers": 0,
+        "cleaner_resets": 0,
+        "cleaning_tasks_completed": 0,
     }
 
     # Verify initial BLR-03 isolation from BLR-01 and BLR-02
@@ -384,6 +397,30 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
     assert reopen_r.status_code == 200, reopen_r.text
     metrics["closures_reopened"] += 1
 
+    # Peak staffing transfer: garden donor covers rooftop without dropping live membership scope
+    coord = (await client.get(f"/v1/outlets/{BLR03_ID}/staff-coordination?date=2027-01-09", headers=mgr)).json()
+    garden_row = next(r for r in coord["roster"] if r["staff_user_id"] == "blr03-server-garden")
+    transfer = await client.post(
+        f"/v1/outlets/{BLR03_ID}/staff-coordination/actions",
+        headers={**mgr, "Idempotency-Key": f"sim-staff-{uuid4()}", "If-Match": f'"{garden_row["version"]}"'},
+        json={
+            "action": "reassign_section",
+            "payload": {
+                "service_date": "2027-01-09",
+                "staff_user_id": "blr03-server-garden",
+                "section_code": "ROOFTOP",
+            },
+        },
+    )
+    assert transfer.status_code == 200, transfer.text
+    metrics["staff_transfers"] += 1
+    garden_floor = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=await _login(client, "BLR-03", "server"))).json()
+    # Default demo server remains MAIN; transferred garden server is checked via dedicated login below.
+    assert garden_floor["section_scope"] == "MAIN"
+    srv_garden = await _login_user(client, "BLR-03", "server", "blr03-server-garden")
+    transferred = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=srv_garden)).json()
+    assert transferred["section_scope"] == "ROOFTOP"
+
     # --- 21:00 IST: Late no-show after grace period + departures ---
     await _set_clock(test_engine, BLR03_ID, _ist(21, 0))
     # bk2 was scheduled for 20:45 -> 15m late (grace 10m elapsed) -> valid no-show
@@ -410,11 +447,12 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
             metrics["tables_departed"] += 1
             rst = await client.post(
                 f"/v1/outlets/{BLR03_ID}/actions",
-                headers={**host, "Idempotency-Key": f"sim-rst-{t['label']}-{uuid4()}"},
+                headers={**cleaner, "Idempotency-Key": f"sim-rst-{t['label']}-{uuid4()}"},
                 json={"action": "reset_table", "payload": {"session_id": sess["id"]}},
             )
             assert rst.status_code == 200, rst.text
             metrics["tables_reset"] += 1
+            metrics["cleaner_resets"] += 1
 
     await _set_clock(test_engine, BLR03_ID, _ist(23, 0))
     rep = await client.get(f"/v1/outlets/{BLR03_ID}/reports?date=2027-01-09&shift=Dinner", headers=owner)
@@ -513,6 +551,23 @@ async def test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity(
                 )
             )
             assert int(stale_claims or 0) == 0, f"Found {stale_claims} stale active claims!"
+
+            open_cleaning_on_ready = await s.scalar(
+                text(
+                    """
+                    SELECT count(*)
+                    FROM service_tasks st
+                    JOIN table_sessions ts
+                      ON ts.outlet_id = st.outlet_id AND ts.table_id = st.table_id
+                    WHERE st.outlet_id = :oid
+                      AND st.task_type = 'TABLE_CLEANING'
+                      AND st.status IN ('OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'ESCALATED')
+                      AND ts.reset_at IS NOT NULL
+                    """
+                ),
+                {"oid": BLR03_ID},
+            )
+            assert int(open_cleaning_on_ready or 0) == 0, "Cleaning tasks remained open after table reset"
 
             # 4. Event log populated & monotonic revision check
             rev = await s.scalar(

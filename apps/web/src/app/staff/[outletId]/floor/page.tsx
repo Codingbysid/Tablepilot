@@ -134,6 +134,10 @@ export default function HostFloorPage() {
       es = new EventSource(`${API_BASE}/outlets/${outletId}/events`, {
         withCredentials: true,
       });
+      es.onopen = () => {
+        setSyncState("live");
+        void loadFloor();
+      };
       es.onmessage = () => {
         setSyncState("live");
         void loadFloor();

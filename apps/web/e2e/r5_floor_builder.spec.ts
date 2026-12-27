@@ -18,6 +18,10 @@ test.describe("R5 Interactive Floor-Plan Builder", () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await loginManager(page, "BLR-03");
+    await page.getByTestId("dev-tools-toggle").click();
+    await page.getByRole("button", { name: /Reset Fixture/i }).click();
+    await page.getByRole("dialog", { name: /Reset demo fixture/i }).getByRole("button", { name: "Reset Fixture" }).click();
+    await expect(page.getByText(/Demo fixture reset to 19:30 IST/i)).toBeVisible();
     await page.goto(`/staff/${BLR03_ID}/editor`);
 
     const canvas = page.getByTestId("builder-canvas-svg");

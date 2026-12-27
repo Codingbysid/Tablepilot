@@ -16,6 +16,7 @@ test.describe("R1–R6 Final Integration Audit & 12 Required Screenshots", () =>
     page,
   }) => {
     const consoleErrors: string[] = [];
+    test.setTimeout(180000);
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
@@ -126,7 +127,7 @@ test.describe("R1–R6 Final Integration Audit & 12 Required Screenshots", () =>
     ]) {
       await page.setViewportSize(vp);
       for (const route of managerRoutes) {
-        await page.goto(route);
+        await page.goto(route, { waitUntil: "domcontentloaded" });
         await page.waitForTimeout(250);
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1

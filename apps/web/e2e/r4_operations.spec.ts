@@ -14,6 +14,7 @@ test.describe("R4 Walk-ins, Waitlist & Reservations Timeline", () => {
     await page.getByLabel("Role").selectOption("host");
     await page.getByRole("button", { name: /Sign in/i }).click();
     await page.waitForURL(`**/staff/${BLR03_ID}/floor`);
+    await expect(page.getByTestId("floor-canvas-svg")).toBeVisible();
 
     // 1. Open Add Walk-in sheet via keyboard shortcut 'W'
     await page.keyboard.press("w");

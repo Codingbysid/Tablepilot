@@ -45,10 +45,10 @@ export default function StaffWorkloadPage() {
       const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
       setSnapshot(fl.data);
       const sdate = fl.data.current_shift?.service_date || new Date().toISOString().slice(0, 10);
-      const [cr, tk] = await Promise.all([
-        apiFetch<StaffCoordinationSnapshot>(`/outlets/${outletId}/staff-coordination?date=${sdate}`),
-        apiFetch<{ tasks: ServiceTask[] }>(`/outlets/${outletId}/tasks`),
-      ]);
+      const cr = await apiFetch<StaffCoordinationSnapshot>(
+        `/outlets/${outletId}/staff-coordination?date=${sdate}`
+      );
+      const tk = await apiFetch<{ tasks: ServiceTask[] }>(`/outlets/${outletId}/tasks`);
       setCoord(cr.data);
       setTasks(tk.data.tasks || []);
       if (cr.data.sections[0] && !cr.data.sections.some((s) => s.section_code === tempSection)) {
@@ -59,11 +59,16 @@ export default function StaffWorkloadPage() {
       setLastSyncedAt(new Date().toISOString());
       setErrorMsg(null);
     } catch (err) {
-      setSyncState("stale");
       if (err instanceof ApiError && err.status === 401) {
+        setSyncState("stale");
         setAuthRequired(true);
         return;
       }
+      if (err instanceof ApiError && err.status === 403) {
+        setErrorMsg(err.message);
+        return;
+      }
+      setSyncState("stale");
       setErrorMsg(err instanceof ApiError ? err.message : "Could not load staff coordination.");
     }
   }, [outletId, tempSection]);
@@ -130,7 +135,7 @@ export default function StaffWorkloadPage() {
       outletCode={snapshot?.outlet.code || ""}
       outletName={snapshot?.outlet.name || "Staff"}
       organizationName={snapshot?.organization_name}
-      role={snapshot?.actor_role || "manager"}
+      role={snapshot?.actor_role}
       localTimeIso={snapshot?.as_of_utc || null}
       shiftName={coord?.shift_name || snapshot?.current_shift?.name || "Dinner"}
       syncState={syncState}
@@ -143,6 +148,10 @@ export default function StaffWorkloadPage() {
     >
       {!coord && !errorMsg ? (
         <LoadingState label="Loading staff coordination…" />
+      ) : !coord && errorMsg ? (
+        <div className="p-6">
+          <ErrorState title="Staff coordination unavailable" description={errorMsg} />
+        </div>
       ) : (
         <div className="mx-auto max-w-6xl space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">

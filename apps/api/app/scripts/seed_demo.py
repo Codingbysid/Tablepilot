@@ -134,6 +134,64 @@ async def seed_outlet(
             exists = await session.scalar(text(f"SELECT to_regclass('public.{tbl}') IS NOT NULL"))
             if exists:
                 await session.execute(text(f"DELETE FROM {tbl} WHERE outlet_id = :oid"), {"oid": outlet_id})
+        # Demo reset restores the published floor; leftover drafts otherwise keep shifted tables.
+        if await session.scalar(text("SELECT to_regclass('public.floor_versions') IS NOT NULL")):
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM combination_members
+                    WHERE outlet_id = :oid
+                      AND combination_id IN (
+                        SELECT id FROM combinations
+                        WHERE outlet_id = :oid
+                          AND floor_version_id IN (
+                            SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                          )
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM combinations
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM tables
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM sections
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text("DELETE FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'"),
+                {"oid": outlet_id},
+            )
         await session.execute(
             text(
                 """
@@ -206,6 +264,7 @@ async def seed_outlet(
         ("manager", f"{staff_prefix}-manager", f"{code} Manager", None),
         ("host", f"{staff_prefix}-host", f"{code} Host", None),
         ("server", f"{staff_prefix}-server", f"{code} Server (Main)", "MAIN"),
+        ("cleaner", f"{staff_prefix}-cleaner", f"{code} Cleaner", None),
     ]
     for idx, (role, uid, dname, sec_scope) in enumerate(roles, start=1):
         mid = UUID(f"28000000-0000-0000-{code[-1]}000-{idx:012d}")

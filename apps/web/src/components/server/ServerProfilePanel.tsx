@@ -54,7 +54,10 @@ export function ServerProfilePanel({
           </div>
         </div>
         <p className={`mt-3 text-[11px] ${mutedCls}`}>
-          {t.lastSync}: {lastSyncedAt ? new Date(lastSyncedAt).toLocaleTimeString("en-IN") : "—"}
+          {t.lastSync}:{" "}
+          {lastSyncedAt
+            ? new Date(lastSyncedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })
+            : "—"}
         </p>
       </div>
 

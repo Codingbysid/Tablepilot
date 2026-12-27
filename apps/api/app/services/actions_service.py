@@ -2071,6 +2071,9 @@ async def execute_team_action(
 
     async def _recheck(s: AsyncSession, a: Actor, o: UUID) -> None:
         member = await verify_staff_membership(s, a, o, min_role=min_role)
+        # Rank alone is not enough if cleaner/server ever share a rank; cleaners may only reset.
+        if member["role"] == "cleaner" and action not in CLEANER_ALLOWED_ACTIONS:
+            raise AppError(403, "FORBIDDEN", "Cleaning staff can only confirm table resets.")
         # Re-check section scope for servers (cleaner can reset any cleaning table in outlet)
         if member["role"] == "server" and member["section_scope"]:
             target_session_id = payload.get("session_id")

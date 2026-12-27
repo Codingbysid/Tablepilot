@@ -102,7 +102,7 @@ export default function OwnerDashboardPage() {
   const [tab, setTab] = useState<"metrics" | "bills" | "forecast" | "staffing">("metrics");
   const [serviceDate, setServiceDate] = useState("");
   const [sectionFilter, setSectionFilter] = useState("");
-  const [role, setRole] = useState<StaffRole>("owner");
+  const [role, setRole] = useState<StaffRole | undefined>(undefined);
   const [demoEnabled, setDemoEnabled] = useState(false);
 
   const [floorSnapshot, setFloorSnapshot] = useState<FloorSnapshot | null>(null);
@@ -149,14 +149,19 @@ export default function OwnerDashboardPage() {
       setSyncState("live");
       setErrorMsg(null);
     } catch (err) {
-      setSyncState("stale");
       if (err instanceof ApiError && err.status === 401) {
+        setSyncState("stale");
         setAuthRequired(true);
         setFloorSnapshot(null);
         setReport(null);
         setForecast(null);
         return;
       }
+      if (err instanceof ApiError && err.status === 403) {
+        setErrorMsg(err.message);
+        return;
+      }
+      setSyncState("stale");
       setErrorMsg(err instanceof ApiError ? err.message : "Could not load analytics.");
     }
   }, [outletId, serviceDate, sectionFilter, csvDirty]);
@@ -248,6 +253,10 @@ export default function OwnerDashboardPage() {
     >
       {!report && !errorMsg ? (
         <LoadingState label="Loading analytics…" />
+      ) : !report && errorMsg ? (
+        <div className="p-6">
+          <ErrorState title="Could not load data" description={errorMsg} />
+        </div>
       ) : (
         <div className="mx-auto max-w-6xl space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">

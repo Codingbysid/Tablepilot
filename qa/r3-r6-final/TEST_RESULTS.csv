@@ -1,32 +1,25 @@
 category,suite,test_name,status,duration_or_metric,notes
-static_backend,ruff,apps/api ruff check .,PASS,0 errors,clean
-static_backend,mypy,apps/api mypy app,PASS,52 source files,0 issues
-migration,alembic,upgrade head (tablepilot),PASS,001-007,clean
-migration,alembic,upgrade head (tablepilot_test),PASS,001-007,clean
-seed,seed_demo,idempotent double-run BLR-01..03,PASS,2 runs,zero conflicts
-recovery,infra/test_recovery.sh,pg_dump -> pg_restore -> GiST check,PASS,151583 bytes,0 overlapping active claims
-load,tests/load/load_test.py,20 reads/s + 5 writes/s for 15s,PASS,300 reads / 75 writes / 0 errors,read p95=698.34ms write p95=785.62ms (61 capacity 409)
-pytest,test_audit_p0_blockers.py,all 5 blocker tests,PASS,5/5,step-free override blocked / GiST / RLS / race / prod flags
-pytest,test_gemini_assistant.py,all 3 assistant tests,PASS,3/3,redaction / tenant isolation / 503 unconfigured
-pytest,test_m1_booking_integrity.py,all 5 M1 tests,PASS,5/5,C01-C05 / 50-conn race A01 / A02 / A09 / prod seed refuse
-pytest,test_m2_live_service.py,all 4 M2 tests,PASS,4/4,ref demo branch 1&2 / A03 / A04 / A05-A06
-pytest,test_m3_operations.py,all 3 M3 tests,PASS,3/3,A07 / A08 / 22m wait 0m delay & retention
-pytest,test_m4_whatsapp.py,all 3 M4 tests,PASS,3/3,webhook HMAC / readback+STOP+cap / I03 eval gate
-pytest,test_m5_aggregators.py,all 2 M5 tests,PASS,2/2,HMAC+replay+cancel / conflict pause+resolve+isolation
-pytest,test_r1_r6_integration_audit.py,test_blr03_full_dinner_shift_6pm_to_11pm_and_db_integrity,PASS,2.55s,rev=55 events=55 0 overlaps 0 dup sessions 0 stale claims 0 RLS leaks
-pytest,test_r3_blr03_fixture.py,all 3 BLR-03 fixture tests,PASS,3/3,40 tables 150 seats 4 sections / prod disabled
-pytest,test_r4_operations.py,all 4 R4 tests,PASS,4/4,walkin preview / combos / modify+timeline / busy shift race
-pytest,test_r5_floor_builder.py,all 3 R5 tests,PASS,3/3,metadata+image validation / rename+publish guard / isolation
-pytest,test_restaurant_p0_lifecycle.py,all 3 R2 lifecycle tests,PASS,3/3,reset blocked while occupied / after depart / move keeps visit
-pytest,test_security_hardening.py,all 6 security tests,PASS,6/6,rate limit / CORS / prod disable / forced RLS / webhooks / worker --once
-pytest,test_tablepilot_floor.py,all 6 domain floor tests,PASS,6/6,after close / closure / donor / overrun / protection / reset
-static_frontend,eslint,apps/web npm run lint (--max-warnings=0),PASS,0 warnings,clean
-static_frontend,tsc,apps/web npm run typecheck,PASS,0 errors,clean
-build_frontend,next build,Next.js 15.5.31 production build,PASS,1.9s compile,editor=22.8kB floor=14.1kB
-playwright,m3_operations_and_a10.spec.ts,guest 360px + owner dashboard tabs,PASS,2/2,zero overflow
-playwright,m5_aggregators.spec.ts,District conflict banner + live resolve,PASS,1/1,pass
-playwright,r3_workspace.spec.ts,role nav + 40 tables + 9 viewports + 401/503 recovery,PASS,2/2,pass
-playwright,r4_operations.spec.ts,walkin calculator + waitlist + timeline,PASS,1/1,pass
-playwright,r5_floor_builder.spec.ts,editing + undo/redo + combo + 100-table drag perf,PASS,1/1,0.07ms avg / 0.2ms max / 0 pointermove requests
-playwright,reference_demo.spec.ts,Branch 1 & Branch 2 + BLR-02 isolation,PASS,2/2,pass
-playwright,r1_r6_final_audit.spec.ts,12 screenshots + 7 routes x 2 mobile viewports + 0 console errors,PASS,30.8s,caught & verified fix for BUG-07 infinite loop
+static_backend,ruff,apps/api ruff check .,PASS,0 errors,official Makefile path
+static_backend,mypy,apps/api mypy app,PASS,53 source files,0 issues
+static_frontend,eslint,apps/web npm run lint --max-warnings=0,PASS,0 warnings,after permission UI fixes
+static_frontend,tsc,apps/web npm run typecheck,PASS,0 errors,after permission UI fixes
+build_frontend,next build,Next.js 15.5.31 production build,PASS,compiled successfully,editor=23.9kB floor=15.6kB
+migration,alembic,fresh DB upgrade 001-008,PASS,008_r6_server_workspace,GiST claims_outlet_id_table_id_window_utc_excl present
+migration,alembic,tablepilot current,PASS,008_r6_server_workspace,dev DB
+migration,alembic,tablepilot_test current,PASS,008_r6_server_workspace,test DB
+seed,seed_demo,double-run after reset,PASS,2 runs,BLR-01/02/03 published floors only
+recovery,pg_dump/pg_restore,tablepilot -> tablepilot_recovery_test,PASS,164471 bytes,0 overlapping claims; GiST intact
+load,tests/load/load_test.py,20 reads/s + 5 writes/s for 15s,PASS,300 reads / 75 writes / 0 errors,read p95=526.7ms write p95=641.63ms capacity_409=59
+worker,app.worker --once,local demo DB,PASS,3 outlets recomputed,expired=0 outbox=0
+pytest,full suite,apps/api pytest -v,PASS,55/55 in 69.89s,includes auth concurrency tenant R6 simulation
+pytest,test_r1_r6_integration_audit.py,BLR-03 dinner 18:00-23:00,PASS,rev=56 events=56,0 overlaps 0 dup sessions 0 stale claims 0 RLS leaks
+pytest,test_r6_server_workspace.py,R6 lifecycle cleaner login default server,PASS,included in 55,cleaner rank and BLR-01/02 cleaner login
+playwright,m3_operations_and_a10.spec.ts,guest 360px + owner dashboard,PASS,2/2,final suite 11/11
+playwright,m5_aggregators.spec.ts,District conflict banner,PASS,1/1,final suite 11/11
+playwright,r1_r6_final_audit.spec.ts,12 screenshots + mobile overflow + recovery,PASS,1/1,final suite 11/11
+playwright,r3_workspace.spec.ts,role nav 40 tables 401/503,PASS,2/2,final suite 11/11
+playwright,r4_operations.spec.ts,walk-in waitlist timeline,PASS,1/1,final suite 11/11
+playwright,r5_floor_builder.spec.ts,builder undo combo 100-table perf,PASS,1/1,avg 0.06ms max 0.2ms after draft reset
+playwright,r6_server_workspace.spec.ts,server mobile coordination,PASS,1/1,stage update 133ms
+playwright,reference_demo.spec.ts,Branch 1 offer/ack and Branch 2 isolation,PASS,2/2,guest acknowledge visible
+browser,manual,BLR-03 host walkthrough and 403 routes,PASS,local Chromium,homepage waitlist join/leave search filters Ask TablePilot

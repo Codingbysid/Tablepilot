@@ -87,6 +87,9 @@ function ServerWorkspaceInner() {
       es = new EventSource(`${API_BASE}/outlets/${outletId}/events`, {
         withCredentials: true,
       });
+      es.onopen = () => {
+        void loadAll(false);
+      };
       es.onmessage = () => {
         void loadAll(false);
       };
@@ -229,7 +232,10 @@ function ServerWorkspaceInner() {
             </h1>
             <p className={`truncate text-[11px] ${darkMode ? "text-slate-400" : "text-tp-muted"}`}>
               {data?.outlet.name || "TablePilot"} · {data?.current_shift?.name || "Dinner"} ·{" "}
-              {t.lastSync}: {lastSyncedAt ? new Date(lastSyncedAt).toLocaleTimeString("en-IN") : "—"}
+              {t.lastSync}:{" "}
+              {lastSyncedAt
+                ? new Date(lastSyncedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })
+                : "—"}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">

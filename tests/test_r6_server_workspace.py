@@ -151,13 +151,35 @@ async def test_r6_full_service_lifecycle_tasks_cleaner_and_concurrency(
     assert t_dup1.status_code == 200
     assert t_dup1.json()["deduplicated"] is True
 
-    # 10. Cleaner role CANNOT seat walk-ins (403) but CAN reset a cleaning table (200)
+    # 10. Cleaner role CANNOT seat walk-ins or run server meal-stage actions (403)
     cleaner_seat = await client.post(
         f"/v1/outlets/{BLR03_ID}/actions",
         headers={**cleaner, "Idempotency-Key": f"r6-cseat-{uuid4()}"},
         json={"action": "seat_walkin", "payload": {"table_id": main_cand["table_ids"][0], "party_size": 2}},
     )
     assert cleaner_seat.status_code == 403
+    cleaner_stage = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**cleaner, "Idempotency-Key": f"r6-cstage-{uuid4()}"},
+        json={"action": "update_meal_stage", "payload": {"session_id": sid, "meal_stage": "DINING"}},
+    )
+    assert cleaner_stage.status_code == 403
+    cleaner_depart = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**cleaner, "Idempotency-Key": f"r6-cdep-{uuid4()}"},
+        json={"action": "mark_departed", "payload": {"session_id": sid}},
+    )
+    assert cleaner_depart.status_code == 403
+    cleaner_non_clean_task = await client.post(
+        f"/v1/outlets/{BLR03_ID}/tasks",
+        headers={**cleaner, "Idempotency-Key": f"r6-ctask-{uuid4()}"},
+        json={
+            "section_code": "MAIN",
+            "task_type": "WATER_REQUESTED",
+            "title": "Water for M3",
+        },
+    )
+    assert cleaner_non_clean_task.status_code == 403
 
     cleaner_reset = await client.post(
         f"/v1/outlets/{BLR03_ID}/actions",
@@ -248,3 +270,23 @@ async def test_r6_staff_coordination_live_transfer_and_section_order_independenc
     # Server immediately sees their NEW section (MAIN) on /floor without relogin!
     srv_floor = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=srv_garden)).json()
     assert srv_floor["section_scope"] == "MAIN"
+
+
+@pytest.mark.asyncio
+async def test_r6_default_server_login_is_stable_main_section(client: AsyncClient) -> None:
+    headers = await _login(client, "BLR-03", "server")
+    me = await client.get("/v1/auth/me", headers=headers)
+    assert me.status_code == 200, me.text
+    assert me.json()["user_id"] == "blr03-server"
+    floor = await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=headers)
+    assert floor.status_code == 200
+    assert floor.json()["section_scope"] == "MAIN"
+
+
+@pytest.mark.asyncio
+async def test_r6_cleaner_login_available_on_all_demo_outlets(client: AsyncClient) -> None:
+    for code in ("BLR-01", "BLR-02", "BLR-03"):
+        headers = await _login(client, code, "cleaner")
+        me = await client.get("/v1/auth/me", headers=headers)
+        assert me.status_code == 200, me.text
+        assert me.json()["role"] == "cleaner"

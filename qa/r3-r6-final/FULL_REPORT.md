@@ -1,60 +1,94 @@
-# TablePilot AI — Complete Independent Integration Audit (R1–R6)
+# TablePilot AI — Independent Integration Audit (R1–R6)
 
-- **Audit Branch:** `integration/r1-r6-audit` (branched from `2d3c762` / `feature/r5-floor-plan-builder`)
-- **Audit Date:** 2026-12-27
+- **Audit branch:** `integration/r1-r6-final`
+- **Base commit before this audit:** `03fe9f4` (`feat: implement mobile server workspace and live staff coordination`)
+- **Audit date:** 2026-12-27
 - **Repository:** `Codingbysid/Tablepilot`
-- **Production Deployed:** **NO** (not merged to `main`, not deployed to production)
+- **Production merge to `main`:** not performed
+- **Staging deploy:** requested after this audit; see the conversation result for live URLs and revision IDs
 
-## 1. Branch Reconciliation Findings
-Git history inspected via `git fetch --all --prune && git log --all --oneline --decorate`:
-- `main` (`origin/main`): `1a6c29b` — R1/R2 P0 fixes (staff sessions, table lifecycle, seating hours)
-- `feature/r3-restaurant-workspace`: `4059516` — R3 Restaurant Workspace Redesign & `BLR-03` 40-table fixture
-- `feature/r4-restaurant-operations`: `c87162e` — R4 Walk-ins, Waitlist, Reservations & 15-min Timeline
-- `feature/r5-floor-plan-builder`: `eb06e2e` → `2d3c762` — R5 Interactive SVG Floor-Plan Builder & Versioning (`007_r5_floor_builder.py`)
-- **R6 branch status:** **No separate `R6` branch or commit exists locally or on `origin`.** All work through R5 is already linearly integrated with zero merge conflicts or discarded commits.
+## 1. Branch reconciliation
 
-## 2. Executive Summary of Results
+Linear history inspected with `git log --oneline --decorate` and `git branch -vv`:
+
+| Branch | Tip | Role |
+| --- | --- | --- |
+| `main` | `1a6c29b` | R1/R2 P0 restaurant fixes |
+| `feature/r3-restaurant-workspace` | `4059516` | R3 workspace + BLR-03 40-table fixture |
+| `feature/r4-restaurant-operations` | `c87162e` | R4 walk-ins, waitlist, reservations |
+| `feature/r5-floor-plan-builder` | `2d3c762` | R5 floor-plan builder + `007` |
+| `feature/r6-server-workspace` | `03fe9f4` | R6 server workspace + `008` |
+| `integration/r1-r6-audit` | `bccda5b` | Earlier R1–R5 audit; incorrectly reported that no R6 branch existed |
+| `integration/r1-r6-final` | created from `03fe9f4` | This independent R1–R6 integration |
+
+The R6 work is a descendant of R5. No merge conflicts were present. No feature-branch commits were discarded. The dedicated integration branch was created from the latest verified R6 tip and then received the defect fixes listed in `BUG_REPORT.md`.
+
+The previous `qa/r3-r6-final` reports described an R1–R5 pass and are superseded by this document.
+
+## 2. Executive results
+
 | Area | Result | Evidence |
 | --- | --- | --- |
-| Python static checks (`ruff`, `mypy`) | **PASS** (0 lint errors, 0 type errors in 52 files) | `task-1270` |
-| Backend & DB integration tests (`pytest -v`) | **51 / 51 PASSED** (47.89s) | `task-1293` |
-| BLR-03 6 PM–11 PM Dinner Shift Simulation | **PASSED** (`rev=55`, `events=55`, `0` overlaps, `0` dup sessions, `0` stale claims, `0` RLS leaks) | `test_r1_r6_integration_audit.py` |
-| Frontend static checks (`eslint`, `tsc`, `next build`) | **PASS** (0 warnings, 0 errors, Next.js 15.5.31) | `task-1306` |
-| Playwright E2E regression (9 pre-existing specs) | **9 / 9 PASSED** (`m3`, `m5`, `r3`, `r4`, `r5`, `reference_demo` ×2) | `task-1294` |
-| Playwright Final Audit (`r1_r6_final_audit.spec.ts`) | **1 / 1 PASSED** (0 console errors, 12 screenshots, 14 mobile checks) | `task-1306` |
-| Migrations (`001`–`007`) & `seed_demo` idempotency | **PASS** on both `tablepilot` and `tablepilot_test` | `task-1270` |
-| Isolated PostgreSQL recovery (`infra/test_recovery.sh`) | **PASS** (151,583 B dump, GiST intact, 0 overlaps) | `infra/test_recovery.sh` |
-| A11 Load Benchmark (20 reads/s, 5 writes/s, 15s) | **PASS** (300 reads / 75 writes, 0 errors, 61 capacity 409s) | `task-1311` |
+| API `ruff check .` | PASS | 0 errors |
+| API `mypy app` | PASS | 53 source files |
+| Backend pytest | **55 / 55 PASS** | 69.89s against PostgreSQL 16 `tablepilot_test` |
+| BLR-03 18:00–23:00 dinner simulation | **PASS** | `rev=56`, `events=56`, 0 overlaps, 0 duplicate live sessions, 0 stale claims, 0 RLS leaks |
+| Frontend lint / typecheck / `next build` | PASS | ESLint 0 warnings, `tsc` 0 errors, Next.js 15.5.31 |
+| Playwright Chromium | **11 / 11 PASS** | 1.3m, including R6 and the 12-screenshot audit spec |
+| Migrations `001`–`008` | PASS | Fresh DB upgrade reached `008_r6_server_workspace`; GiST exclusion present |
+| Seed idempotency | PASS | `seed_demo` twice after fixture reset |
+| Isolated dump/restore | PASS | 164,471 byte dump, 0 overlapping claims, GiST intact |
+| A11 load | PASS | 300 reads / 75 writes / 0 errors |
+| Worker `--once` | PASS | 3 outlets recomputed |
 
-## 3. Defects Found & Fixed During Audit
-7 confirmed defects (`BUG-01` through `BUG-07`, including a **P0 React infinite `useEffect` loop** in `OutletSwitcher.tsx` causing 185 `Maximum update depth exceeded` console errors!) were fixed directly on `integration/r1-r6-audit`. See `qa/r3-r6-final/BUG_REPORT.md` for full details and exact file paths.
+## 3. Defects fixed on this branch
 
-## 4. What Was Independently Executed vs Simulated vs Unverified
-### Independently Executed (Real Local Processes & Real PostgreSQL 16)
-- Full Alembic migration chain `001`–`007` on `tablepilot` and `tablepilot_test`.
-- `seed_demo` executed twice back-to-back verifying idempotency.
-- All 51 `pytest` tests against real PostgreSQL 16 (`btree_gist` + forced RLS + `tablepilot_runtime`).
-- Full isolated `pg_dump` / `pg_restore` recovery test (`infra/test_recovery.sh`).
-- Live HTTP load benchmark (`tests/load/load_test.py`) against Uvicorn + Postgres 16.
-- Production `next build`, `eslint --max-warnings=0`, `tsc --noEmit`.
-- All 10 Playwright Chromium E2E specs including 12 full screenshots and zero-overflow checks across `390×844` and `360×800` on all 7 staff routes.
-- Visually inspected all 12 captured screenshots in `qa/r3-r6-final/SCREENSHOTS/`.
+See `BUG_REPORT.md`. Confirmed critical/high items fixed in this pass:
 
-### Simulated (Deterministic Synthetic Data / Fake Adapters)
-- BLR-03 6 PM–11 PM dinner shift using `outlet_state.demo_clock_utc`.
-- WhatsApp Cloud API webhook/conversational flows (`WHATSAPP_MODE=fake`, `PROVIDER_MODE=fake`).
-- Swiggy Dineout, Zomato, and District aggregator webhooks (`AGGREGATOR_WEBHOOK_SECRET_*` local secrets).
-- Connection failure / 503 stale sync & recovery verified via Playwright route interception.
+1. Cleaner role ranked equal to server, allowing meal-stage and non-cleaning actions.
+2. BLR-01/BLR-02 missing cleaner demo accounts.
+3. Default BLR-03 server login was non-deterministic.
+4. Floor-plan autosave raced manual save into `409 DRAFT_CONFLICT`.
+5. Demo reset left DRAFT floors, so later builder clicks hit moved/overlapping tables.
+6. Guest waitlist status could stay stale after a ready offer when SSE refresh was missed and polling was 10s.
+7. Host visits to manager-only editor/staff/owner routes displayed manager/owner chrome and, on staff, leftover action controls.
+8. Homepage omitted BLR-03 guest and staff entry points.
 
-### Unverified (Requires Live Staging/Production Credentials or Hardware)
-- Live Meta WhatsApp Cloud API delivery & real `X-Hub-Signature-256` from Meta servers.
-- Live Gemini API (`GEMINI_API_KEY`) multi-turn Hinglish/Kannada conversations under real network latency.
-- Live partner API credentials for Swiggy Dineout, Zomato, and District.
-- Multi-worker / multi-replica Cloud Run + managed Postgres load under 100+ concurrent browsers and real SSE fan-out.
-- Real physical iPad/Android touch gesture testing, Safari/iOS WebKit rendering, and screen-reader (VoiceOver/NVDA) manual audit.
-- Separate `R6` feature branch (none exists in git).
+## 4. Independently executed vs simulated vs unverified
 
-## 5. Required Screenshots Captured (`qa/r3-r6-final/SCREENSHOTS/`)
+### Independently executed
+
+- Alembic upgrade `001` → `008` on a fresh local database, plus `alembic current` on `tablepilot` and `tablepilot_test`.
+- `seed_demo` twice; `demo-reset` for BLR-01/02/03.
+- Full pytest suite, including auth, concurrency, tenant isolation, R6 permissions, and the dinner simulation.
+- `ruff`, `mypy`, ESLint, TypeScript, production `next build`.
+- Full Playwright Chromium suite against local Next `/api/v1` proxy and Uvicorn.
+- Isolated `pg_dump` / `pg_restore` into `tablepilot_recovery_test`.
+- Local load benchmark against `127.0.0.1:8000`.
+- Browser walkthrough of login, BLR-03 host floor, search, reservations filters, waitlist join/leave, Ask TablePilot, and host visits to manager-only routes.
+- Visual inspection of the 12 required screenshots.
+
+### Simulated
+
+- BLR-03 dinner shift using `outlet_state.demo_clock_utc` (18:00–23:00 IST on 2027-01-09).
+- WhatsApp and aggregator adapters in `fake` mode.
+- Connection-recovery screenshot via Playwright 503 interception of `/floor`.
+- Ask TablePilot used the configured Gemini key in this local environment; the reply was live model output over redacted floor tools, not a hardcoded fixture. The suggested question “Which customers have waited the longest?” cannot be answered with names because the staff tools redact guest identity.
+
+### Unverified
+
+- Live Meta WhatsApp delivery and production webhook signatures.
+- Live Swiggy / Zomato / District partner credentials.
+- Physical iPad/Android devices, Safari/WebKit, VoiceOver/NVDA.
+- Multi-replica Cloud Run SSE fan-out.
+- Captain role: schema and rank exist, but no captain membership is seeded and login has no captain option.
+- Combination seating during the dinner simulation: `combo_seated=0` because no approved combination was fully open at 19:30.
+- Cleaning-task completion counter in the simulation stayed `0`; the integrity assertion still confirmed no open cleaning tasks remained on reset tables.
+
+## 5. Required screenshots
+
+Captured by `apps/web/e2e/r1_r6_final_audit.spec.ts` into `qa/r3-r6-final/SCREENSHOTS/`:
+
 1. `01-restaurant-login.png`
 2. `02-host-dashboard.png`
 3. `03-live-40-table-floor.png`

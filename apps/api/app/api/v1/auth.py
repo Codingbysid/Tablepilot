@@ -162,7 +162,7 @@ async def demo_login(
                         SELECT user_id, display_name, role, section_scope
                         FROM memberships
                         WHERE outlet_id = :oid AND role = :role AND active = true
-                        ORDER BY created_at
+                        ORDER BY created_at, user_id
                         LIMIT 1
                         """
                     ),

@@ -66,7 +66,6 @@ export default function FloorEditorPage() {
     future: [],
   });
   const [draftId, setDraftId] = useState<string | null>(null);
-  const [draftRevision, setDraftRevision] = useState<number>(0);
   const [activeFloor, setActiveFloor] = useState<string>("Ground Floor");
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
   const [selected, setSelected] = useState<SelectionItem[]>([]);
@@ -92,6 +91,9 @@ export default function FloorEditorPage() {
   const [versions, setVersions] = useState<FloorVersionItem[]>([]);
 
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveChainRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const draftIdRef = useRef<string | null>(null);
+  const draftRevisionRef = useRef<number>(0);
   const perfSamplesRef = useRef<number[]>([]);
 
   // Expose perf sample reader for E2E 100-table benchmark
@@ -110,15 +112,14 @@ export default function FloorEditorPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [snapRes, draftRes] = await Promise.all([
-        apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`),
-        apiFetch<FloorDraftResponse>(`/outlets/${outletId}/floor-draft`),
-      ]);
+      const snapRes = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
       setSnapshot(snapRes.data);
+      const draftRes = await apiFetch<FloorDraftResponse>(`/outlets/${outletId}/floor-draft`);
       const normalized = normalizeDraftResponse(draftRes.data);
       setDoc(normalized);
+      draftIdRef.current = draftRes.data.floor_version_id;
+      draftRevisionRef.current = draftRes.data.draft_revision || 0;
       setDraftId(draftRes.data.floor_version_id);
-      setDraftRevision(draftRes.data.draft_revision || 0);
       setActiveFloor(normalized.layout_metadata.floors[0] || "Ground Floor");
       setHistory({ past: [], future: [] });
       setDirty(false);
@@ -127,12 +128,17 @@ export default function FloorEditorPage() {
       setSyncState("live");
       setErrorMsg(null);
     } catch (err) {
-      setSyncState("stale");
       if (err instanceof ApiError && err.status === 401) {
+        setSyncState("stale");
         setAuthRequired(true);
         setSnapshot(null);
         return;
       }
+      if (err instanceof ApiError && err.status === 403) {
+        setErrorMsg(err.message);
+        return;
+      }
+      setSyncState("stale");
       setErrorMsg(err instanceof ApiError ? err.message : "Could not load floor builder.");
     }
   }, [outletId]);
@@ -183,66 +189,81 @@ export default function FloorEditorPage() {
   const saveDraft = useCallback(
     async (silent = false): Promise<boolean> => {
       if (!doc) return false;
-      if (!silent) setBusy(true);
-      setAutosaveStatus("Saving…");
-      setErrorMsg(null);
-      try {
-        const res = await apiFetch<{ draft_id: string; draft_revision: number; version_number: number }>(
-          `/outlets/${outletId}/floor-draft`,
-          {
-            method: "PUT",
-            idempotencyKey: newIdempotencyKey("draft"),
-            body: JSON.stringify({
-              sections: doc.sections,
-              tables: doc.tables.map((t) => ({
-                physical_table_id: t.physical_table_id || undefined,
-                is_new: t.is_new || undefined,
-                label: t.label,
-                section_code: t.section_code,
-                floor_name: t.floor_name,
-                seats: t.seats,
-                min_party_size: t.min_party_size,
-                shape: t.shape,
-                rotation: t.rotation,
-                x: t.x,
-                y: t.y,
-                width: t.width,
-                height: t.height,
-                verified_features: t.verified_features,
-                optional_attributes: t.optional_attributes,
-                active: t.active,
-                locked: t.locked,
-                notes: t.notes || null,
-              })),
-              combinations: doc.combinations.map((c) => ({
-                label: c.label,
-                effective_seats: c.effective_seats,
-                member_labels: c.member_labels,
-                verified_features: c.verified_features,
-                optional_attributes: c.optional_attributes,
-                approved: c.approved,
-              })),
-              layout_metadata: doc.layout_metadata,
-              expected_draft_revision: draftId ? draftRevision : null,
-            }),
-          }
-        );
-        setDraftId(res.data.draft_id);
-        setDraftRevision(res.data.draft_revision);
-        setDirty(false);
-        setAutosaveStatus(`Saved · rev ${res.data.draft_revision}`);
-        if (!silent) setStatusMsg(`Draft v${res.data.version_number} saved (rev ${res.data.draft_revision}).`);
-        return true;
-      } catch (err) {
-        const msg = err instanceof ApiError ? err.message : "Could not save draft.";
-        setErrorMsg(msg);
-        setAutosaveStatus("Save failed — local changes kept");
-        return false;
-      } finally {
-        if (!silent) setBusy(false);
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
       }
+      const run = async (): Promise<boolean> => {
+        if (!silent) setBusy(true);
+        setAutosaveStatus("Saving…");
+        setErrorMsg(null);
+        try {
+          const currentDraftId = draftIdRef.current;
+          const currentRevision = draftRevisionRef.current;
+          const res = await apiFetch<{ draft_id: string; draft_revision: number; version_number: number }>(
+            `/outlets/${outletId}/floor-draft`,
+            {
+              method: "PUT",
+              idempotencyKey: newIdempotencyKey("draft"),
+              body: JSON.stringify({
+                sections: doc.sections,
+                tables: doc.tables.map((t) => ({
+                  physical_table_id: t.physical_table_id || undefined,
+                  is_new: t.is_new || undefined,
+                  label: t.label,
+                  section_code: t.section_code,
+                  floor_name: t.floor_name,
+                  seats: t.seats,
+                  min_party_size: t.min_party_size,
+                  shape: t.shape,
+                  rotation: t.rotation,
+                  x: t.x,
+                  y: t.y,
+                  width: t.width,
+                  height: t.height,
+                  verified_features: t.verified_features,
+                  optional_attributes: t.optional_attributes,
+                  active: t.active,
+                  locked: t.locked,
+                  notes: t.notes || null,
+                })),
+                combinations: doc.combinations.map((c) => ({
+                  label: c.label,
+                  effective_seats: c.effective_seats,
+                  member_labels: c.member_labels,
+                  verified_features: c.verified_features,
+                  optional_attributes: c.optional_attributes,
+                  approved: c.approved,
+                })),
+                layout_metadata: doc.layout_metadata,
+                expected_draft_revision: currentDraftId ? currentRevision : null,
+              }),
+            }
+          );
+          draftIdRef.current = res.data.draft_id;
+          draftRevisionRef.current = res.data.draft_revision;
+          setDraftId(res.data.draft_id);
+          setDirty(false);
+          setAutosaveStatus(`Saved · rev ${res.data.draft_revision}`);
+          if (!silent) setStatusMsg(`Draft v${res.data.version_number} saved (rev ${res.data.draft_revision}).`);
+          return true;
+        } catch (err) {
+          const msg = err instanceof ApiError ? err.message : "Could not save draft.";
+          setErrorMsg(msg);
+          setAutosaveStatus("Save failed — local changes kept");
+          return false;
+        } finally {
+          if (!silent) setBusy(false);
+        }
+      };
+      const next = saveChainRef.current.then(run, run);
+      saveChainRef.current = next.then(
+        () => true,
+        () => true
+      );
+      return next;
     },
-    [doc, draftId, draftRevision, outletId]
+    [doc, outletId]
   );
 
   // Debounced autosave (only after meaningful committed edits, never during pointer move)
@@ -614,7 +635,7 @@ export default function FloorEditorPage() {
       outletCode={snapshot?.outlet.code || ""}
       outletName={snapshot?.outlet.name || "Floor Builder"}
       organizationName={snapshot?.organization_name}
-      role={snapshot?.actor_role || "manager"}
+      role={snapshot?.actor_role}
       localTimeIso={snapshot?.as_of_utc || null}
       shiftName={snapshot?.current_shift?.name || "Dinner"}
       syncState={syncState}

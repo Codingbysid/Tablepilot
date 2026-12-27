@@ -162,6 +162,63 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
             exists = await session.scalar(text(f"SELECT to_regclass('public.{tbl}') IS NOT NULL"))
             if exists:
                 await session.execute(text(f"DELETE FROM {tbl} WHERE outlet_id = :oid"), {"oid": BLR03_ID})
+        if await session.scalar(text("SELECT to_regclass('public.floor_versions') IS NOT NULL")):
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM combination_members
+                    WHERE outlet_id = :oid
+                      AND combination_id IN (
+                        SELECT id FROM combinations
+                        WHERE outlet_id = :oid
+                          AND floor_version_id IN (
+                            SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                          )
+                      )
+                    """
+                ),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM combinations
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM tables
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM sections
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text("DELETE FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'"),
+                {"oid": BLR03_ID},
+            )
         await session.execute(
             text(
                 """

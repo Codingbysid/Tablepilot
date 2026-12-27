@@ -1,19 +1,30 @@
-# TablePilot AI — Restaurant Readiness Assessment (`integration/r1-r6-audit`)
+# TablePilot AI — Restaurant Readiness (`integration/r1-r6-final`)
 
-## Overall Verdict: **CONDITIONAL GO — Ready for Controlled Single-Outlet Staging Pilot (NOT Yet Authorized for Production)**
+## Verdict: CONDITIONAL GO for a controlled staging pilot. Not a production restaurant cutover.
 
-The core operational engine, database integrity constraints, multi-tenant RLS isolation, floor-plan builder with versioning, and R3–R5 restaurant workspace UX are **coherent, verified, and free of critical/high defects** on local PostgreSQL 16 and Chromium.
+R1–R6 now form one linear implementation on `integration/r1-r6-final`. Local PostgreSQL, pytest, Playwright, and a BLR-03 dinner simulation support host, waitlist, reservation, builder, server, cleaner, and manager workflows. Production restaurant use still needs real staff auth, live partner credentials, device QA, and capacity tuning.
 
-### What Is Ready Now
-- **Booking & Seating Integrity:** Zero overlapping claims under 50-connection races, atomic booking edits, `Guests left → CLEANING → Table ready` lifecycle, protected upcoming reservations, verified step-free access cannot be bypassed by preferences or manager overrides.
-- **Live Restaurant Operations:** 40-table / 150-seat `BLR-03` workspace, live walk-in calculator (no QR scan required), interactive waitlist edit/offer/acknowledge drawer, reservation list + 15-min timeline + late `Mark no-show`, server mobile section view (no guest directory leak).
-- **Floor-Plan Builder:** Single SVG engine with drag/resize/rotate, multi-floor/sections, approved combinations, starter templates, manual PNG/JPEG tracing (≤ 2 MB), undo/redo, keyboard shortcuts, version history, restore-to-draft, optimistic concurrency (`409 DRAFT_CONFLICT`), and Publish Preview stranding checks (`0.07 ms` avg drag latency on 100 tables).
-- **Reliability & Security:** Fixed the P0 `OutletSwitcher` infinite render loop (`0` console errors verified), forced RLS, rate limits, strict CORS, clean `pg_dump`/`pg_restore` recovery, `51/51` pytest, `10/10` Playwright E2E specs.
+## Ready on local/staging demo data
 
-### Required Before Live Production Rollout
-1. **Replace demo auth with real SSO / password / OTP staff authentication** (`APP_ENV=production` already disables demo login/clock/simulators).
-2. **Connect & verify live external credentials in staging:** Meta WhatsApp Cloud API (`WHATSAPP_MODE=live`), live Gemini API (`GEMINI_API_KEY`, `gemini-helium`), and real partner webhooks/contracts for Swiggy Dineout, Zomato, and District.
-3. **Move background floor-plan tracing images out of inline base64 JSONB** to private object storage (S3/GCS) before scaling across many multi-floor restaurants.
-4. **Device & Accessibility QA:** Test on physical iPad/Android tablets (Safari WebKit + Chrome touch gestures) and run a manual screen-reader pass.
-5. **Multi-worker Load Tuning:** Tune Uvicorn worker count and PgBouncer/Cloud SQL pooling to bring write/read p95 well below 250 ms under sustained peak bursts.
-6. **Minor copy polish (`OBS-01`, `OBS-02`):** Shorten `Seated Covers` card truncation at 1440px and map `NO_ELIGIBLE_SURPLUS_DONOR` to plain English.
+- 40-table / 150-seat BLR-03 live floor, walk-in calculator, waitlist offer/ack, reservation list and 15-minute timeline.
+- Table lifecycle: occupied reset blocked; guests left → cleaning → ready; cleaner can reset.
+- Floor-plan builder with draft save, publish preview, and reset restoring the published layout.
+- Server mobile workspace scoped to MAIN for the default BLR-03 server login.
+- Manager staff transfer persisted and visible to the transferred server.
+- Tenant isolation across BLR-01 / BLR-02 / BLR-03, including RLS.
+- Connection loss disables writes and recovers on retry.
+
+## Must complete before live restaurant production
+
+1. Replace demo login with real staff authentication. Production already disables demo login/clock.
+2. Verify live WhatsApp, Gemini, and aggregator credentials outside fake adapters.
+3. Run physical tablet/phone and screen-reader QA.
+4. Load-test multi-instance Cloud Run + managed Postgres; local p95 is still above 250 ms.
+5. Seed or intentionally omit captain accounts; the role is implemented but not demo-loginable.
+6. Keep the background worker running so holds/offers expire without a demo-clock advance.
+
+## Evidence boundary
+
+Independently executed: local migrations, pytest, Playwright, browser walkthrough, load, recovery, dinner simulation.  
+Simulated: demo clock dinner service, fake WhatsApp/aggregators, Playwright 503 recovery.  
+Unverified: live partner networks, physical devices, multi-replica SSE, production traffic.

@@ -30,7 +30,7 @@ async def outlet_events_stream(
     async with factory() as db:
         async with db.begin():
             await set_tenant_context(db, outlet_id)
-            await verify_staff_membership(db, actor, outlet_id, min_role="server")
+            await verify_staff_membership(db, actor, outlet_id, min_role="cleaner")
             rev = int(
                 await db.scalar(
                     text("SELECT revision FROM outlet_state WHERE outlet_id = :oid"),
