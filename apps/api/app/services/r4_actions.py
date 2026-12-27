@@ -17,6 +17,7 @@ from app.domain.planner import (
 )
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.tx import CommandOutcome, record_event
+from app.worker.runner import recompute_outlet_wait_estimates
 
 if TYPE_CHECKING:
     from app.services.actions_service import _ActionState
@@ -126,7 +127,7 @@ async def handle_staff_join_queue(state: _ActionState) -> CommandOutcome:
     if payload.get("occasion"):
         notes_parts.append(f"Occasion: {str(payload['occasion']).strip()}")
     if payload.get("service_notes"):
-        notes_parts.append(str(payload["service_notes"]).strip())
+        notes_parts.append(str(payload["service_notes"] or "").strip())
     service_notes = " · ".join(notes_parts) or None
 
     prior = await _load_prior_parties(state)
@@ -252,7 +253,11 @@ async def handle_queue_update(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if row is None:
         raise AppError(404, "QUEUE_NOT_FOUND", "Queue entry not found.")
-    if row["state"] not in {"WAITING", "REVIEW", "OFFERED"}:
+    if state.expected_version is not None and int(row["version"]) != state.expected_version:
+        raise AppError(409, "VERSION_CONFLICT", "This waitlist entry changed. Close and reopen it.")
+    if row["state"] == "OFFERED":
+        raise AppError(409, "OFFER_PENDING", "Withdraw the offer for review before editing.")
+    if row["state"] not in {"WAITING", "REVIEW"}:
         raise AppError(409, "INVALID_STATE", f"Cannot edit queue entry in state {row['state']}.")
 
     new_name = str(payload.get("guest_display_name") or row["guest_display_name"]).strip()
@@ -271,7 +276,7 @@ async def handle_queue_update(state: _ActionState) -> CommandOutcome:
         else list(row["optional_preferences"] or [])
     )
     new_notes = (
-        (str(payload["service_notes"]).strip() or None)
+        (str(payload["service_notes"] or "").strip() or None)
         if "service_notes" in payload
         else row["service_notes"]
     )
@@ -404,6 +409,24 @@ async def handle_queue_acknowledge(state: _ActionState) -> CommandOutcome:
     )
 
 
+async def withdraw_offer(state: _ActionState, qid: UUID) -> None:
+    """Inside the outlet write lock, end any active hold before detaching the party."""
+    await state.session.execute(
+        text("""
+            WITH withdrawn AS (
+                UPDATE offers SET status = 'CANCELLED', closed_at = :now
+                WHERE outlet_id = :oid AND queue_entry_id = :qid
+                  AND status IN ('ACTIVE', 'ACKNOWLEDGED')
+                RETURNING allocation_id
+            )
+            UPDATE claims SET active = false, released_at = :now
+            WHERE outlet_id = :oid AND owner_type = 'OFFER' AND active
+              AND allocation_id IN (SELECT allocation_id FROM withdrawn)
+        """),
+        {"oid": state.outlet_id, "qid": qid, "now": state.now},
+    )
+
+
 async def handle_queue_escalate(state: _ActionState) -> CommandOutcome:
     """Escalate a waiting or repeatedly skipped party into manager review."""
     session = state.session
@@ -424,11 +447,12 @@ async def handle_queue_escalate(state: _ActionState) -> CommandOutcome:
     if row["state"] in {"SEATED", "COMPLETED", "LEFT"}:
         raise AppError(409, "INVALID_STATE", f"Cannot escalate queue entry in state {row['state']}.")
 
+    await withdraw_offer(state, qid)
     await session.execute(
         text(
             """
             UPDATE queue_entries
-            SET state = 'REVIEW', review_reason = :reason, version = version + 1, updated_at = :now
+            SET state = 'REVIEW', active_offer_id = NULL, review_reason = :reason, version = version + 1, updated_at = :now
             WHERE outlet_id = :oid AND id = :qid
             """
         ),
@@ -446,6 +470,9 @@ async def handle_queue_escalate(state: _ActionState) -> CommandOutcome:
         entity_id=qid,
         reason=reason,
         occurred_at=now,
+    )
+    rev, _ = await recompute_outlet_wait_estimates(
+        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(
         status_code=200,
@@ -659,7 +686,7 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
         else list(b["optional_preferences"] or [])
     )
     new_notes = (
-        (str(payload["service_notes"]).strip() or None)
+        (str(payload["service_notes"] or "").strip() or None)
         if "service_notes" in payload
         else b["service_notes"]
     )

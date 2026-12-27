@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { AlertTriangle, UserPlus } from "lucide-react";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
@@ -38,15 +38,19 @@ export default function WaitlistPage() {
   const [editErr, setEditErr] = useState<string | null>(null);
   const [editIdemKey, setEditIdemKey] = useState(() => newIdempotencyKey("q-edit"));
 
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
       const res = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
+      if (seq !== loadSeq.current) return;
       setSnapshot(res.data);
       setAuthRequired(false);
       setErrorMsg(null);
       setLastSyncedAt(new Date().toISOString());
       setSyncState("live");
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       setSyncState("stale");
       if (err instanceof ApiError && err.status === 401) {
         setAuthRequired(true);
@@ -58,8 +62,11 @@ export default function WaitlistPage() {
   }, [outletId]);
 
   useEffect(() => {
+    if (authRequired) return;
     void load();
-  }, [load]);
+    const timer = window.setInterval(() => void load(), 10000);
+    return () => window.clearInterval(timer);
+  }, [load, authRequired]);
 
   const act = async (action: string, payload: Record<string, unknown>) => {
     setBusy(true);
@@ -87,32 +94,54 @@ export default function WaitlistPage() {
     setEditErr(null);
     setEditIdemKey(newIdempotencyKey("q-edit"));
     setEntryRec(null);
-    try {
-      const rc = await apiFetch<Recommendation>(
-        `/outlets/${outletId}/recommendations?queue_entry_id=${q.id}`
-      );
-      setEntryRec(rc.data);
-    } catch {
-      setEntryRec(null);
-    }
   };
+
+  const entryId = selectedEntry?.id;
+  const revision = snapshot?.revision;
+  const currentEntry = snapshot?.queue.find(q => q.id === entryId);
+  const changed = selectedEntry && (!currentEntry || currentEntry.version !== selectedEntry.version ||
+    currentEntry.state !== selectedEntry.state || currentEntry.offer?.id !== selectedEntry.offer?.id);
+  const dirty = selectedEntry && (editSize !== selectedEntry.party_size ||
+    editStepFree !== (selectedEntry.required_features || []).includes("step_free") ||
+    editName !== selectedEntry.guest_display_name || editNotes !== (selectedEntry.service_notes || ""));
+  const choices = (entryRec?.compatible_table_ids || []).flatMap(id => {
+    const item = entryRec?.table_guidance?.find(t => t.table_id === id && t.status === "COMPATIBLE");
+    return item && snapshot?.tables.some(t => t.id === id && t.label === item.label) ? [item] : [];
+  });
+  useEffect(() => {
+    if (!entryId || revision === undefined) return;
+    const controller = new AbortController();
+    void apiFetch<Recommendation>(
+      `/outlets/${outletId}/recommendations?queue_entry_id=${entryId}`,
+      { signal: controller.signal }
+    ).then(({data}) => {
+      if (!controller.signal.aborted) setEntryRec(data.revision === revision ? data : null);
+    }).catch(() => {
+      if (!controller.signal.aborted) setEntryRec(null);
+    });
+    return () => controller.abort();
+  }, [entryId, outletId, revision]);
 
   const saveEntryEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedEntry) return;
+    if (!selectedEntry || changed || busy || syncState === "stale") return;
     setBusy(true);
     setEditErr(null);
     try {
       await apiFetch(`/outlets/${outletId}/actions`, {
         method: "POST",
         idempotencyKey: editIdemKey,
+        ifMatch: selectedEntry.version,
         body: JSON.stringify({
           action: "queue_update",
           payload: {
             queue_entry_id: selectedEntry.id,
             guest_display_name: editName.trim() || selectedEntry.guest_display_name,
             party_size: editSize,
-            required_features: editStepFree ? ["step_free"] : [],
+            required_features: [
+              ...(selectedEntry.required_features || []).filter(f => f !== "step_free"),
+              ...(editStepFree ? ["step_free"] : []),
+            ],
             service_notes: editNotes.trim() || null,
           },
         }),
@@ -173,7 +202,7 @@ export default function WaitlistPage() {
                 Waitlist ({snapshot?.queue.length ?? 0})
               </h1>
               <p className="text-xs text-tp-muted">
-                Backend-enforced queue fairness based on arrival time and compatible capacity.
+                Check arrival order and table requirements before making an offer.
               </p>
             </div>
             <ActionButton
@@ -339,9 +368,12 @@ export default function WaitlistPage() {
             title={selectedEntry ? `Waitlist · ${selectedEntry.guest_display_name}` : "Waitlist party"}
             onClose={() => setSelectedEntry(null)}
           >
-            {selectedEntry && (
+            {changed ? (
+              <p role="alert" className="text-sm">This entry changed. Close and reopen it before continuing.</p>
+            ) : selectedEntry && (
               <div className="space-y-4">
-                {entryRec && (
+                {dirty && <p role="status" className="text-sm">Save changes before offering a table.</p>}
+                {!dirty && entryRec && entryRec.revision === revision && (
                   <div className="rounded-lg border border-brand-200 bg-brand-50/70 p-3 text-xs">
                     <p className="font-semibold text-brand-900">Compatible table guidance</p>
                     <p className="mt-1 text-tp-ink">
@@ -350,9 +382,8 @@ export default function WaitlistPage() {
                     {(entryRec.compatible_table_ids?.length || 0) > 0 &&
                       selectedEntry.state === "WAITING" && (
                         <div className="mt-2 flex flex-wrap gap-1.5">
-                          {(entryRec.compatible_table_labels || []).slice(0, 4).map((lbl, idx) => {
-                            const tid = entryRec.compatible_table_ids?.[idx];
-                            if (!tid) return null;
+                          {choices
+                            .slice(0, 4).map(({ table_id: tid, label: lbl }) => {
                             return (
                               <div key={tid} className="flex gap-1">
                                 <ActionButton
@@ -391,7 +422,12 @@ export default function WaitlistPage() {
                   </div>
                 )}
 
-                <form onSubmit={(e) => void saveEntryEdit(e)} className="space-y-3">
+                {selectedEntry.state === "OFFERED" ? (
+                  <ActionButton disabled={busy || syncState === "stale"} onClick={async () => {
+                    await act("queue_escalate", {queue_entry_id: selectedEntry.id, reason: "Withdraw for review"});
+                    setSelectedEntry(null);
+                  }}>Withdraw offer for review</ActionButton>
+                ) : <form onSubmit={(e) => void saveEntryEdit(e)} className="space-y-3">
                   {editErr && (
                     <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
                       {editErr}
@@ -453,7 +489,7 @@ export default function WaitlistPage() {
                       Save changes
                     </ActionButton>
                   </div>
-                </form>
+                </form>}
               </div>
             )}
           </BottomSheet>

@@ -155,6 +155,7 @@ export function FloorCanvas({
     return Array.from(map.values());
   }, [filteredTables]);
 
+  const overview = filteredTables.length > 18 && zoom < 1.45;
   const resetView = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -189,7 +190,7 @@ export function FloorCanvas({
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by section">
           <button
             type="button"
-            onClick={() => setSectionFilter("ALL")}
+            onClick={() => { setSectionFilter("ALL"); resetView(); }}
             className={`min-h-[32px] rounded-full px-2.5 text-xs font-medium transition ${
               sectionFilter === "ALL"
                 ? "bg-tp-sidebar text-white"
@@ -204,7 +205,7 @@ export function FloorCanvas({
               <button
                 key={sec.code}
                 type="button"
-                onClick={() => setSectionFilter(sec.code)}
+                onClick={() => { setSectionFilter(sec.code); resetView(); }}
                 className={`min-h-[32px] rounded-full px-2.5 text-xs font-medium transition ${
                   sectionFilter === sec.code
                     ? "bg-tp-sidebar text-white"
@@ -221,7 +222,7 @@ export function FloorCanvas({
           <select
             aria-label="Filter by table status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); resetView(); }}
             className="min-h-[32px] rounded-lg border border-tp-border bg-white px-2 text-xs font-medium text-tp-ink"
           >
             <option value="ALL">All statuses</option>
@@ -274,7 +275,8 @@ export function FloorCanvas({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerUp}
-            className="flex h-full min-h-[360px] w-full cursor-grab items-start justify-center overflow-hidden p-2 active:cursor-grabbing"
+            onPointerCancel={handlePointerUp}
+            className="flex h-full min-h-[360px] w-full touch-none cursor-grab items-start justify-center overflow-hidden p-2 active:cursor-grabbing"
           >
             <svg
               viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
@@ -391,6 +393,16 @@ export function FloorCanvas({
                         strokeWidth={isSelected ? 3.2 : 1.5}
                       />
                     )}
+                    <title>{t.label} · {t.seats} seats · {subLine}{isStepFree ? " · Step-free" : ""}</title>
+                    {overview ? (
+                      <text x={t.x + t.width / 2} y={t.y + t.height / 2}
+                        dominantBaseline="central" textAnchor="middle"
+                        fontSize={Math.min(29, t.width / Math.max(2, t.label.length * 0.8))}
+                        fontWeight={700} fill={st.badgeText}>
+                        {t.label}
+                      </text>
+                    ) : (
+                    <>
                     <text
                       x={t.x + 10}
                       y={t.y + 20}
@@ -429,19 +441,26 @@ export function FloorCanvas({
                       {isStepFree ? "Step-free · " : ""}
                       {t.seats} seats
                     </text>
+                    </>
+                    )}
                   </g>
                 );
               })}
             </svg>
           </div>
 
+          {overview && (
+            <div className="absolute inset-x-2 top-2 pointer-events-none text-center text-xs text-tp-muted">
+              Choose a section or zoom in for times and capacity
+            </div>
+          )}
           {/* Zoom controls */}
           <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-lg border border-tp-border bg-white/95 p-1 shadow-subtle">
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
               aria-label="Zoom out"
-              className="flex h-8 w-8 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
+              className="flex h-11 w-11 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
             >
               <Minus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -450,9 +469,9 @@ export function FloorCanvas({
             </span>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.min(3.5, Number((z + 0.15).toFixed(2))))}
               aria-label="Zoom in"
-              className="flex h-8 w-8 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
+              className="flex h-11 w-11 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -460,7 +479,7 @@ export function FloorCanvas({
               type="button"
               onClick={resetView}
               aria-label="Fit floor to screen"
-              className="flex h-8 w-8 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
+              className="flex h-11 w-11 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
             >
               <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

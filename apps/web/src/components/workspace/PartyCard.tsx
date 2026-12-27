@@ -135,7 +135,7 @@ export function PartyCard({
           ) : queueEntry.wait_low_minutes !== null && queueEntry.wait_high_minutes !== null ? (
             <StatusBadge
               tone="NEUTRAL"
-              label={`Est. ${queueEntry.wait_low_minutes}–${queueEntry.wait_high_minutes}m`}
+              label={queueEntry.wait_low_minutes === 0 && queueEntry.wait_high_minutes === 0 ? "Ready now" : `Est. ${queueEntry.wait_low_minutes}–${queueEntry.wait_high_minutes}m`}
               compact
             />
           ) : (

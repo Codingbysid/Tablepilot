@@ -42,6 +42,7 @@ export interface FloorSection {
 }
 
 export interface FloorTableSession {
+  visit_id?: string | null;
   id: string;
   party_size: number;
   meal_stage: string;

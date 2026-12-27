@@ -41,7 +41,7 @@ export default function HostFloorPage() {
   const outletId = params.outletId;
 
   const [snapshot, setSnapshot] = useState<FloorSnapshot | null>(null);
-  const [rec, setRec] = useState<Recommendation | null>(null);
+  const [advice, setAdvice] = useState<{ key: string; data: Recommendation } | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedPartyRef, setSelectedPartyRef] = useState<{
     kind: "booking" | "queue";
@@ -65,21 +65,7 @@ export default function HostFloorPage() {
 
   const reqSeqRef = useRef(0);
 
-  const loadRecommendation = useCallback(
-    async (party: SelectedParty | null) => {
-      try {
-        const qs = new URLSearchParams();
-        if (party?.kind === "queue") qs.set("queue_entry_id", party.item.id);
-        if (party?.kind === "booking") qs.set("booking_id", party.item.id);
-        const path = `/outlets/${outletId}/recommendations${qs.toString() ? `?${qs}` : ""}`;
-        const rc = await apiFetch<Recommendation>(path);
-        setRec(rc.data);
-      } catch {
-        setRec(null);
-      }
-    },
-    [outletId]
-  );
+  const transportOpen = useRef(false);
 
   const loadFloor = useCallback(async () => {
     const seq = ++reqSeqRef.current;
@@ -92,7 +78,7 @@ export default function HostFloorPage() {
       setAuthRequired(false);
       setErrorMsg(null);
       setLastSyncedAt(new Date().toISOString());
-      setSyncState((prev) => (prev === "live" ? "live" : "polling"));
+      setSyncState(transportOpen.current ? "live" : "polling");
       setRefreshTick((t) => t + 1);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
@@ -100,7 +86,7 @@ export default function HostFloorPage() {
       if (err instanceof ApiError && err.status === 401) {
         setAuthRequired(true);
         setSnapshot(null);
-        setRec(null);
+        setAdvice(null);
         setErrorMsg("Staff sign-in required.");
         return;
       }
@@ -122,27 +108,46 @@ export default function HostFloorPage() {
     return q ? { kind: "queue", item: q } : null;
   }, [selectedPartyRef, snapshot]);
 
+  // Only render advice for this selection and this exact committed snapshot.
+  const partyKind = selectedParty?.kind;
+  const partyId = selectedParty?.item.id;
+  const revision = snapshot?.revision;
+  const adviceKey = JSON.stringify([outletId, revision, partyKind, partyId, offsetMin, snapshot?.as_of_utc]);
+  const rec = !offsetMin && syncState !== "stale" && advice?.key === adviceKey ? advice.data : null;
   useEffect(() => {
-    if (!snapshot || authRequired) return;
-    void loadRecommendation(selectedParty);
-  }, [snapshot?.revision, selectedPartyRef?.kind, selectedPartyRef?.id, loadRecommendation, authRequired]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (revision === undefined || authRequired || offsetMin) return;
+    const controller = new AbortController();
+    const qs = new URLSearchParams();
+    if (partyId && partyKind) qs.set(partyKind === "queue" ? "queue_entry_id" : "booking_id", partyId);
+    const path = `/outlets/${outletId}/recommendations${qs.size ? "?" + qs : ""}`;
+    void apiFetch<Recommendation>(path, { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted) {
+        setAdvice(data.revision === revision ? { key: adviceKey, data } : null);
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setAdvice(null);
+    });
+    return () => controller.abort();
+  }, [adviceKey, authRequired, offsetMin, outletId, partyId, partyKind, revision]);
 
   // Keep SSE transport separate from snapshot freshness; release cleanly on unmount
   useEffect(() => {
+    if (authRequired) return;
     let es: EventSource | null = null;
     try {
       es = new EventSource(`${API_BASE}/outlets/${outletId}/events`, {
         withCredentials: true,
       });
       es.onopen = () => {
-        setSyncState("live");
+        transportOpen.current = true;
         void loadFloor();
       };
       es.onmessage = () => {
-        setSyncState("live");
+        transportOpen.current = true;
         void loadFloor();
       };
       es.onerror = () => {
+        transportOpen.current = false;
         setSyncState((prev) => (prev === "stale" ? "stale" : "polling"));
       };
     } catch {
@@ -152,10 +157,15 @@ export default function HostFloorPage() {
       void loadFloor();
     }, 10000);
     return () => {
+      transportOpen.current = false;
       if (es) es.close();
       window.clearInterval(poll);
     };
-  }, [outletId, loadFloor]);
+  }, [outletId, loadFloor, authRequired]);
+
+  const floorLocked = authRequired || syncState === "stale" || !snapshot ||
+    offsetMin !== 0 || snapshot.read_only_forecast || snapshot.outlet.id !== outletId;
+  const writesDisabled = busy || floorLocked;
 
   // Cmd/Ctrl+K shortcut for global search; W shortcut for Add Walk-in (ignoring form inputs)
   useEffect(() => {
@@ -167,19 +177,20 @@ export default function HostFloorPage() {
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "w") {
+      if (!writesDisabled && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "w") {
         setWalkInOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [writesDisabled]);
 
   const runAction = async (
     action: string,
     payload: Record<string, unknown>,
     ifMatch?: number
   ): Promise<boolean> => {
+    if (writesDisabled) return false;
     setBusy(true);
     setErrorMsg(null);
     setActionMsg(null);
@@ -206,10 +217,12 @@ export default function HostFloorPage() {
     if (!snapshot) return null;
     const totalTables = snapshot.tables.length;
     const occupiedTables = snapshot.tables.filter((t) => t.physical_state === "OCCUPIED").length;
-    const seatedCovers = snapshot.tables.reduce(
-      (sum, t) => sum + (t.session ? t.session.party_size : 0),
-      0
-    );
+    const visits = new Map<string, number>();
+    for (const { session } of snapshot.tables) {
+      if (!session || session.departed_at || session.meal_stage === "CLEANING") continue;
+      visits.set(session.visit_id ?? session.id, session.party_size);
+    }
+    const seatedCovers = [...visits.values()].reduce((sum, size) => sum + size, 0);
     const totalSeats = snapshot.tables.reduce((sum, t) => sum + t.seats, 0);
     const waitingParties = snapshot.queue.filter(
       (q) => q.state === "WAITING" || q.state === "OFFERED"
@@ -270,13 +283,6 @@ export default function HostFloorPage() {
   );
 
   const selectedTable = snapshot?.tables.find((t) => t.id === selectedTableId) || null;
-  const writesDisabled =
-    busy ||
-    authRequired ||
-    syncState === "stale" ||
-    !snapshot ||
-    Boolean(snapshot.read_only_forecast);
-
   const selectTable = (tableId: string) => {
     setSelectedTableId(tableId);
     if (!selectedParty && typeof window !== "undefined" && window.innerWidth < 1280) {
@@ -527,7 +533,10 @@ export default function HostFloorPage() {
                       <PartyCard
                         key={q.id}
                         kind="queue"
-                        queueEntry={q}
+                        queueEntry={selectedParty?.kind === "queue" && selectedParty.item.id === q.id && rec
+                          ? { ...q, wait_low_minutes: rec.range_minutes?.[0] ?? null,
+                              wait_high_minutes: rec.range_minutes?.[1] ?? null }
+                          : q}
                         selected={selectedParty?.kind === "queue" && selectedParty.item.id === q.id}
                         onSelect={() => selectParty({ kind: "queue", item: q })}
                       />
@@ -645,7 +654,7 @@ export default function HostFloorPage() {
         onSelectQueue={(q) => selectParty({ kind: "queue", item: q })}
       />
 
-      {snapshot && (
+      {snapshot && !floorLocked && (
         <>
           <AddWalkInSheet
             open={walkInOpen}

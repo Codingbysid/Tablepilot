@@ -43,14 +43,19 @@ test.describe("R6 Mobile Server Workspace & Live Staff Coordination", () => {
       await expect(managerPage.getByRole("heading", { name: /Staff Allocation & Coordination/i })).toBeVisible();
       await managerPage.screenshot({ path: path.join(SHOTS_DIR, "r6-manager-staff-coordination-1440x900.png") });
 
-      // 3. Measure live 1-tap meal-stage sync latency from Server mobile -> Manager API refresh
+      // 3. Measure the mobile action response. Cross-client rendering is a separate measurement.
       const nextBtn = serverPage.locator('[data-testid^="server-next-stage-"]').first();
       await expect(nextBtn).toBeVisible();
+      // Subscribe first so a fast local response cannot arrive before the waiter.
       const t0 = Date.now();
-      await nextBtn.click();
-      await serverPage.waitForResponse(
-        (res) => res.url().includes("/actions") && res.status() === 200
-      );
+      const [stageResponse] = await Promise.all([
+        serverPage.waitForResponse(
+          res => res.request().method() === "POST" &&
+            new URL(res.url()).pathname === `/api/v1/outlets/${BLR03_ID}/actions`
+        ),
+        nextBtn.click(),
+      ]);
+      expect(stageResponse.status()).toBe(200);
       const actionMs = Date.now() - t0;
       console.log("R6 Server 1-tap stage update latency:", `${actionMs}ms`);
       expect(actionMs).toBeLessThan(2000);

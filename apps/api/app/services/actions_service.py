@@ -32,6 +32,7 @@ from app.services.r4_actions import (
     handle_reopen_closure,
     handle_seat_combination,
     handle_staff_join_queue,
+    withdraw_offer,
 )
 from app.services.r6_coordination import create_service_task_in_tx
 from app.services.tx import (
@@ -643,6 +644,9 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
     if b["status"] not in {"CHECKED_IN", "CONFIRMED"}:
         raise AppError(409, "INVALID_STATE", f"Cannot seat booking in status {b['status']}.")
 
+    if now < b["scheduled_start_utc"] - timedelta(minutes=snapshot.policy.early_checkin_minutes):
+        raise AppError(409, "TOO_EARLY_FOR_CHECKIN", "The check-in window has not opened yet.")
+
     requested_tid = _resolve_table(payload["table_id"]) if payload.get("table_id") else None
     seat_window = TimeInterval(
         start_utc=now,
@@ -855,6 +859,8 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
     if q["state"] in {"SEATED", "COMPLETED"}:
         raise AppError(409, "ALREADY_SEATED", "This party is already seated; offer cannot be reused.")
 
+    if q["state"] not in {"WAITING", "OFFERED"}:
+        raise AppError(409, "INVALID_QUEUE_STATE", "Refresh the waitlist before seating.")
     exclude_ids: frozenset[UUID] = frozenset()
     offer_row = None
     if q["active_offer_id"] is not None:
@@ -867,6 +873,13 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
         if offer_row is not None and offer_row["status"] in {"ACTIVE", "ACKNOWLEDGED"}:
             exclude_ids = frozenset({offer_row["allocation_id"]})
 
+    if q["state"] == "OFFERED" and (
+        not offer_row or not exclude_ids or offer_row["expires_at"] <= now
+        or offer_row["queue_entry_id"] != qid
+    ):
+        raise AppError(409, "OFFER_CHANGED", "This offer is no longer valid. Refresh the waitlist.")
+    if q["state"] == "WAITING" and q["active_offer_id"] is not None:
+        raise AppError(409, "OFFER_CHANGED", "Review the previous offer before seating.")
     target_tid = (
         _resolve_table(payload["table_id"])
         if payload.get("table_id")
@@ -876,6 +889,8 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
             else None
         )
     )
+    if offer_row and [str(target_tid)] != list(offer_row["table_ids"]):
+        raise AppError(409, "OFFER_CHANGED", "Confirm the offered table or withdraw the offer.")
     seat_window = TimeInterval(
         start_utc=now,
         end_utc=now + timedelta(minutes=snapshot.policy.dining_minutes + snapshot.policy.reset_minutes),
@@ -1795,17 +1810,21 @@ async def _handle_queue_requeue(state: _ActionState) -> CommandOutcome:
     now = state.now
     rev = state.rev
     qid = UUID(str(payload["queue_entry_id"]))
-    await session.execute(
+    changed = await session.scalar(
         text(
             """
             UPDATE queue_entries
             SET state = 'WAITING', review_reason = NULL, active_offer_id = NULL,
                 version = version + 1, updated_at = :now
             WHERE outlet_id = :oid AND id = :qid AND state = 'REVIEW'
+            RETURNING id
             """
         ),
         {"oid": outlet_id, "qid": qid, "now": now},
     )
+    if changed is None:
+        raise AppError(409, "INVALID_QUEUE_STATE", "This party has changed. Refresh the waitlist.")
+    await withdraw_offer(state, qid)
     rev += 1
     await record_event(
         session,
@@ -1833,17 +1852,21 @@ async def _handle_queue_close_left(state: _ActionState) -> CommandOutcome:
     now = state.now
     rev = state.rev
     qid = UUID(str(payload["queue_entry_id"]))
-    await session.execute(
+    changed = await session.scalar(
         text(
             """
             UPDATE queue_entries
             SET state = 'LEFT', left_at = :now, active_offer_id = NULL,
                 version = version + 1, updated_at = :now
             WHERE outlet_id = :oid AND id = :qid AND state IN ('WAITING', 'REVIEW', 'OFFERED')
+            RETURNING id
             """
         ),
         {"oid": outlet_id, "qid": qid, "now": now},
     )
+    if changed is None:
+        raise AppError(409, "INVALID_QUEUE_STATE", "This party has changed. Refresh the waitlist.")
+    await withdraw_offer(state, qid)
     rev += 1
     await record_event(
         session,
@@ -1856,6 +1879,9 @@ async def _handle_queue_close_left(state: _ActionState) -> CommandOutcome:
         entity_id=qid,
         reason=str(payload.get("reason") or "Closed by host"),
         occurred_at=now,
+    )
+    rev, _ = await recompute_outlet_wait_estimates(
+        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(status_code=200, body={"queue_entry_id": str(qid), "state": "LEFT"}, new_revision=rev)
 

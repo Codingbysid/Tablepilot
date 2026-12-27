@@ -772,6 +772,7 @@ async def get_floor_snapshot(
                         "session": (
                             {
                                 "id": str(sess["id"]),
+                                "visit_id": str(sess["visit_id"]) if sess["visit_id"] else None,
                                 "party_size": int(sess["party_size"]),
                                 "meal_stage": sess["meal_stage"],
                                 "seated_at": sess["seated_at"].astimezone(UTC).isoformat(),
@@ -1275,12 +1276,10 @@ async def get_recommendations(
             exclude_allocation_ids=exclude_alloc,
             check_service_hours=True,
         )
-        feasible_ids = {
-            str(tid) for cand in imm_plan.feasible if len(cand.table_ids) == 1 for tid in cand.table_ids
-        }
-        feasible_labels = sorted(
-            cand.labels[0] for cand in imm_plan.feasible if len(cand.table_ids) == 1
-        )
+        # Keep labels and IDs paired in planner order, including non-numeric labels.
+        singles = [c for c in imm_plan.feasible if len(c.table_ids) == 1]
+        feasible_ids = [str(c.table_ids[0]) for c in singles]
+        feasible_labels = [c.labels[0] for c in singles]
         sess_by_tid = {s.table_id: s for s in snapshot.live_sessions}
         table_guidance: list[dict[str, Any]] = []
         for tbl in sorted(snapshot.tables, key=lambda t: t.label):
@@ -1373,7 +1372,7 @@ async def get_recommendations(
         "plain_summary": plain_summary,
         "candidate_labels": list(est.candidate_labels),
         "candidate_table_ids": [str(t) for t in est.candidate_table_ids],
-        "compatible_table_ids": sorted(feasible_ids),
+        "compatible_table_ids": feasible_ids,
         "compatible_table_labels": feasible_labels,
         "table_guidance": table_guidance,
         "next_review_at": format_local_iso(est.next_review_at_utc, tz_name),

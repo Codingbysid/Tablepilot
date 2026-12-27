@@ -209,13 +209,19 @@ export function ContextPanel({
     const isOffered = q.state === "OFFERED";
     const isReview = q.state === "REVIEW";
     const compatibleIds = recommendation?.compatible_table_ids || [];
-    const compatibleLabels = recommendation?.compatible_table_labels || [];
-    const recommendedId = recommendation?.candidate_table_ids?.[0] || null;
-    const compatibleSelectedTable =
-      selectedTable && compatibleIds.includes(selectedTable.id) ? selectedTable : null;
-    const actionTableId = compatibleSelectedTable?.id || recommendedId;
-    const actionTableLabel =
-      compatibleSelectedTable?.label || recommendation?.candidate_labels?.[0] || "Table";
+    const compatibleTables = compatibleIds
+      .map(id => tables.find(t => t.id === id))
+      .filter((t): t is FloorTable => Boolean(t));
+    const suggested = recommendation?.candidate_table_ids ?? [];
+    // Do not silently substitute another table or one member of a combination.
+    const target = selectedTable
+      ? compatibleTables.find(t => t.id === selectedTable.id)
+      : suggested.length === 1 ? compatibleTables.find(t => t.id === suggested[0]) : undefined;
+    const actionTableId = target?.id;
+    const actionTableLabel = target?.label;
+    const wait = recommendation?.range_minutes;
+    const summary = isOffered ? q.explanation :
+      isReview ? q.review_reason : recommendation?.plain_summary || recommendation?.explanation;
 
     return (
       <div className="flex h-full flex-col gap-4" data-testid="context-panel-queue">
@@ -247,18 +253,16 @@ export function ContextPanel({
           <div className="rounded-lg bg-tp-subtle p-2.5">
             <p className="text-[11px] text-tp-muted">Estimated wait</p>
             <p className="mt-0.5 font-semibold text-tp-ink">
-              {isOffered
-                ? "Ready now"
-                : q.wait_low_minutes !== null && q.wait_high_minutes !== null
-                  ? `${q.wait_low_minutes}–${q.wait_high_minutes} min`
-                  : "Host checking"}
+              {isOffered ? "Offered" : isReview ? "Needs review" :
+                recommendation?.action === "SEAT_NOW" ? "Ready now" :
+                wait ? `${wait[0]}–${wait[1]} min` : "Checking"}
             </p>
           </div>
         </div>
 
-        {q.explanation && (
+        {summary && (
           <div className="rounded-lg border border-tp-border bg-tp-subtle/60 p-3 text-xs text-tp-ink">
-            {q.explanation}
+            {summary}
           </div>
         )}
 
@@ -276,15 +280,13 @@ export function ContextPanel({
           </div>
         )}
 
-        {recommendation && compatibleLabels.length > 0 && (
+        {q.state === "WAITING" && compatibleTables.length > 0 && (
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-tp-muted">
               Compatible open tables
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {compatibleLabels.map((lbl) => {
-                const match = tables.find((t) => t.label === lbl);
-                if (!match) return null;
+              {compatibleTables.map((match) => {
                 return (
                   <button
                     key={match.id}
@@ -316,6 +318,11 @@ export function ContextPanel({
             >
               Seat Offered Party
             </ActionButton>
+          )}
+          {q.state === "WAITING" && selectedTable && !target && recommendation && (
+            <p role="status" className="text-sm text-amber-900">
+              {selectedTable.label} is unavailable for this party. Select a compatible table.
+            </p>
           )}
           {q.state === "WAITING" && actionTableId && (
             <>

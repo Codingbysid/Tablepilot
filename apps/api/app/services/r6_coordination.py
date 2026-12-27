@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import set_tenant_context
 from app.adapters.sse import notify_outlet_revision
-from app.core.clock import Clock, effective_now_utc
+from app.core.clock import Clock, FixedClock, effective_now_utc
 from app.core.errors import AppError
 from app.domain.forecasting import SectionStaffState, compute_staffing_recommendations
 from app.services.booking_service import verify_staff_membership
@@ -516,7 +516,7 @@ async def get_staff_coordination_snapshot(
     clock_override: Clock | None = None,
 ) -> dict[str, Any]:
     """Manager-only live staff coordination view with exact claim-based section attribution."""
-    async with session.begin():
+    async with (session.begin_nested() if session.in_transaction() else session.begin()):
         await set_tenant_context(session, outlet_id)
         await verify_staff_membership(session, actor, outlet_id, min_role="manager")
 
@@ -943,6 +943,16 @@ async def execute_staff_coordination_action(
             to_sec = str(payload["to_section"]).strip().upper()
             if from_sec == to_sec:
                 raise AppError(422, "SAME_SECTION", "Source and destination sections must differ.")
+            # Recompute under the same outlet lock, including updated roster and seating.
+            live = await get_staff_coordination_snapshot(
+                session, outlet_id=outlet_id, actor=actor, service_date=sdate,
+                shift_name=shift_name, clock_override=FixedClock(ctx.now_utc),
+            )
+            if not any(
+                move["from_section"] == from_sec and move["to_section"] == to_sec
+                for move in live["proposed_moves"]
+            ):
+                raise AppError(409, "TRANSFER_STALE", "Staffing changed. Review the current suggestions.")
             # Pick specified staff_user_id or first eligible donor in from_sec
             target_uid = payload.get("staff_user_id")
             if target_uid:
@@ -953,6 +963,8 @@ async def execute_staff_coordination_action(
                             SELECT * FROM roster
                             WHERE outlet_id = :oid AND service_date = :sdate AND shift_name = :sn
                               AND staff_user_id = :uid AND upper(section_code) = :fsec
+                              AND eligible_donor = true AND reassigned_from_section IS NULL
+                              AND role IN ('server', 'captain')
                               AND active = true AND status = 'ON_SHIFT'
                             FOR UPDATE
                             """
@@ -967,7 +979,7 @@ async def execute_staff_coordination_action(
                             """
                             SELECT * FROM roster
                             WHERE outlet_id = :oid AND service_date = :sdate AND shift_name = :sn
-                              AND upper(section_code) = :fsec AND eligible_donor = true
+                              AND upper(section_code) = :fsec AND eligible_donor = true AND role IN ('server', 'captain')
                               AND active = true AND status = 'ON_SHIFT' AND reassigned_from_section IS NULL
                             ORDER BY staff_name
                             LIMIT 1
@@ -980,6 +992,8 @@ async def execute_staff_coordination_action(
             if donor is None:
                 raise AppError(409, "NO_ELIGIBLE_DONOR", f"No eligible on-shift staff available in {from_sec} to transfer.")
 
+            if expected_version is not None and int(donor["version"]) != expected_version:
+                raise AppError(409, "VERSION_CONFLICT", "This staff assignment changed. Refresh.")
             await session.execute(
                 text(
                     """
