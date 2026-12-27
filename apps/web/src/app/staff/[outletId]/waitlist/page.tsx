@@ -15,7 +15,15 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingState } from "@/components/ui/LoadingState";
 
-type QueueFilter = "ALL" | "WAITING" | "READY" | "OFFERED" | "REVIEW" | "LONGEST";
+type QueueFilter =
+  | "ALL"
+  | "WAITING"
+  | "READY"
+  | "OFFERED"
+  | "ACKNOWLEDGED"
+  | "REVIEW"
+  | "LONGEST"
+  | "OVER_QUOTE";
 
 export default function WaitlistPage() {
   const params = useParams<{ outletId: string }>();
@@ -159,18 +167,23 @@ export default function WaitlistPage() {
     const items = [...(snapshot?.queue || [])];
     if (filter === "WAITING") return items.filter((q) => q.state === "WAITING");
     if (filter === "READY") {
-      return items.filter(
-        (q) =>
-          q.state === "OFFERED" ||
-          (q.state === "WAITING" && q.wait_low_minutes === 0 && q.wait_high_minutes === 0)
-      );
+      return items.filter((q) => q.current_status === "READY_NOW" || q.state === "OFFERED");
     }
     if (filter === "OFFERED") return items.filter((q) => q.state === "OFFERED");
+    if (filter === "ACKNOWLEDGED") {
+      return items.filter((q) => q.offer?.status === "ACKNOWLEDGED");
+    }
     if (filter === "REVIEW") return items.filter((q) => q.state === "REVIEW");
     if (filter === "LONGEST") {
       return items.sort(
         (a, b) => (b.elapsed_wait_minutes ?? 0) - (a.elapsed_wait_minutes ?? 0)
       );
+    }
+    if (filter === "OVER_QUOTE") {
+      return items.filter((q) => {
+        const quoted = q.quoted_wait_high_minutes;
+        return quoted != null && (q.elapsed_wait_minutes ?? 0) > quoted;
+      });
     }
     return items;
   }, [snapshot?.queue, filter]);
@@ -222,8 +235,10 @@ export default function WaitlistPage() {
                 ["WAITING", "Waiting"],
                 ["READY", "Ready / Offered"],
                 ["OFFERED", "Offered"],
+                ["ACKNOWLEDGED", "Acknowledged"],
                 ["REVIEW", "Needs review"],
                 ["LONGEST", "Longest waiting"],
+                ["OVER_QUOTE", "Over quoted wait"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -373,11 +388,45 @@ export default function WaitlistPage() {
             ) : selectedEntry && (
               <div className="space-y-4">
                 {dirty && <p role="status" className="text-sm">Save changes before offering a table.</p>}
+                {selectedEntry && (
+                  <div className="rounded-lg border border-tp-border bg-tp-subtle/60 p-3 text-xs text-tp-ink">
+                    <p>
+                      Current status:{" "}
+                      <strong>
+                        {selectedEntry.current_status === "READY_NOW"
+                          ? "Ready now"
+                          : selectedEntry.state === "OFFERED"
+                            ? "Offered"
+                            : selectedEntry.wait_low_minutes != null && selectedEntry.wait_high_minutes != null
+                              ? `Wait ${selectedEntry.wait_low_minutes}–${selectedEntry.wait_high_minutes} min`
+                              : "Checking"}
+                      </strong>
+                    </p>
+                    {selectedEntry.quoted_wait_low_minutes != null &&
+                      selectedEntry.quoted_wait_high_minutes != null && (
+                        <p className="mt-1 text-tp-muted">
+                          Originally quoted {selectedEntry.quoted_wait_low_minutes}–
+                          {selectedEntry.quoted_wait_high_minutes} min
+                        </p>
+                      )}
+                    {selectedEntry.elapsed_wait_minutes != null && (
+                      <p className="mt-1 text-tp-muted">Waiting for {selectedEntry.elapsed_wait_minutes} min</p>
+                    )}
+                    {selectedEntry.priority_explanation && (
+                      <p className="mt-1 text-tp-muted">{selectedEntry.priority_explanation}</p>
+                    )}
+                    {(selectedEntry.recommended_table_labels || []).length > 0 && (
+                      <p className="mt-1">
+                        Recommended table: {selectedEntry.recommended_table_labels?.join(" + ")}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {!dirty && entryRec && entryRec.revision === revision && (
                   <div className="rounded-lg border border-brand-200 bg-brand-50/70 p-3 text-xs">
                     <p className="font-semibold text-brand-900">Compatible table guidance</p>
                     <p className="mt-1 text-tp-ink">
-                      {entryRec.plain_summary || entryRec.explanation}
+                      {entryRec.explanation || entryRec.plain_summary}
                     </p>
                     {(entryRec.compatible_table_ids?.length || 0) > 0 &&
                       selectedEntry.state === "WAITING" && (

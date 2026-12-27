@@ -152,6 +152,14 @@ export interface FloorQueue {
   service_notes?: string | null;
   wait_low_minutes: number | null;
   wait_high_minutes: number | null;
+  quoted_wait_low_minutes?: number | null;
+  quoted_wait_high_minutes?: number | null;
+  quoted_at?: string | null;
+  current_status?: string;
+  queue_rank?: number | null;
+  priority_class?: string;
+  priority_explanation?: string;
+  recommended_table_labels?: string[];
   estimate_status: string;
   explanation: string | null;
   reason_codes: string[];
@@ -160,6 +168,12 @@ export interface FloorQueue {
   review_reason: string | null;
   version: number;
   offer: FloorQueueOffer | null;
+  decision?: {
+    status: string;
+    plain_language_summary: string;
+    valid_until: string;
+    quoted_wait?: { low_minutes: number | null; high_minutes: number | null };
+  };
 }
 
 export interface FloorAlert {
@@ -237,6 +251,16 @@ export interface Recommendation {
   compatible_table_ids?: string[];
   compatible_table_labels?: string[];
   table_guidance?: TableGuidanceItem[];
+  decision?: {
+    status: string;
+    plain_language_summary: string;
+    valid_until: string;
+    quoted_wait?: { low_minutes: number | null; high_minutes: number | null; quoted_at: string | null };
+    alternatives?: Array<{ labels: string[]; explanation: string }>;
+    rejected?: Array<{ label: string; explanation: string }>;
+    priority_explanation?: string;
+  } | null;
+  valid_until?: string | null;
 }
 
 export type SelectedParty =
@@ -399,7 +423,7 @@ export function canAccessNav(role: StaffRole, route: string): boolean {
   if (role === "host" || role === "captain") {
     return route === "floor" || route === "reservations" || route === "waitlist";
   }
-  return ["floor", "reservations", "waitlist", "server", "editor", "staff", "owner"].includes(route);
+  return ["floor", "reservations", "waitlist", "server", "editor", "staff", "owner", "integrations"].includes(route);
 }
 
 export function defaultRouteForRole(role: StaffRole, outletId: string): string {

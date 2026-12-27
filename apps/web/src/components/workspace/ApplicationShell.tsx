@@ -107,7 +107,7 @@ export function ApplicationShell({
           onSignOut={() => void handleSignOut()}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
+        <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
           <TopNavigation
             outletId={outletId}
             outletCode={outletCode || identity?.outlet_code || ""}

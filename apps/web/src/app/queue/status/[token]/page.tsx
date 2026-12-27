@@ -19,6 +19,9 @@ interface QueueStatusView {
   estimate_status: string;
   wait_low_minutes: number | null;
   wait_high_minutes: number | null;
+  current_status?: string;
+  quoted_wait_low_minutes?: number | null;
+  quoted_wait_high_minutes?: number | null;
   explanation: string;
   joined_at: string;
   estimate_as_of_utc: string;
@@ -180,7 +183,9 @@ export default function QueueStatusPage() {
                         ? "You left the waitlist"
                         : entry.estimate_status === "HOST_CHECKING"
                           ? "Host checking"
-                          : entry.wait_low_minutes !== null && entry.wait_high_minutes !== null
+                          : entry.current_status === "READY_NOW"
+                            ? "Ready now"
+                            : entry.wait_low_minutes !== null && entry.wait_high_minutes !== null
                             ? `Wait ${entry.wait_low_minutes}–${entry.wait_high_minutes} min`
                             : "Waiting"}
               </p>
@@ -191,6 +196,11 @@ export default function QueueStatusPage() {
           </div>
 
           <p className="text-sm text-stone-800">{entry.explanation}</p>
+          {entry.quoted_wait_low_minutes != null && entry.quoted_wait_high_minutes != null && (
+            <p className="text-xs text-stone-500">
+              Originally quoted {entry.quoted_wait_low_minutes}–{entry.quoted_wait_high_minutes} min
+            </p>
+          )}
 
           <p className="text-xs text-stone-500">
             Last updated: {formatIstTime(entry.estimate_as_of_utc)} IST

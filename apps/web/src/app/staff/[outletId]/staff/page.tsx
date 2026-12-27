@@ -39,6 +39,19 @@ export default function StaffWorkloadPage() {
   const [tempName, setTempName] = useState("");
   const [tempSection, setTempSection] = useState("MAIN");
   const [dismissReason, setDismissReason] = useState("Monitoring next 15 minutes");
+  const [roster, setRoster] = useState<
+    { user_id: string; display_name: string; role: string; active: boolean; section_scope: string | null }[]
+  >([]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [inviteRole, setInviteRole] = useState("host");
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [pendingMove, setPendingMove] = useState<{
+    from_section: string;
+    to_section: string;
+    count: number;
+    reason: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -49,8 +62,12 @@ export default function StaffWorkloadPage() {
         `/outlets/${outletId}/staff-coordination?date=${sdate}`
       );
       const tk = await apiFetch<{ tasks: ServiceTask[] }>(`/outlets/${outletId}/tasks`);
+      const st = await apiFetch<{
+        staff: { user_id: string; display_name: string; role: string; active: boolean; section_scope: string | null }[];
+      }>(`/outlets/${outletId}/staff`);
       setCoord(cr.data);
       setTasks(tk.data.tasks || []);
+      setRoster(st.data.staff || []);
       if (cr.data.sections[0] && !cr.data.sections.some((s) => s.section_code === tempSection)) {
         setTempSection(cr.data.sections[0].section_code);
       }
@@ -234,18 +251,64 @@ export default function StaffWorkloadPage() {
                       size="sm"
                       variant="primary"
                       disabled={busy || syncState === "stale"}
-                      onClick={() =>
-                        void actCoord(
-                          "approve_transfer",
-                          { from_section: m.from_section, to_section: m.to_section, reason: m.reason },
-                          `Transferred server from ${m.from_section} to ${m.to_section}.`
-                        )
-                      }
+                      onClick={() => setPendingMove(m)}
                     >
-                      Approve Transfer
+                      Review live transfer
                     </ActionButton>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {pendingMove && coord && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="staff-transfer-confirm">
+                {(() => {
+                  const from = coord.sections.find((s) => s.section_code === pendingMove.from_section);
+                  const to = coord.sections.find((s) => s.section_code === pendingMove.to_section);
+                  const donor = (from?.assigned_staff || []).find(
+                    (s) => s.role === "server" && s.status === "ON_SHIFT" && s.eligible_donor
+                  );
+                  return (
+                    <div className="space-y-1">
+                      <p className="font-semibold">Confirm live staff transfer</p>
+                      <p>Staff member: {donor?.staff_name || "Eligible server selected at apply time"}</p>
+                      <p>Current section: {pendingMove.from_section}</p>
+                      <p>Destination section: {pendingMove.to_section}</p>
+                      <p>
+                        Current coverage: {from?.assigned_servers ?? "—"} in {pendingMove.from_section},{" "}
+                        {to?.assigned_servers ?? "—"} in {pendingMove.to_section}
+                      </p>
+                      <p>
+                        Coverage after transfer: {(from?.assigned_servers ?? pendingMove.count) - pendingMove.count} in{" "}
+                        {pendingMove.from_section}, {(to?.assigned_servers ?? 0) + pendingMove.count} in{" "}
+                        {pendingMove.to_section}
+                      </p>
+                      <p>Reason: {pendingMove.reason}</p>
+                      <p>Effective time: immediately after the latest roster is revalidated</p>
+                      <div className="flex flex-wrap gap-2 pt-2">
+                        <ActionButton
+                          size="sm"
+                          variant="primary"
+                          disabled={busy || syncState === "stale"}
+                          onClick={() => {
+                            const move = pendingMove;
+                            setPendingMove(null);
+                            void actCoord(
+                              "approve_transfer",
+                              { from_section: move.from_section, to_section: move.to_section, reason: move.reason },
+                              `Applied staff transfer from ${move.from_section} to ${move.to_section}.`
+                            );
+                          }}
+                        >
+                          Apply staff transfer
+                        </ActionButton>
+                        <ActionButton size="sm" variant="secondary" onClick={() => setPendingMove(null)}>
+                          Cancel
+                        </ActionButton>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -432,6 +495,127 @@ export default function StaffWorkloadPage() {
                             </ActionButton>
                           )}
                         </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-3">
+            <h2 className="text-sm font-bold text-tp-ink">Outlet roster and invitations</h2>
+            <p className="text-xs text-tp-muted">
+              Deactivating a staff member revokes outlet access on the next request. Invitations
+              require a password of at least 8 characters when accepted.
+            </p>
+            <form
+              className="grid gap-2 sm:grid-cols-4"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy(true);
+                setErrorMsg(null);
+                try {
+                  const res = await apiFetch<{ invitation_token: string }>(
+                    `/outlets/${outletId}/staff/invitations`,
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        email: inviteEmail,
+                        display_name: inviteName,
+                        role: inviteRole,
+                      }),
+                    }
+                  );
+                  setInviteToken(res.data.invitation_token);
+                  setInfoMsg(`Invitation created for ${inviteName}. Share the token privately.`);
+                  await load();
+                } catch (err) {
+                  setErrorMsg(err instanceof ApiError ? err.message : "Could not create invitation.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <input
+                required
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
+                placeholder="Display name"
+                className="min-h-[40px] rounded-lg border border-tp-border px-3 text-xs"
+              />
+              <input
+                required
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="Email"
+                className="min-h-[40px] rounded-lg border border-tp-border px-3 text-xs"
+              />
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value)}
+                className="min-h-[40px] rounded-lg border border-tp-border px-3 text-xs"
+              >
+                <option value="host">Host</option>
+                <option value="captain">Captain</option>
+                <option value="server">Server</option>
+                <option value="cleaner">Cleaner</option>
+                <option value="manager">Manager</option>
+              </select>
+              <ActionButton type="submit" size="sm" variant="primary" disabled={busy}>
+                Invite staff
+              </ActionButton>
+            </form>
+            {inviteToken && (
+              <p className="break-all rounded-lg bg-tp-subtle p-2 text-[11px] text-tp-ink">
+                Invitation token: {inviteToken}
+              </p>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-tp-border text-tp-muted">
+                    <th className="py-2 pr-3">Name</th>
+                    <th className="py-2 pr-3">Role</th>
+                    <th className="py-2 pr-3">Section</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {roster.map((member) => (
+                    <tr key={member.user_id} className="border-b border-tp-border last:border-0">
+                      <td className="py-2 pr-3 font-medium text-tp-ink">{member.display_name}</td>
+                      <td className="py-2 pr-3">{member.role}</td>
+                      <td className="py-2 pr-3">{member.section_scope || "—"}</td>
+                      <td className="py-2">
+                        {member.active ? (
+                          <ActionButton
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await apiFetch(`/outlets/${outletId}/staff/deactivate`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ user_id: member.user_id }),
+                                });
+                                await load();
+                              } catch (err) {
+                                setErrorMsg(
+                                  err instanceof ApiError ? err.message : "Could not deactivate staff."
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            Deactivate
+                          </ActionButton>
+                        ) : (
+                          "Inactive"
+                        )}
                       </td>
                     </tr>
                   ))}

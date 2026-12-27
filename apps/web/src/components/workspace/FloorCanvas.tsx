@@ -120,10 +120,10 @@ export function FloorCanvas({
     const padX = 36;
     const padY = 48;
     return {
-      minX: Math.max(0, minX - padX),
-      minY: Math.max(0, minY - padY),
-      width: Math.max(420, maxX - minX + padX * 2),
-      height: Math.max(240, maxY - minY + padY * 2),
+      minX: minX - padX,
+      minY: minY - padY,
+      width: Math.max(160, maxX - minX + padX * 2),
+      height: Math.max(120, maxY - minY + padY * 2),
     };
   }, [filteredTables, tables]);
 
@@ -276,19 +276,20 @@ export function FloorCanvas({
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="flex h-full min-h-[360px] w-full touch-none cursor-grab items-start justify-center overflow-hidden p-2 active:cursor-grabbing"
+            className="flex h-full min-h-[360px] w-full touch-none cursor-grab items-center justify-center overflow-hidden p-1 active:cursor-grabbing"
           >
             <svg
               viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
+              preserveAspectRatio="xMidYMid meet"
               role="img"
               aria-label={`Interactive floor layout showing ${filteredTables.length} tables`}
               data-testid="floor-canvas-svg"
+              className="h-full w-full select-none"
               style={{
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                 transformOrigin: "center center",
                 transition: dragRef.current ? "none" : "transform 160ms ease-out",
               }}
-              className="h-full max-h-[660px] w-full select-none"
             >
               {/* Section zone backdrops */}
               {sectionZones.map((zone) => (
@@ -395,12 +396,20 @@ export function FloorCanvas({
                     )}
                     <title>{t.label} · {t.seats} seats · {subLine}{isStepFree ? " · Step-free" : ""}</title>
                     {overview ? (
-                      <text x={t.x + t.width / 2} y={t.y + t.height / 2}
+                      <>
+                      <text x={t.x + t.width / 2} y={t.y + t.height / 2 - 6}
                         dominantBaseline="central" textAnchor="middle"
-                        fontSize={Math.min(29, t.width / Math.max(2, t.label.length * 0.8))}
+                        fontSize={Math.min(22, t.width / Math.max(2, t.label.length * 0.8))}
                         fontWeight={700} fill={st.badgeText}>
                         {t.label}
                       </text>
+                      <text x={t.x + t.width / 2} y={t.y + t.height / 2 + 12}
+                        dominantBaseline="central" textAnchor="middle"
+                        fontSize={11} fontWeight={700} fill={st.badgeText}>
+                        {vstate === "AVAILABLE" ? "○" : vstate === "OCCUPIED" ? "●" : vstate === "RESERVED" ? "◇" : vstate === "CLEANING" ? "◌" : vstate === "OVERRUNNING" ? "!" : "×"}
+                        {isRecommended ? " ★" : ""}
+                      </text>
+                      </>
                     ) : (
                     <>
                     <text
@@ -451,7 +460,7 @@ export function FloorCanvas({
 
           {overview && (
             <div className="absolute inset-x-2 top-2 pointer-events-none text-center text-xs text-tp-muted">
-              Choose a section or zoom in for times and capacity
+              Overview shows table ID and status. Zoom in for times and capacity.
             </div>
           )}
           {/* Zoom controls */}
@@ -500,21 +509,31 @@ export function FloorCanvas({
         </div>
       )}
 
-      {/* Legend */}
+      {/* Persistent legend: text + symbol, not colour alone */}
       <div className="flex flex-wrap items-center gap-3 border-t border-tp-border px-3 py-2 text-[11px] text-tp-muted">
-        {(Object.keys(STATE_STYLE) as TableVisualState[]).map((k) => (
+        {(
+          [
+            ["AVAILABLE", "○"],
+            ["OCCUPIED", "●"],
+            ["RESERVED", "◇"],
+            ["CLEANING", "◌"],
+            ["OVERRUNNING", "!"],
+            ["CLOSED", "×"],
+          ] as const
+        ).map(([k, mark]) => (
           <span key={k} className="inline-flex items-center gap-1.5">
-            <span
-              className="h-2.5 w-2.5 rounded-sm border"
-              style={{
-                backgroundColor: STATE_STYLE[k].fill,
-                borderColor: STATE_STYLE[k].stroke,
-              }}
-              aria-hidden="true"
-            />
+            <span className="font-bold text-tp-ink" aria-hidden="true">
+              {mark}
+            </span>
             <span>{STATE_STYLE[k].shortLabel}</span>
           </span>
         ))}
+        <span className="inline-flex items-center gap-1.5">
+          <span className="font-bold text-tp-ink" aria-hidden="true">
+            ★
+          </span>
+          <span>Recommended</span>
+        </span>
       </div>
     </div>
   );

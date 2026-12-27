@@ -98,6 +98,22 @@ export default function HostFloorPage() {
     void loadFloor();
   }, [loadFloor]);
 
+  useEffect(() => {
+    const onOffline = () => {
+      setSyncState("stale");
+      setErrorMsg("Connection lost. Operational writes are paused until the floor snapshot is refreshed.");
+    };
+    const onOnline = () => {
+      void loadFloor();
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [loadFloor]);
+
   const selectedParty: SelectedParty | null = useMemo(() => {
     if (!selectedPartyRef || !snapshot) return null;
     if (selectedPartyRef.kind === "booking") {
@@ -112,8 +128,12 @@ export default function HostFloorPage() {
   const partyKind = selectedParty?.kind;
   const partyId = selectedParty?.item.id;
   const revision = snapshot?.revision;
-  const adviceKey = JSON.stringify([outletId, revision, partyKind, partyId, offsetMin, snapshot?.as_of_utc]);
-  const rec = !offsetMin && syncState !== "stale" && advice?.key === adviceKey ? advice.data : null;
+  const adviceKey = JSON.stringify([outletId, revision, partyKind, partyId, offsetMin, snapshot?.as_of_utc, refreshTick]);
+  const recExpired =
+    Boolean(advice?.data.valid_until) &&
+    new Date(advice!.data.valid_until as string).getTime() <= Date.now();
+  const rec =
+    !offsetMin && syncState !== "stale" && advice?.key === adviceKey && !recExpired ? advice.data : null;
   useEffect(() => {
     if (revision === undefined || authRequired || offsetMin) return;
     const controller = new AbortController();
@@ -156,10 +176,14 @@ export default function HostFloorPage() {
     const poll = window.setInterval(() => {
       void loadFloor();
     }, 10000);
+    const decisionTick = window.setInterval(() => {
+      setRefreshTick((t) => t + 1);
+    }, 5000);
     return () => {
       transportOpen.current = false;
       if (es) es.close();
       window.clearInterval(poll);
+      window.clearInterval(decisionTick);
     };
   }, [outletId, loadFloor, authRequired]);
 
@@ -239,15 +263,21 @@ export default function HostFloorPage() {
         t.physical_state === "CLOSED" ||
         Boolean(t.session?.overrun_flagged)
     ).length;
-    const estWait =
-      !rec?.has_active_target
-        ? "—"
-        : rec.action === "SEAT_NOW" ||
-            (rec.range_minutes && rec.range_minutes[0] === 0 && rec.range_minutes[1] === 0)
-          ? "Seat now"
-          : rec.range_minutes
-            ? `${rec.range_minutes[0]}–${rec.range_minutes[1]}m`
-            : "Checking";
+    const delayedReservations = snapshot.bookings.filter(
+      (b) => (b.status === "CONFIRMED" || b.status === "CHECKED_IN") && (b.late_minutes ?? 0) > 0
+    ).length;
+    const cleaningTables = snapshot.tables.filter((t) => t.physical_state === "CLEANING").length;
+    const selectedQueueWait =
+      selectedParty?.kind === "queue"
+        ? snapshot.queue.find((q) => q.id === selectedParty.item.id)
+        : null;
+    const estWait = selectedQueueWait
+      ? selectedQueueWait.current_status === "READY_NOW"
+        ? `Party of ${selectedQueueWait.party_size}: ready now`
+        : selectedQueueWait.wait_low_minutes != null && selectedQueueWait.wait_high_minutes != null
+          ? `Party of ${selectedQueueWait.party_size}: ${selectedQueueWait.wait_low_minutes}–${selectedQueueWait.wait_high_minutes}m`
+          : `Party of ${selectedQueueWait.party_size}: checking`
+      : "Select a party";
     return {
       totalTables,
       occupiedTables,
@@ -256,9 +286,11 @@ export default function HostFloorPage() {
       waitingParties,
       upcoming30,
       needsAttention,
+      delayedReservations,
+      cleaningTables,
       estWait,
     };
-  }, [snapshot, rec]);
+  }, [snapshot, selectedParty]);
 
   const rq = railQuery.trim().toLowerCase();
   const filteredBookings = useMemo(
@@ -284,8 +316,9 @@ export default function HostFloorPage() {
 
   const selectedTable = snapshot?.tables.find((t) => t.id === selectedTableId) || null;
   const selectTable = (tableId: string) => {
+    setSelectedPartyRef(null);
     setSelectedTableId(tableId);
-    if (!selectedParty && typeof window !== "undefined" && window.innerWidth < 1280) {
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
       setMobileDrawerOpen(true);
     }
   };
@@ -370,7 +403,17 @@ export default function HostFloorPage() {
                 tone={metrics && metrics.needsAttention > 0 ? "danger" : "neutral"}
               />
               <MetricCard
-                label="Est. Wait"
+                label="Delayed"
+                value={metrics ? String(metrics.delayedReservations) : "—"}
+                tone={metrics && metrics.delayedReservations > 0 ? "warning" : "neutral"}
+              />
+              <MetricCard
+                label="Cleaning"
+                value={metrics ? String(metrics.cleaningTables) : "—"}
+                tone="neutral"
+              />
+              <MetricCard
+                label="Selected wait"
                 value={metrics ? metrics.estWait : "—"}
                 tone="brand"
               />
@@ -533,10 +576,7 @@ export default function HostFloorPage() {
                       <PartyCard
                         key={q.id}
                         kind="queue"
-                        queueEntry={selectedParty?.kind === "queue" && selectedParty.item.id === q.id && rec
-                          ? { ...q, wait_low_minutes: rec.range_minutes?.[0] ?? null,
-                              wait_high_minutes: rec.range_minutes?.[1] ?? null }
-                          : q}
+                        queueEntry={q}
                         selected={selectedParty?.kind === "queue" && selectedParty.item.id === q.id}
                         onSelect={() => selectParty({ kind: "queue", item: q })}
                       />
@@ -598,13 +638,14 @@ export default function HostFloorPage() {
                 selectedTable={selectedTable}
                 selectedParty={selectedParty}
                 tables={snapshot?.tables || []}
+                combinations={snapshot?.combinations || []}
                 alerts={snapshot?.alerts || []}
                 recommendation={rec}
                 role={snapshot?.actor_role || "host"}
                 writesDisabled={writesDisabled}
                 busy={busy}
                 onClearSelection={clearSelection}
-                onSelectTable={setSelectedTableId}
+                onSelectTable={selectTable}
                 onRunAction={runAction}
               />
             </aside>
@@ -631,13 +672,14 @@ export default function HostFloorPage() {
             selectedTable={selectedTable}
             selectedParty={selectedParty}
             tables={snapshot?.tables || []}
+            combinations={snapshot?.combinations || []}
             alerts={snapshot?.alerts || []}
             recommendation={rec}
             role={snapshot?.actor_role || "host"}
             writesDisabled={writesDisabled}
             busy={busy}
             onClearSelection={clearSelection}
-            onSelectTable={setSelectedTableId}
+            onSelectTable={selectTable}
             onRunAction={runAction}
           />
         </BottomSheet>

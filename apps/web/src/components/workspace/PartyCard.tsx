@@ -132,15 +132,25 @@ export function PartyCard({
             />
           ) : isReview ? (
             <StatusBadge tone="WARNING" label="Needs review" compact />
+          ) : queueEntry.current_status === "READY_NOW" ? (
+            <StatusBadge tone="SUCCESS" label="Ready now" compact />
           ) : queueEntry.wait_low_minutes !== null && queueEntry.wait_high_minutes !== null ? (
             <StatusBadge
               tone="NEUTRAL"
-              label={queueEntry.wait_low_minutes === 0 && queueEntry.wait_high_minutes === 0 ? "Ready now" : `Est. ${queueEntry.wait_low_minutes}–${queueEntry.wait_high_minutes}m`}
+              label={`Now ${queueEntry.wait_low_minutes}–${queueEntry.wait_high_minutes}m`}
               compact
             />
           ) : (
             <StatusBadge tone="WARNING" label="Checking" compact />
           )}
+          {queueEntry.quoted_wait_low_minutes != null &&
+            queueEntry.quoted_wait_high_minutes != null &&
+            (queueEntry.quoted_wait_low_minutes !== queueEntry.wait_low_minutes ||
+              queueEntry.quoted_wait_high_minutes !== queueEntry.wait_high_minutes) && (
+              <span className="text-[10px] text-tp-muted">
+                Quoted {queueEntry.quoted_wait_low_minutes}–{queueEntry.quoted_wait_high_minutes}m
+              </span>
+            )}
           {queueEntry.skip_count >= 2 && (
             <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
               <AlertTriangle className="h-3 w-3" aria-hidden="true" />

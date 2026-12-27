@@ -63,7 +63,7 @@ export function ReservationTimeline({
     >
       <div className="min-w-[900px]">
         {/* Header row */}
-        <div className="flex border-b border-tp-border bg-tp-subtle/60 text-[10px] font-semibold text-tp-muted">
+        <div className="sticky top-0 z-20 flex border-b border-tp-border bg-tp-subtle/60 text-[10px] font-semibold text-tp-muted">
           <div className="sticky left-0 z-10 w-32 shrink-0 border-r border-tp-border bg-tp-subtle px-3 py-2">
             Table
           </div>

@@ -22,7 +22,9 @@ interface WalkinCandidate {
 }
 
 interface WalkinPreviewResponse {
+  party_size: number;
   can_seat_now: boolean;
+  queue_allows_immediate?: boolean;
   outside_service_hours: boolean;
   dining_minutes: number;
   reset_minutes: number;
@@ -267,7 +269,7 @@ export function AddWalkInSheet({
         </div>
 
         {/* Live backend availability calculator */}
-        {preview && (
+        {preview && preview.party_size === partySize && (
           <div
             data-testid="walkin-live-preview"
             className={`space-y-2 rounded-card border p-3 text-xs ${
@@ -285,14 +287,17 @@ export function AddWalkInSheet({
                 <Clock className="h-4 w-4 text-amber-700" aria-hidden="true" />
               )}
               <span>
-                {preview.can_seat_now
+                {preview.queue_allows_immediate && preview.wait_estimate.action === "SEAT_NOW"
                   ? "Ready to seat now"
                   : preview.outside_service_hours
                     ? "Service is closed"
                     : preview.wait_estimate.range_low_minutes !== null &&
-                        preview.wait_estimate.range_high_minutes !== null
+                        preview.wait_estimate.range_high_minutes !== null &&
+                        !(preview.wait_estimate.range_low_minutes === 0 && preview.wait_estimate.range_high_minutes === 0)
                       ? `Estimated wait: ${preview.wait_estimate.range_low_minutes}–${preview.wait_estimate.range_high_minutes} min`
-                      : "Checking with the host"}
+                      : preview.can_seat_now
+                        ? "Table available — check queue priority"
+                        : "Checking with the host"}
               </span>
             </div>
             <p className="text-tp-muted">

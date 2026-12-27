@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   LogOut,
   Map,
+  Plug,
   Users,
 } from "lucide-react";
 import { canAccessNav, type StaffRole } from "@/lib/workspaceTypes";
@@ -102,6 +103,14 @@ export function Sidebar({
       href: `/staff/${outletId}/owner`,
       group: "MANAGEMENT",
       Icon: BarChart3,
+    },
+    {
+      key: "integrations",
+      label: "Integrations",
+      shortLabel: "Links",
+      href: `/staff/${outletId}/integrations`,
+      group: "MANAGEMENT",
+      Icon: Plug,
     },
   ];
 

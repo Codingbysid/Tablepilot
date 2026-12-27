@@ -51,8 +51,23 @@ interface ForecastResponse {
   outlet_code: string;
   service_date: string;
   mode: string;
+  forecast_mode?: string;
+  confidence?: string;
   historical_observations: number;
+  current_occupancy?: { occupied_covers: number; occupied_tables: number };
   buckets_90m: ForecastBucket[];
+  heatmap?: {
+    rows: {
+      section_code: string;
+      capacity: number;
+      cells: {
+        local_label: string;
+        projected_occupied_covers: number;
+        utilisation: number;
+        actual_occupied_covers?: number;
+      }[];
+    }[];
+  };
   staffing: {
     points_per_server: number;
     sections: {
@@ -450,9 +465,17 @@ export default function OwnerDashboardPage() {
               <div>
                 <h2 className="text-base font-semibold text-tp-ink">90-Minute Demand Baseline</h2>
                 <p className="text-xs text-tp-muted">
-                  Mode: <strong>{forecast.mode}</strong> · Historical comparable weekday shifts:{" "}
+                  Forecast mode: <strong>{forecast.forecast_mode || forecast.mode}</strong> · Confidence:{" "}
+                  {forecast.confidence || "LOW"} · Historical comparable weekday shifts:{" "}
                   {forecast.historical_observations} (minimum 4 required for walk-in baseline)
                 </p>
+                {forecast.current_occupancy && (
+                  <p className="text-xs text-tp-ink">
+                    Actual occupied covers now: {forecast.current_occupancy.occupied_covers} across{" "}
+                    {forecast.current_occupancy.occupied_tables} tables. Occupancy is carried into later
+                    intervals until predicted departures and reset complete.
+                  </p>
+                )}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -482,6 +505,42 @@ export default function OwnerDashboardPage() {
                   </tbody>
                 </table>
               </div>
+              {forecast.heatmap && (
+                <div className="overflow-x-auto">
+                  <h3 className="mb-2 text-sm font-semibold text-tp-ink">Section demand heatmap</h3>
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-tp-border text-tp-muted">
+                        <th className="py-2 pr-3">Section</th>
+                        {forecast.heatmap.rows[0]?.cells.map((cell) => (
+                          <th key={cell.local_label} className="py-2 pr-2 tabular-nums">
+                            {cell.local_label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {forecast.heatmap.rows.map((row) => (
+                        <tr key={row.section_code} className="border-b border-tp-border">
+                          <td className="py-2 pr-3 font-medium">
+                            {row.section_code} · {row.capacity} seats
+                          </td>
+                          {row.cells.map((cell) => (
+                            <td key={cell.local_label} className="py-2 pr-2 tabular-nums">
+                              predicted {cell.projected_occupied_covers} · {Math.round(cell.utilisation * 100)}%
+                              {cell.actual_occupied_covers != null && (
+                                <span className="block text-[10px] text-tp-muted">
+                                  actual now {cell.actual_occupied_covers}
+                                </span>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           )}
 
@@ -542,7 +601,7 @@ export default function OwnerDashboardPage() {
                     loading={busy}
                     onClick={() => void handleStaffDecision("ACCEPTED")}
                   >
-                    Accept Recommendation
+                    Record planning decision
                   </ActionButton>
                   <ActionButton
                     variant="secondary"
@@ -550,7 +609,7 @@ export default function OwnerDashboardPage() {
                     loading={busy}
                     onClick={() => void handleStaffDecision("DISMISSED")}
                   >
-                    Dismiss Recommendation
+                    Dismiss suggestion
                   </ActionButton>
                 </div>
               </div>

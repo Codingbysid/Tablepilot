@@ -292,7 +292,7 @@ function ServerWorkspaceInner() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-4xl flex-1 space-y-3 px-3.5 py-3 pb-24">
+      <main className="mx-auto w-full max-w-4xl flex-1 space-y-3 px-3.5 py-3 pb-28 scroll-pb-28">
         {offline && (
           <div
             role="alert"

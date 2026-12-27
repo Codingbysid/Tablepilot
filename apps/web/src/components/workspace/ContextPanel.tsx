@@ -16,6 +16,7 @@ import {
   formatSourceLabel,
   formatStageLabel,
   type FloorAlert,
+  type FloorCombination,
   type FloorTable,
   type Recommendation,
   type SelectedParty,
@@ -38,6 +39,7 @@ export function ContextPanel({
   selectedTable,
   selectedParty,
   tables,
+  combinations = [],
   alerts,
   recommendation,
   role,
@@ -50,6 +52,7 @@ export function ContextPanel({
   selectedTable: FloorTable | null;
   selectedParty: SelectedParty | null;
   tables: FloorTable[];
+  combinations?: FloorCombination[];
   alerts: FloorAlert[];
   recommendation: Recommendation | null;
   role: StaffRole;
@@ -251,12 +254,28 @@ export function ContextPanel({
             <p className="mt-0.5 font-semibold text-tp-ink">{q.party_size} guests</p>
           </div>
           <div className="rounded-lg bg-tp-subtle p-2.5">
-            <p className="text-[11px] text-tp-muted">Estimated wait</p>
+            <p className="text-[11px] text-tp-muted">Current status</p>
             <p className="mt-0.5 font-semibold text-tp-ink">
               {isOffered ? "Offered" : isReview ? "Needs review" :
-                recommendation?.action === "SEAT_NOW" ? "Ready now" :
+                q.current_status === "READY_NOW" ? "Ready now" :
                 wait ? `${wait[0]}–${wait[1]} min` : "Checking"}
             </p>
+            {q.quoted_wait_low_minutes != null && q.quoted_wait_high_minutes != null && (
+              <p className="mt-1 text-[11px] text-tp-muted">
+                Originally quoted {q.quoted_wait_low_minutes}–{q.quoted_wait_high_minutes} min
+              </p>
+            )}
+            {q.elapsed_wait_minutes != null && (
+              <p className="mt-1 text-[11px] text-tp-muted">Waiting for {q.elapsed_wait_minutes} min</p>
+            )}
+            {(q.recommended_table_labels || []).length > 0 && (
+              <p className="mt-1 text-[11px] font-semibold text-tp-ink">
+                Recommended table: {q.recommended_table_labels?.join(" + ")}
+              </p>
+            )}
+            {q.priority_explanation && (
+              <p className="mt-1 text-[11px] text-tp-muted">{q.priority_explanation}</p>
+            )}
           </div>
         </div>
 
@@ -392,6 +411,20 @@ export function ContextPanel({
     const vstate = deriveTableVisualState(selectedTable);
     const s = selectedTable.session;
     const isStepFree = selectedTable.verified_features.includes("step_free");
+    const activeCombo = combinations.find((combo) => {
+      if (!combo.member_table_ids.includes(selectedTable.id) || !s?.visit_id) return false;
+      const members = tables.filter((table) => combo.member_table_ids.includes(table.id));
+      return members.some(
+        (table) => table.session?.visit_id === s.visit_id && table.id !== selectedTable.id
+      );
+    });
+    const comboLabel = activeCombo
+      ? activeCombo.label ||
+        tables
+          .filter((table) => activeCombo.member_table_ids.includes(table.id))
+          .map((table) => table.label)
+          .join("+")
+      : null;
 
     return (
       <div className="flex h-full flex-col gap-4" data-testid="context-panel-table">
@@ -405,6 +438,12 @@ export function ContextPanel({
               {selectedTable.seats} seats · {selectedTable.section_name}
               {isStepFree ? " · Verified step-free" : ""}
             </p>
+            {comboLabel && (
+              <p className="mt-1 text-xs font-semibold text-tp-ink" data-testid="combination-seating-label">
+                Combined seating · {comboLabel}
+                {activeCombo ? ` · ${activeCombo.effective_seats} seats together` : ""}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -571,7 +610,7 @@ export function ContextPanel({
                   loading={busy}
                   onClick={() => void onRunAction("mark_departed", { session_id: s.id })}
                 >
-                  Guests left ({selectedTable.label})
+                  Guests left ({comboLabel || selectedTable.label})
                 </ActionButton>
               ) : (
                 <ActionButton
@@ -710,10 +749,7 @@ export function ContextPanel({
             <span>Next seating guidance</span>
           </div>
           <p className="mt-1 font-medium text-tp-ink">
-            {recommendation.action === "SEAT_NOW" ||
-            (recommendation.range_minutes &&
-              recommendation.range_minutes[0] === 0 &&
-              recommendation.range_minutes[1] === 0)
+            {recommendation.action === "SEAT_NOW" || recommendation.decision?.status === "READY_NOW"
               ? "Ready to seat now"
               : recommendation.range_minutes
                 ? `Wait ${recommendation.range_minutes[0]}–${recommendation.range_minutes[1]} min`
