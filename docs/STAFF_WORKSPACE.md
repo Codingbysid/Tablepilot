@@ -1,4 +1,4 @@
-# Staff Workspace & Live Coordination Architecture (`R6`)
+# Staff Workspace & Live Coordination Architecture (`R6` / `R7`)
 
 This document describes the Phase R6 mobile-first server workspace, extended meal lifecycle, deduplicated service task system, and live claim-based staff coordination architecture.
 
@@ -70,6 +70,14 @@ Centralized translation dictionary supporting English (`en`), Hindi (`hi`), and 
 
 ```bash
 cd apps/api
-alembic upgrade head  # Applies 008_r6_server_workspace on top of 007_r5_floor_builder
+alembic upgrade head  # Applies 009_r7_restaurant_intelligence on top of 008_r6_server_workspace
 python -m app.scripts.seed_demo  # Seeds BLR-01, BLR-02, and BLR-03 idempotently incl. 13 R6 staff & 5 tasks
 ```
+
+## 9. R7 operational decisions and staff identity
+
+- Floor, waitlist, walk-in preview and recommendations share one current decision snapshot. Quoted waits remain historical.
+- Host table selection clears the selected party so combination seating can show `M8+M9`.
+- Local demo still offers the role selector. Password login, invitations, deactivation and onboarding are available. Production disables demo login and the demo clock.
+- Captain can read the floor and cannot publish a layout. Cleaner remains limited to reset.
+- Integration health never marks simulated partners as connected.

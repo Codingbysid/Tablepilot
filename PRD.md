@@ -1,11 +1,13 @@
 # TablePilot AI · Product requirements
 
-**Draft 0.1 · 26 December 2026 · Bengaluru pilot**  
+**Draft 0.1 · 26 December 2026 · Bengaluru pilot · R7 local verification PARTIAL on 27 December 2026**  
 TablePilot AI is a working name. This document defines proposed behaviour and success criteria. No customer results or deployed features are implied. [Architecture](ARCHITECTURE.md) defines implementation constraints. [README](README.md) gives the build order and audit procedure.
 
 ## 1. The decision that matters
 
 At 7:30 pm a party of four walks in. A four-seat table is empty, but it is the only suitable table for an 8 pm booking. The host has seconds to decide. Show what can be seated safely, what must be protected, when the next option is likely, and why. If the forecast changes, update the party before they have to ask again.
+
+R7 operational rule: every host, waitlist and guest status surface must show the same current decision for a party at the same snapshot. The original quoted wait remains historical. A free table is not Ready now unless queue priority, size, accessibility, holds, reservations, hours, cleaning and closures all allow seating.
 
 **Pilot hypothesis.** Restaurants can reduce waits for guests who booked ahead without serving fewer diners per available seat-hour. The buyer is the outlet owner or general manager. The daily operator is the host. Guests should be able to use the service on a phone without installing an app.
 

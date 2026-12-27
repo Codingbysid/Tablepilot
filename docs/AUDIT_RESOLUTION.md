@@ -72,3 +72,7 @@ P1 restaurant redesign items 06–18 remain open.
 | 18 | Fixed | Delivered installable mobile-first server PWA (`/server`, `manifest.json`, no SW PII cache, low-light dark theme, `en`/`hi`/`kn` i18n, offline read-only guard) and manager `/staff` coordination screen persisting live transfers to both `roster` and `memberships.section_scope`. Also fixed `stage_updated_at` seed backfill and `seed_demo.py` reset deletion order for `service_tasks`. |
 
 - Verification: `ruff`, `mypy` (53 files), `53/53` pytest (`test_r6_server_workspace.py` 2/2), `eslint --max-warnings=0`, `tsc --noEmit`, `next build` (`Next.js 15.5.31`), and `11/11` Playwright E2E green (`R6 Server 1-tap stage update latency: 186ms`, zero overflow across all 6 viewports `360x800`–`1440x900`). See `qa/r6/REPORT.md`, `qa/r6/STAFF_SIMULATION.md`, `qa/r6/PERFORMANCE_REPORT.md`, and `docs/STAFF_WORKSPACE.md`.
+
+## R7 Restaurant intelligence · 27 December 2026 (`feature/r7-restaurant-intelligence`)
+
+Local R7 verification is **PARTIAL**. Shared wait/seating decisions, compatible FIFO, occupancy-carrying forecasts, password staff auth, onboarding gate and migration `009` are implemented. Canonical counts are in `qa/r7/TEST_RESULTS.csv`. The 15-minute load test completed with zero dropped requests but missed p95 targets. Forecast accuracy, physical devices, live IdP and partner sandboxes remain unverified or blocked. See `qa/r7/EXECUTIVE_SUMMARY.md` and `qa/r7/REMAINING_ISSUES.md`.

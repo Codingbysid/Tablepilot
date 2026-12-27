@@ -1,7 +1,7 @@
 # TablePilot AI — Traceability Matrix
 
 Tracks every PRD acceptance ID to implementation paths, automated tests, status, and verified evidence.
-Final audit updated on **26 December 2026**.
+Final audit updated on **27 December 2026**. R7 rows below use [qa/r7/TEST_RESULTS.csv](../qa/r7/TEST_RESULTS.csv) as the canonical measured source.
 
 | PRD ID | Requirement Summary | Implementation Paths | Tests / Audit Checks | Status | Verified Evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -28,3 +28,8 @@ Final audit updated on **26 December 2026**.
 | M5-AGG | Swiggy Dineout, Zomato & District reservation ingestion, conflict pause & reconciliation | `005_m5_aggregators.py`, `services/aggregator_service.py`, `api/v1/aggregators.py`, `AggregatorReconciliationPanel.tsx` | `tests/test_m5_aggregators.py`, `apps/web/e2e/m5_aggregators.spec.ts` | PASS | HMAC webhooks, replay idempotency, voucher-only no-claim, conflict `NEEDS_REVIEW` + interval pause + live resolution + BLR-02 isolation verified |
 | SEC-CI | Security hardening, dependency patching & worker CLI (CI workflow deferred pending `workflow` OAuth scope) | `CODING_AND_SECURITY_RULES.md`, `apps/api/app/core/rate_limit.py`, `apps/api/app/main.py`, `apps/api/app/worker/__main__.py`, `apps/api/requirements.txt` | `tests/test_security_hardening.py` | PASS | `53/53` pytest, `11/11` E2E, `pip-audit` 0 advisories, strict CORS, security headers, rate limits (`429`), forced RLS on all tenant tables (incl. `service_tasks`), malformed webhooks return `422`, worker `--once` verified |
 | R6-PWA | Mobile server workspace PWA, `service_tasks` dedup, extended meal stages & live staff coordination | `008_r6_server_workspace.py`, `apps/api/app/services/r6_coordination.py`, `apps/api/app/api/v1/operations.py`, `apps/web/public/manifest.json`, `apps/web/src/app/staff/[outletId]/server/page.tsx`, `apps/web/src/app/staff/[outletId]/staff/page.tsx` | `tests/test_r6_server_workspace.py`, `apps/web/e2e/r6_server_workspace.spec.ts` | PASS | `53/53` pytest, `11/11` E2E (`186ms` stage latency), zero SW PII cache, `qa/r6/REPORT.md` |
+| R7-WAIT | Shared current wait/seating decision; quoted wait preserved | `operational_decisions.py`, `decision_service.py`, floor/waitlist UI | `test_r7_operational_decisions.py`, `r7_wait_consistency.spec.ts` | PASS | Meera Ready now M7 quoted 15–25; Kavya Offered G5 |
+| R7-FIFO | Compatible FIFO, accessibility and combination protection | `queue_fairness.py` | `test_compatible_fifo_smaller_party_can_use_unusable_capacity` and related | PASS | Later 2-top READY_NOW while earlier 6-top WAIT |
+| R7-FCST | Occupancy-carrying forecast and honest cold start | `forecast_engine.py`, owner heatmap | `test_forecast_carries_current_occupancy` | PARTIAL | BOOKED_ONLY / COLD_START; MAE/WAPE unverified |
+| R7-AUTH | Password staff auth, invitations, onboarding gate, captain | `staff_auth_service.py`, `onboarding_service.py`, `009_r7_restaurant_intelligence.py` | password/deactivation/captain/onboarding tests | PARTIAL | Local path verified; live IdP blocked |
+| R7-PERF | 15-minute open-loop load and multi-instance SSE | `tests/load/pilot_acceptance.py`, `multi_instance_sse.py` | recorded JSON under `qa/r7/BENCHMARKS/` | PARTIAL | 0 drops; 15-min p95 targets missed; SSE visibility 57.45 ms |

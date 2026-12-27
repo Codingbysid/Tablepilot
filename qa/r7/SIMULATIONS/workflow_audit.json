@@ -1,0 +1,1431 @@
+{
+  "generated_at": "2026-12-27T12:47:54.651564+00:00",
+  "outlet": "BLR-03",
+  "steps": [
+    {
+      "step": 7,
+      "name": "Sign in as host and load floor",
+      "expected": "Host can read BLR-03 floor with 40 tables",
+      "actual": "status=200 tables=40 occupied=14 covers=48",
+      "status": "PASS",
+      "evidence": {
+        "revision": 0,
+        "queue": 4
+      }
+    },
+    {
+      "step": 13,
+      "name": "Current and originally quoted waits",
+      "expected": "Meera Ready now M7 with quoted 15-25; Kavya offer stays on G5",
+      "actual": "meera=READY_NOW rec=SEAT_NOW labels=['M7'] quoted=15-25 kavya=Offer active on G5. Wait for acknowledgement, seating, withdrawal, or expiry.",
+      "status": "PASS",
+      "evidence": {
+        "meera": {
+          "party_id": "37500000-0000-0000-0003-000000000001",
+          "outlet_id": "20000000-0000-0000-0000-000000000003",
+          "revision": 0,
+          "computed_at": "2027-01-09T14:00:00+00:00",
+          "valid_until": "2027-01-09T14:00:45+00:00",
+          "status": "READY_NOW",
+          "eligible_now": true,
+          "wait_low_minutes": 0,
+          "wait_high_minutes": 0,
+          "recommended_table_ids": [
+            "33000000-0000-0000-0003-000000000007"
+          ],
+          "recommended_table_labels": [
+            "M7"
+          ],
+          "recommendations": [
+            {
+              "table_ids": [
+                "33000000-0000-0000-0003-000000000007"
+              ],
+              "labels": [
+                "M7"
+              ],
+              "seats": 4,
+              "explanation": "M7: Party of 4 fits 4 seats. Available now.",
+              "rank": 1,
+              "combination": false
+            }
+          ],
+          "alternatives": [
+            {
+              "table_ids": [
+                "33000000-0000-0000-0003-000000000009"
+              ],
+              "labels": [
+                "M9"
+              ],
+              "seats": 4,
+              "explanation": "M9: Party of 4 fits 4 seats. Available now.",
+              "rank": 2,
+              "combination": false
+            },
+            {
+              "table_ids": [
+                "33000000-0000-0000-0003-000000000037"
+              ],
+              "labels": [
+                "P3"
+              ],
+              "seats": 4,
+              "explanation": "P3: Party of 4 fits 4 seats. Available now.",
+              "rank": 3,
+              "combination": false
+            },
+            {
+              "table_ids": [
+                "33000000-0000-0000-0003-000000000039"
+              ],
+              "labels": [
+                "P5"
+              ],
+              "seats": 4,
+              "explanation": "P5: Party of 4 fits 4 seats. Available now.",
+              "rank": 4,
+              "combination": false
+            }
+          ],
+          "rejected": [
+            {
+              "label": "G1",
+              "reason_code": "G1_TOO_SMALL",
+              "explanation": "G1 Too Small"
+            },
+            {
+              "label": "G10",
+              "reason_code": "G10_PROTECTED",
+              "explanation": "G10 Protected"
+            },
+            {
+              "label": "G2",
+              "reason_code": "G2_TOO_SMALL",
+              "explanation": "G2 Too Small"
+            },
+            {
+              "label": "G3",
+              "reason_code": "G3_TOO_SMALL",
+              "explanation": "G3 Too Small"
+            },
+            {
+              "label": "G4",
+              "reason_code": "G4_TOO_SMALL",
+              "explanation": "G4 Too Small"
+            },
+            {
+              "label": "G5",
+              "reason_code": "G5_PROTECTED",
+              "explanation": "G5 Protected"
+            },
+            {
+              "label": "G6",
+              "reason_code": "G6_OCCUPIED",
+              "explanation": "G6 Occupied"
+            },
+            {
+              "label": "G7",
+              "reason_code": "G7_CLEANING",
+              "explanation": "G7 Cleaning"
+            },
+            {
+              "label": "G8",
+              "reason_code": "G8_PROTECTED",
+              "explanation": "G8 Protected"
+            },
+            {
+              "label": "G9",
+              "reason_code": "G9_OCCUPIED",
+              "explanation": "G9 Occupied"
+            },
+            {
+              "label": "M1",
+              "reason_code": "M1_TOO_SMALL",
+              "explanation": "M1 Too Small"
+            },
+            {
+              "label": "M10",
+              "reason_code": "M10_OCCUPIED",
+              "explanation": "M10 Occupied"
+            }
+          ],
+          "confidence": "HIGH",
+          "reason_codes": [
+            "READY_COMPATIBLE"
+          ],
+          "plain_language_summary": "Current status: Ready now. Recommended table: M7. Ready now: M7 is compatible and clear of upcoming commitments.",
+          "next_review_at": "2027-01-09T14:01:00+00:00",
+          "quoted_wait": {
+            "low_minutes": 15,
+            "high_minutes": 25,
+            "quoted_at": "2027-01-09T13:36:00+00:00"
+          },
+          "queue_rank": 2,
+          "eligible_table_count": 6,
+          "estimated_next_opportunity": "G7",
+          "priority_class": "WAITING_WALKIN",
+          "priority_explanation": "Queue rank 2. No earlier compatible waiting party needs the next feasible table.",
+          "skip_count": 0,
+          "skip_reason": null,
+          "recommended_action": "SEAT_OR_OFFER",
+          "override_available": true,
+          "action": "SEAT_NOW",
+          "estimate_status": "ESTIMATED",
+          "explanation": "Ready now: M7 is compatible and clear of upcoming commitments."
+        },
+        "kavya_status": "OFFERED"
+      }
+    },
+    {
+      "step": 1,
+      "name": "Create or onboard a restaurant",
+      "expected": "Onboarding starts and live queue is blocked until activation",
+      "actual": "start=200 queue=409 code=ONBOARDING_INCOMPLETE",
+      "status": "PASS",
+      "evidence": {
+        "onboarding": {
+          "outlet_id": "a6d9a1e1-2282-4f4c-8ff9-f7666c197be0",
+          "slug": "audit-outlet-a6d9a1e1",
+          "accepts_live_reservations": false,
+          "current_step": 2
+        }
+      }
+    },
+    {
+      "step": 4,
+      "name": "Add staff memberships",
+      "expected": "Manager can list persisted staff memberships",
+      "actual": "status=200 count=15",
+      "status": "PASS",
+      "evidence": {
+        "keys": [
+          "staff",
+          "invitations",
+          "permission_matrix"
+        ]
+      }
+    },
+    {
+      "step": 8,
+      "name": "Create/list reservations",
+      "expected": "Host can list dinner reservations",
+      "actual": "status=200 count=10",
+      "status": "PASS",
+      "evidence": {
+        "first": {
+          "id": "35000000-0000-0000-0003-000000000002",
+          "reference_code": "BLR03-LATE1",
+          "guest_display_name": "Nikhil Kapoor",
+          "party_size": 4,
+          "source": "PHONE",
+          "status": "CONFIRMED",
+          "scheduled_start_utc": "2027-01-09T13:45:00+00:00",
+          "scheduled_end_utc": "2027-01-09T15:10:00+00:00",
+          "local_time_label": "7:15 pm",
+          "required_features": [],
+          "optional_preferences": [
+            "indoor"
+          ],
+          "service_notes": "Running 10 min behind",
+          "contact_value": "+91 98450 30002",
+          "assigned_table_labels": [
+            "M11"
+          ],
+          "late_minutes": 15,
+          "version": 1
+        }
+      }
+    },
+    {
+      "step": 8,
+      "name": "Create a reservation",
+      "expected": "Host booking succeeds or returns an explicit capacity conflict",
+      "actual": "status=201 body_keys=['id', 'reference_code', 'status', 'table_labels']",
+      "status": "PASS",
+      "evidence": {
+        "response": {
+          "id": "37e403b6-e79f-4c94-a062-46dee810f71f",
+          "reference_code": "BLR03-DA3AB7"
+        }
+      }
+    },
+    {
+      "step": 9,
+      "name": "Modify the reservation",
+      "expected": "Host can change party size on the newly created booking",
+      "actual": "status=200 party_size=3",
+      "status": "PASS",
+      "evidence": {
+        "response": {
+          "id": "37e403b6-e79f-4c94-a062-46dee810f71f",
+          "reference_code": "BLR03-DA3AB7",
+          "source": "PHONE",
+          "status": "CONFIRMED",
+          "party_size": 3,
+          "service_date": "2027-01-09",
+          "scheduled_start_utc": "2027-01-09T15:00:00+00:00",
+          "scheduled_end_utc": "2027-01-09T16:25:00+00:00",
+          "local_start": "2027-01-09T20:30:00+05:30",
+          "timezone": "Asia/Kolkata",
+          "hold_expires_at": null,
+          "required_features": [],
+          "optional_preferences": [],
+          "relaxed_preferences": [],
+          "service_notes": "Audit party size change",
+          "notes_acknowledged": false,
+          "needs_staff_review": false,
+          "review_reason": null,
+          "guest_display_name": "Audit Reservation",
+          "policy_snapshot": {
+            "version": 1,
+            "reset_minutes": 10,
+            "dining_minutes": 75,
+            "hold_ttl_seconds": 180,
+            "late_grace_minutes": 10,
+            "early_checkin_minutes": 15
+          },
+          "version": 2
+        }
+      }
+    },
+    {
+      "step": 10,
+      "name": "Add competing walk-ins",
+      "expected": "Both walk-ins join and receive current operational decisions",
+      "actual": "join6=201 join2=201 six=WAIT two=READY_NOW",
+      "status": "PASS",
+      "evidence": {
+        "six": {
+          "id": "bf0b4d66-6fdf-436c-83e2-a6a2ed416e03",
+          "reference_code": "Q03-64E865",
+          "guest_display_name": "Audit Six",
+          "party_size": 6,
+          "state": "WAITING",
+          "joined_at": "2027-01-09T14:00:00+00:00",
+          "joined_local": "7:30 pm",
+          "elapsed_wait_minutes": 0,
+          "required_features": [],
+          "optional_preferences": [],
+          "service_notes": null,
+          "wait_low_minutes": 30,
+          "wait_high_minutes": 45,
+          "quoted_wait_low_minutes": 30,
+          "quoted_wait_high_minutes": 45,
+          "quoted_at": "2027-01-09T14:00:00+00:00",
+          "estimate_status": "ESTIMATED",
+          "explanation": "Wait 30\u201345 min. Next projected compatible opening is M14.",
+          "reason_codes": [
+            "G1_TOO_SMALL",
+            "G10_PROTECTED",
+            "G2_TOO_SMALL",
+            "G3_TOO_SMALL",
+            "G4_TOO_SMALL",
+            "G5_TOO_SMALL",
+            "G6_TOO_SMALL",
+            "G7_TOO_SMALL",
+            "G8_TOO_SMALL",
+            "G9_TOO_SMALL",
+            "M1_TOO_SMALL",
+            "M10_TOO_SMALL",
+            "M11_TOO_SMALL",
+            "M12_PROTECTED",
+            "M14_OCCUPIED",
+            "M2_TOO_SMALL",
+            "M3_TOO_SMALL",
+            "M4_TOO_SMALL",
+            "M5_TOO_SMALL",
+            "M6_TOO_SMALL",
+            "M7_TOO_SMALL",
+            "M8_TOO_SMALL",
+            "M9_TOO_SMALL",
+            "P1_TOO_SMALL",
+            "P2_TOO_SMALL",
+            "P3_TOO_SMALL",
+            "P4_TOO_SMALL",
+            "P5_TOO_SMALL",
+            "P6_PROTECTED",
+            "R1_TOO_SMALL",
+            "R10_PROTECTED",
+            "R2_TOO_SMALL",
+            "R3_TOO_SMALL",
+            "R4_TOO_SMALL",
+            "R5_TOO_SMALL",
+            "R6_TOO_SMALL",
+            "R7_TOO_SMALL",
+            "R8_TOO_SMALL",
+            "R9_PROTECTED",
+            "G5_PROTECTED",
+            "M6_PROTECTED",
+            "M8_OCCUPIED",
+            "P3_PROTECTED",
+            "R4_OCCUPIED"
+          ],
+          "skip_count": 0,
+          "skip_reasons": [],
+          "review_reason": null,
+          "version": 1,
+          "offer": null,
+          "decision": {
+            "party_id": "bf0b4d66-6fdf-436c-83e2-a6a2ed416e03",
+            "outlet_id": "20000000-0000-0000-0000-000000000003",
+            "revision": 4,
+            "computed_at": "2027-01-09T14:00:00+00:00",
+            "valid_until": "2027-01-09T14:00:45+00:00",
+            "status": "WAIT",
+            "eligible_now": false,
+            "wait_low_minutes": 30,
+            "wait_high_minutes": 45,
+            "recommended_table_ids": [],
+            "recommended_table_labels": [],
+            "recommendations": [],
+            "alternatives": [
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000013"
+                ],
+                "labels": [
+                  "M13"
+                ],
+                "seats": 6,
+                "explanation": "M13: Party of 6 fits 6 seats. Available now.",
+                "rank": 1,
+                "combination": false
+              }
+            ],
+            "rejected": [
+              {
+                "label": "G1",
+                "reason_code": "G1_TOO_SMALL",
+                "explanation": "G1 Too Small"
+              },
+              {
+                "label": "G10",
+                "reason_code": "G10_PROTECTED",
+                "explanation": "G10 Protected"
+              },
+              {
+                "label": "G2",
+                "reason_code": "G2_TOO_SMALL",
+                "explanation": "G2 Too Small"
+              },
+              {
+                "label": "G3",
+                "reason_code": "G3_TOO_SMALL",
+                "explanation": "G3 Too Small"
+              },
+              {
+                "label": "G4",
+                "reason_code": "G4_TOO_SMALL",
+                "explanation": "G4 Too Small"
+              },
+              {
+                "label": "G5",
+                "reason_code": "G5_TOO_SMALL",
+                "explanation": "G5 Too Small"
+              },
+              {
+                "label": "G6",
+                "reason_code": "G6_TOO_SMALL",
+                "explanation": "G6 Too Small"
+              },
+              {
+                "label": "G7",
+                "reason_code": "G7_TOO_SMALL",
+                "explanation": "G7 Too Small"
+              },
+              {
+                "label": "G8",
+                "reason_code": "G8_TOO_SMALL",
+                "explanation": "G8 Too Small"
+              },
+              {
+                "label": "G9",
+                "reason_code": "G9_TOO_SMALL",
+                "explanation": "G9 Too Small"
+              },
+              {
+                "label": "M1",
+                "reason_code": "M1_TOO_SMALL",
+                "explanation": "M1 Too Small"
+              },
+              {
+                "label": "M10",
+                "reason_code": "M10_TOO_SMALL",
+                "explanation": "M10 Too Small"
+              }
+            ],
+            "confidence": "MEDIUM",
+            "reason_codes": [
+              "G1_TOO_SMALL",
+              "G10_PROTECTED",
+              "G2_TOO_SMALL",
+              "G3_TOO_SMALL",
+              "G4_TOO_SMALL",
+              "G5_TOO_SMALL",
+              "G6_TOO_SMALL",
+              "G7_TOO_SMALL",
+              "G8_TOO_SMALL",
+              "G9_TOO_SMALL",
+              "M1_TOO_SMALL",
+              "M10_TOO_SMALL",
+              "M11_TOO_SMALL",
+              "M12_PROTECTED",
+              "M14_OCCUPIED",
+              "M2_TOO_SMALL",
+              "M3_TOO_SMALL",
+              "M4_TOO_SMALL",
+              "M5_TOO_SMALL",
+              "M6_TOO_SMALL",
+              "M7_TOO_SMALL",
+              "M8_TOO_SMALL",
+              "M9_TOO_SMALL",
+              "P1_TOO_SMALL",
+              "P2_TOO_SMALL",
+              "P3_TOO_SMALL",
+              "P4_TOO_SMALL",
+              "P5_TOO_SMALL",
+              "P6_PROTECTED",
+              "R1_TOO_SMALL",
+              "R10_PROTECTED",
+              "R2_TOO_SMALL",
+              "R3_TOO_SMALL",
+              "R4_TOO_SMALL",
+              "R5_TOO_SMALL",
+              "R6_TOO_SMALL",
+              "R7_TOO_SMALL",
+              "R8_TOO_SMALL",
+              "R9_PROTECTED",
+              "G5_PROTECTED",
+              "M6_PROTECTED",
+              "M8_OCCUPIED",
+              "P3_PROTECTED",
+              "R4_OCCUPIED"
+            ],
+            "plain_language_summary": "Current status: Wait 30\u201345 min. Wait 30\u201345 min. Next projected compatible opening is M14.",
+            "next_review_at": "2027-01-09T14:01:00+00:00",
+            "quoted_wait": {
+              "low_minutes": 30,
+              "high_minutes": 45,
+              "quoted_at": "2027-01-09T14:00:00+00:00"
+            },
+            "queue_rank": 5,
+            "eligible_table_count": 1,
+            "estimated_next_opportunity": "M14",
+            "priority_class": "WAITING_WALKIN",
+            "priority_explanation": "Queue rank 5. Compatible FIFO: 3 earlier waiting parties keep priority for tables they can use.",
+            "skip_count": 0,
+            "skip_reason": null,
+            "recommended_action": "KEEP_WAITING",
+            "override_available": true,
+            "action": "WAIT",
+            "estimate_status": "ESTIMATED",
+            "explanation": "Wait 30\u201345 min. Next projected compatible opening is M14."
+          },
+          "queue_rank": 5,
+          "priority_class": "WAITING_WALKIN",
+          "priority_explanation": "Queue rank 5. Compatible FIFO: 3 earlier waiting parties keep priority for tables they can use.",
+          "recommended_table_ids": [],
+          "recommended_table_labels": [],
+          "current_status": "WAIT"
+        },
+        "two": {
+          "id": "168f90cb-3726-415f-87e7-16a950aa3b00",
+          "reference_code": "Q03-5AEF31",
+          "guest_display_name": "Audit Two",
+          "party_size": 2,
+          "state": "WAITING",
+          "joined_at": "2027-01-09T14:00:00+00:00",
+          "joined_local": "7:30 pm",
+          "elapsed_wait_minutes": 0,
+          "required_features": [],
+          "optional_preferences": [],
+          "service_notes": null,
+          "wait_low_minutes": 0,
+          "wait_high_minutes": 0,
+          "quoted_wait_low_minutes": 0,
+          "quoted_wait_high_minutes": 0,
+          "quoted_at": "2027-01-09T14:00:00+00:00",
+          "estimate_status": "ESTIMATED",
+          "explanation": "Ready now: P2 is compatible and clear of upcoming commitments.",
+          "reason_codes": [
+            "READY_COMPATIBLE"
+          ],
+          "skip_count": 0,
+          "skip_reasons": [],
+          "review_reason": null,
+          "version": 1,
+          "offer": null,
+          "decision": {
+            "party_id": "168f90cb-3726-415f-87e7-16a950aa3b00",
+            "outlet_id": "20000000-0000-0000-0000-000000000003",
+            "revision": 4,
+            "computed_at": "2027-01-09T14:00:00+00:00",
+            "valid_until": "2027-01-09T14:00:45+00:00",
+            "status": "READY_NOW",
+            "eligible_now": true,
+            "wait_low_minutes": 0,
+            "wait_high_minutes": 0,
+            "recommended_table_ids": [
+              "33000000-0000-0000-0003-000000000036"
+            ],
+            "recommended_table_labels": [
+              "P2"
+            ],
+            "recommendations": [
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000036"
+                ],
+                "labels": [
+                  "P2"
+                ],
+                "seats": 2,
+                "explanation": "P2: Party of 2 fits 2 seats. Available now.",
+                "rank": 1,
+                "combination": false
+              }
+            ],
+            "alternatives": [
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000025"
+                ],
+                "labels": [
+                  "G1"
+                ],
+                "seats": 2,
+                "explanation": "G1: Party of 2 fits 2 seats. Available now.",
+                "rank": 2,
+                "combination": false
+              },
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000027"
+                ],
+                "labels": [
+                  "G3"
+                ],
+                "seats": 2,
+                "explanation": "G3: Party of 2 fits 2 seats. Available now.",
+                "rank": 3,
+                "combination": false
+              },
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000028"
+                ],
+                "labels": [
+                  "G4"
+                ],
+                "seats": 2,
+                "explanation": "G4: Party of 2 fits 2 seats. Available now.",
+                "rank": 4,
+                "combination": false
+              }
+            ],
+            "rejected": [
+              {
+                "label": "G10",
+                "reason_code": "G10_PROTECTED",
+                "explanation": "G10 Protected"
+              },
+              {
+                "label": "G2",
+                "reason_code": "G2_OCCUPIED",
+                "explanation": "G2 Occupied"
+              },
+              {
+                "label": "G5",
+                "reason_code": "G5_PROTECTED",
+                "explanation": "G5 Protected"
+              },
+              {
+                "label": "G6",
+                "reason_code": "G6_OCCUPIED",
+                "explanation": "G6 Occupied"
+              },
+              {
+                "label": "G7",
+                "reason_code": "G7_CLEANING",
+                "explanation": "G7 Cleaning"
+              },
+              {
+                "label": "G8",
+                "reason_code": "G8_PROTECTED",
+                "explanation": "G8 Protected"
+              },
+              {
+                "label": "G9",
+                "reason_code": "G9_OCCUPIED",
+                "explanation": "G9 Occupied"
+              },
+              {
+                "label": "M1",
+                "reason_code": "M1_OCCUPIED",
+                "explanation": "M1 Occupied"
+              },
+              {
+                "label": "M10",
+                "reason_code": "M10_OCCUPIED",
+                "explanation": "M10 Occupied"
+              },
+              {
+                "label": "M11",
+                "reason_code": "M11_PROTECTED",
+                "explanation": "M11 Protected"
+              },
+              {
+                "label": "M12",
+                "reason_code": "M12_PROTECTED",
+                "explanation": "M12 Protected"
+              },
+              {
+                "label": "M14",
+                "reason_code": "M14_OCCUPIED",
+                "explanation": "M14 Occupied"
+              }
+            ],
+            "confidence": "HIGH",
+            "reason_codes": [
+              "READY_COMPATIBLE"
+            ],
+            "plain_language_summary": "Current status: Ready now. Recommended table: P2. Ready now: P2 is compatible and clear of upcoming commitments.",
+            "next_review_at": "2027-01-09T14:01:00+00:00",
+            "quoted_wait": {
+              "low_minutes": 0,
+              "high_minutes": 0,
+              "quoted_at": "2027-01-09T14:00:00+00:00"
+            },
+            "queue_rank": 6,
+            "eligible_table_count": 12,
+            "estimated_next_opportunity": "G3",
+            "priority_class": "WAITING_WALKIN",
+            "priority_explanation": "Queue rank 6. Compatible FIFO: 4 earlier waiting parties keep priority for tables they can use.",
+            "skip_count": 0,
+            "skip_reason": null,
+            "recommended_action": "SEAT_OR_OFFER",
+            "override_available": true,
+            "action": "SEAT_NOW",
+            "estimate_status": "ESTIMATED",
+            "explanation": "Ready now: P2 is compatible and clear of upcoming commitments."
+          },
+          "queue_rank": 6,
+          "priority_class": "WAITING_WALKIN",
+          "priority_explanation": "Queue rank 6. Compatible FIFO: 4 earlier waiting parties keep priority for tables they can use.",
+          "recommended_table_ids": [
+            "33000000-0000-0000-0003-000000000036"
+          ],
+          "recommended_table_labels": [
+            "P2"
+          ],
+          "current_status": "READY_NOW"
+        }
+      }
+    },
+    {
+      "step": 12,
+      "name": "Compatible smaller party may use otherwise unusable capacity",
+      "expected": "A later two-top can be ready when the earlier six-top has no feasible table",
+      "actual": "six=WAIT two=READY_NOW two_rank=6 two_reason=Ready now: P2 is compatible and clear of upcoming commitments.",
+      "status": "PASS",
+      "evidence": {
+        "six": {
+          "id": "bf0b4d66-6fdf-436c-83e2-a6a2ed416e03",
+          "reference_code": "Q03-64E865",
+          "guest_display_name": "Audit Six",
+          "party_size": 6,
+          "state": "WAITING",
+          "joined_at": "2027-01-09T14:00:00+00:00",
+          "joined_local": "7:30 pm",
+          "elapsed_wait_minutes": 0,
+          "required_features": [],
+          "optional_preferences": [],
+          "service_notes": null,
+          "wait_low_minutes": 30,
+          "wait_high_minutes": 45,
+          "quoted_wait_low_minutes": 30,
+          "quoted_wait_high_minutes": 45,
+          "quoted_at": "2027-01-09T14:00:00+00:00",
+          "estimate_status": "ESTIMATED",
+          "explanation": "Wait 30\u201345 min. Next projected compatible opening is M14.",
+          "reason_codes": [
+            "G1_TOO_SMALL",
+            "G10_PROTECTED",
+            "G2_TOO_SMALL",
+            "G3_TOO_SMALL",
+            "G4_TOO_SMALL",
+            "G5_TOO_SMALL",
+            "G6_TOO_SMALL",
+            "G7_TOO_SMALL",
+            "G8_TOO_SMALL",
+            "G9_TOO_SMALL",
+            "M1_TOO_SMALL",
+            "M10_TOO_SMALL",
+            "M11_TOO_SMALL",
+            "M12_PROTECTED",
+            "M14_OCCUPIED",
+            "M2_TOO_SMALL",
+            "M3_TOO_SMALL",
+            "M4_TOO_SMALL",
+            "M5_TOO_SMALL",
+            "M6_TOO_SMALL",
+            "M7_TOO_SMALL",
+            "M8_TOO_SMALL",
+            "M9_TOO_SMALL",
+            "P1_TOO_SMALL",
+            "P2_TOO_SMALL",
+            "P3_TOO_SMALL",
+            "P4_TOO_SMALL",
+            "P5_TOO_SMALL",
+            "P6_PROTECTED",
+            "R1_TOO_SMALL",
+            "R10_PROTECTED",
+            "R2_TOO_SMALL",
+            "R3_TOO_SMALL",
+            "R4_TOO_SMALL",
+            "R5_TOO_SMALL",
+            "R6_TOO_SMALL",
+            "R7_TOO_SMALL",
+            "R8_TOO_SMALL",
+            "R9_PROTECTED",
+            "G5_PROTECTED",
+            "M6_PROTECTED",
+            "M8_OCCUPIED",
+            "P3_PROTECTED",
+            "R4_OCCUPIED"
+          ],
+          "skip_count": 0,
+          "skip_reasons": [],
+          "review_reason": null,
+          "version": 1,
+          "offer": null,
+          "decision": {
+            "party_id": "bf0b4d66-6fdf-436c-83e2-a6a2ed416e03",
+            "outlet_id": "20000000-0000-0000-0000-000000000003",
+            "revision": 4,
+            "computed_at": "2027-01-09T14:00:00+00:00",
+            "valid_until": "2027-01-09T14:00:45+00:00",
+            "status": "WAIT",
+            "eligible_now": false,
+            "wait_low_minutes": 30,
+            "wait_high_minutes": 45,
+            "recommended_table_ids": [],
+            "recommended_table_labels": [],
+            "recommendations": [],
+            "alternatives": [
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000013"
+                ],
+                "labels": [
+                  "M13"
+                ],
+                "seats": 6,
+                "explanation": "M13: Party of 6 fits 6 seats. Available now.",
+                "rank": 1,
+                "combination": false
+              }
+            ],
+            "rejected": [
+              {
+                "label": "G1",
+                "reason_code": "G1_TOO_SMALL",
+                "explanation": "G1 Too Small"
+              },
+              {
+                "label": "G10",
+                "reason_code": "G10_PROTECTED",
+                "explanation": "G10 Protected"
+              },
+              {
+                "label": "G2",
+                "reason_code": "G2_TOO_SMALL",
+                "explanation": "G2 Too Small"
+              },
+              {
+                "label": "G3",
+                "reason_code": "G3_TOO_SMALL",
+                "explanation": "G3 Too Small"
+              },
+              {
+                "label": "G4",
+                "reason_code": "G4_TOO_SMALL",
+                "explanation": "G4 Too Small"
+              },
+              {
+                "label": "G5",
+                "reason_code": "G5_TOO_SMALL",
+                "explanation": "G5 Too Small"
+              },
+              {
+                "label": "G6",
+                "reason_code": "G6_TOO_SMALL",
+                "explanation": "G6 Too Small"
+              },
+              {
+                "label": "G7",
+                "reason_code": "G7_TOO_SMALL",
+                "explanation": "G7 Too Small"
+              },
+              {
+                "label": "G8",
+                "reason_code": "G8_TOO_SMALL",
+                "explanation": "G8 Too Small"
+              },
+              {
+                "label": "G9",
+                "reason_code": "G9_TOO_SMALL",
+                "explanation": "G9 Too Small"
+              },
+              {
+                "label": "M1",
+                "reason_code": "M1_TOO_SMALL",
+                "explanation": "M1 Too Small"
+              },
+              {
+                "label": "M10",
+                "reason_code": "M10_TOO_SMALL",
+                "explanation": "M10 Too Small"
+              }
+            ],
+            "confidence": "MEDIUM",
+            "reason_codes": [
+              "G1_TOO_SMALL",
+              "G10_PROTECTED",
+              "G2_TOO_SMALL",
+              "G3_TOO_SMALL",
+              "G4_TOO_SMALL",
+              "G5_TOO_SMALL",
+              "G6_TOO_SMALL",
+              "G7_TOO_SMALL",
+              "G8_TOO_SMALL",
+              "G9_TOO_SMALL",
+              "M1_TOO_SMALL",
+              "M10_TOO_SMALL",
+              "M11_TOO_SMALL",
+              "M12_PROTECTED",
+              "M14_OCCUPIED",
+              "M2_TOO_SMALL",
+              "M3_TOO_SMALL",
+              "M4_TOO_SMALL",
+              "M5_TOO_SMALL",
+              "M6_TOO_SMALL",
+              "M7_TOO_SMALL",
+              "M8_TOO_SMALL",
+              "M9_TOO_SMALL",
+              "P1_TOO_SMALL",
+              "P2_TOO_SMALL",
+              "P3_TOO_SMALL",
+              "P4_TOO_SMALL",
+              "P5_TOO_SMALL",
+              "P6_PROTECTED",
+              "R1_TOO_SMALL",
+              "R10_PROTECTED",
+              "R2_TOO_SMALL",
+              "R3_TOO_SMALL",
+              "R4_TOO_SMALL",
+              "R5_TOO_SMALL",
+              "R6_TOO_SMALL",
+              "R7_TOO_SMALL",
+              "R8_TOO_SMALL",
+              "R9_PROTECTED",
+              "G5_PROTECTED",
+              "M6_PROTECTED",
+              "M8_OCCUPIED",
+              "P3_PROTECTED",
+              "R4_OCCUPIED"
+            ],
+            "plain_language_summary": "Current status: Wait 30\u201345 min. Wait 30\u201345 min. Next projected compatible opening is M14.",
+            "next_review_at": "2027-01-09T14:01:00+00:00",
+            "quoted_wait": {
+              "low_minutes": 30,
+              "high_minutes": 45,
+              "quoted_at": "2027-01-09T14:00:00+00:00"
+            },
+            "queue_rank": 5,
+            "eligible_table_count": 1,
+            "estimated_next_opportunity": "M14",
+            "priority_class": "WAITING_WALKIN",
+            "priority_explanation": "Queue rank 5. Compatible FIFO: 3 earlier waiting parties keep priority for tables they can use.",
+            "skip_count": 0,
+            "skip_reason": null,
+            "recommended_action": "KEEP_WAITING",
+            "override_available": true,
+            "action": "WAIT",
+            "estimate_status": "ESTIMATED",
+            "explanation": "Wait 30\u201345 min. Next projected compatible opening is M14."
+          },
+          "queue_rank": 5,
+          "priority_class": "WAITING_WALKIN",
+          "priority_explanation": "Queue rank 5. Compatible FIFO: 3 earlier waiting parties keep priority for tables they can use.",
+          "recommended_table_ids": [],
+          "recommended_table_labels": [],
+          "current_status": "WAIT"
+        },
+        "two": {
+          "id": "168f90cb-3726-415f-87e7-16a950aa3b00",
+          "reference_code": "Q03-5AEF31",
+          "guest_display_name": "Audit Two",
+          "party_size": 2,
+          "state": "WAITING",
+          "joined_at": "2027-01-09T14:00:00+00:00",
+          "joined_local": "7:30 pm",
+          "elapsed_wait_minutes": 0,
+          "required_features": [],
+          "optional_preferences": [],
+          "service_notes": null,
+          "wait_low_minutes": 0,
+          "wait_high_minutes": 0,
+          "quoted_wait_low_minutes": 0,
+          "quoted_wait_high_minutes": 0,
+          "quoted_at": "2027-01-09T14:00:00+00:00",
+          "estimate_status": "ESTIMATED",
+          "explanation": "Ready now: P2 is compatible and clear of upcoming commitments.",
+          "reason_codes": [
+            "READY_COMPATIBLE"
+          ],
+          "skip_count": 0,
+          "skip_reasons": [],
+          "review_reason": null,
+          "version": 1,
+          "offer": null,
+          "decision": {
+            "party_id": "168f90cb-3726-415f-87e7-16a950aa3b00",
+            "outlet_id": "20000000-0000-0000-0000-000000000003",
+            "revision": 4,
+            "computed_at": "2027-01-09T14:00:00+00:00",
+            "valid_until": "2027-01-09T14:00:45+00:00",
+            "status": "READY_NOW",
+            "eligible_now": true,
+            "wait_low_minutes": 0,
+            "wait_high_minutes": 0,
+            "recommended_table_ids": [
+              "33000000-0000-0000-0003-000000000036"
+            ],
+            "recommended_table_labels": [
+              "P2"
+            ],
+            "recommendations": [
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000036"
+                ],
+                "labels": [
+                  "P2"
+                ],
+                "seats": 2,
+                "explanation": "P2: Party of 2 fits 2 seats. Available now.",
+                "rank": 1,
+                "combination": false
+              }
+            ],
+            "alternatives": [
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000025"
+                ],
+                "labels": [
+                  "G1"
+                ],
+                "seats": 2,
+                "explanation": "G1: Party of 2 fits 2 seats. Available now.",
+                "rank": 2,
+                "combination": false
+              },
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000027"
+                ],
+                "labels": [
+                  "G3"
+                ],
+                "seats": 2,
+                "explanation": "G3: Party of 2 fits 2 seats. Available now.",
+                "rank": 3,
+                "combination": false
+              },
+              {
+                "table_ids": [
+                  "33000000-0000-0000-0003-000000000028"
+                ],
+                "labels": [
+                  "G4"
+                ],
+                "seats": 2,
+                "explanation": "G4: Party of 2 fits 2 seats. Available now.",
+                "rank": 4,
+                "combination": false
+              }
+            ],
+            "rejected": [
+              {
+                "label": "G10",
+                "reason_code": "G10_PROTECTED",
+                "explanation": "G10 Protected"
+              },
+              {
+                "label": "G2",
+                "reason_code": "G2_OCCUPIED",
+                "explanation": "G2 Occupied"
+              },
+              {
+                "label": "G5",
+                "reason_code": "G5_PROTECTED",
+                "explanation": "G5 Protected"
+              },
+              {
+                "label": "G6",
+                "reason_code": "G6_OCCUPIED",
+                "explanation": "G6 Occupied"
+              },
+              {
+                "label": "G7",
+                "reason_code": "G7_CLEANING",
+                "explanation": "G7 Cleaning"
+              },
+              {
+                "label": "G8",
+                "reason_code": "G8_PROTECTED",
+                "explanation": "G8 Protected"
+              },
+              {
+                "label": "G9",
+                "reason_code": "G9_OCCUPIED",
+                "explanation": "G9 Occupied"
+              },
+              {
+                "label": "M1",
+                "reason_code": "M1_OCCUPIED",
+                "explanation": "M1 Occupied"
+              },
+              {
+                "label": "M10",
+                "reason_code": "M10_OCCUPIED",
+                "explanation": "M10 Occupied"
+              },
+              {
+                "label": "M11",
+                "reason_code": "M11_PROTECTED",
+                "explanation": "M11 Protected"
+              },
+              {
+                "label": "M12",
+                "reason_code": "M12_PROTECTED",
+                "explanation": "M12 Protected"
+              },
+              {
+                "label": "M14",
+                "reason_code": "M14_OCCUPIED",
+                "explanation": "M14 Occupied"
+              }
+            ],
+            "confidence": "HIGH",
+            "reason_codes": [
+              "READY_COMPATIBLE"
+            ],
+            "plain_language_summary": "Current status: Ready now. Recommended table: P2. Ready now: P2 is compatible and clear of upcoming commitments.",
+            "next_review_at": "2027-01-09T14:01:00+00:00",
+            "quoted_wait": {
+              "low_minutes": 0,
+              "high_minutes": 0,
+              "quoted_at": "2027-01-09T14:00:00+00:00"
+            },
+            "queue_rank": 6,
+            "eligible_table_count": 12,
+            "estimated_next_opportunity": "G3",
+            "priority_class": "WAITING_WALKIN",
+            "priority_explanation": "Queue rank 6. Compatible FIFO: 4 earlier waiting parties keep priority for tables they can use.",
+            "skip_count": 0,
+            "skip_reason": null,
+            "recommended_action": "SEAT_OR_OFFER",
+            "override_available": true,
+            "action": "SEAT_NOW",
+            "estimate_status": "ESTIMATED",
+            "explanation": "Ready now: P2 is compatible and clear of upcoming commitments."
+          },
+          "queue_rank": 6,
+          "priority_class": "WAITING_WALKIN",
+          "priority_explanation": "Queue rank 6. Compatible FIFO: 4 earlier waiting parties keep priority for tables they can use.",
+          "recommended_table_ids": [
+            "33000000-0000-0000-0003-000000000036"
+          ],
+          "recommended_table_labels": [
+            "P2"
+          ],
+          "current_status": "READY_NOW"
+        }
+      }
+    },
+    {
+      "step": 15,
+      "name": "Issue and withdraw an offer",
+      "expected": "Withdrawn offer releases inventory and returns Meera to waiting",
+      "actual": "offer=201 withdraw=200 requeue=200 state=WAITING M7=READY",
+      "status": "PASS",
+      "evidence": {
+        "offer": {
+          "ok": true
+        },
+        "withdraw": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "step": 19,
+      "name": "Seat a combined-table party",
+      "expected": "Approved combination seats one visit across member tables",
+      "actual": "status=201 labels=['M8', 'M9'] visits=['2a4aeebc-b1eb-4bcf-a02f-17e5ddf28531']",
+      "status": "PASS",
+      "evidence": {
+        "combo": {
+          "visit_ref": "C-BLR03-26CA0C"
+        }
+      }
+    },
+    {
+      "step": 20,
+      "name": "Move/depart one combination component",
+      "expected": "Visit remains open while another component is still dining",
+      "actual": "depart=200 still_occupied=['M9']",
+      "status": "PASS",
+      "evidence": {}
+    },
+    {
+      "step": 21,
+      "name": "Update meal stages from a server device",
+      "expected": "Server can update meal stage",
+      "actual": "status=200 table=M1",
+      "status": "PASS",
+      "evidence": {
+        "response": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "step": 22,
+      "name": "Request payment",
+      "expected": "Server can mark payment without releasing the table",
+      "actual": "status=200",
+      "status": "PASS",
+      "evidence": {
+        "response": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "step": 22,
+      "name": "Payment does not release the table",
+      "expected": "Table remains occupied after payment is requested",
+      "actual": "state=OCCUPIED stage=PAYMENT",
+      "status": "PASS",
+      "evidence": {}
+    },
+    {
+      "step": 24,
+      "name": "Clean and reset tables",
+      "expected": "Departure then cleaner reset returns the table to ready",
+      "actual": "depart=200 reset=200 state=READY",
+      "status": "PASS",
+      "evidence": {
+        "reset": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "step": 25,
+      "name": "Verify cleaner permission boundaries",
+      "expected": "Cleaner cannot seat a walk-in",
+      "actual": "status=403",
+      "status": "PASS",
+      "evidence": {
+        "response": {
+          "error": {
+            "code": "FORBIDDEN",
+            "message": "Requires role host or higher.",
+            "details": {},
+            "correlation_id": "acd3163a-3839-47a4-9e6a-08a33848ee3d"
+          }
+        }
+      }
+    },
+    {
+      "step": 26,
+      "name": "Sign in as captain",
+      "expected": "Captain can read the floor and cannot publish a layout",
+      "actual": "floor=200 publish=404",
+      "status": "PASS",
+      "evidence": {
+        "publish": {
+          "detail": "Not Found"
+        }
+      }
+    },
+    {
+      "step": 28,
+      "name": "Verify demand heatmap occupancy",
+      "expected": "Forecast occupancy matches live seated covers and carries forward",
+      "actual": "status=200 mode=BOOKED_ONLY occ={'occupied_covers': 48, 'occupied_tables': 13, 'cleaning_tables': 4, 'closed_tables': 0, 'available_tables': 23}",
+      "status": "PASS",
+      "evidence": {
+        "first_bucket": {
+          "bucket_start_utc": "2027-01-09T14:00:00+00:00",
+          "booked_covers": 4,
+          "expected_walkin_covers": 0.0,
+          "expected_arrivals": 4.0,
+          "predicted_demand": 4.0,
+          "projected_seated_covers": 52,
+          "occupied_covers": 52,
+          "guests_expected_to_leave": 0,
+          "newly_seated": 4,
+          "tables_undergoing_reset": 4,
+          "available_physical_tables": 23,
+          "available_operational_capacity": 94,
+          "unmet_demand": 0.0,
+          "capacity": 150,
+          "dining_minutes": 55,
+          "reset_minutes": 10,
+          "local_label": "19:30"
+        }
+      }
+    },
+    {
+      "step": 29,
+      "name": "Review staffing recommendations",
+      "expected": "Manager coordination payload includes live coverage",
+      "actual": "status=200 moves=1",
+      "status": "PASS",
+      "evidence": {
+        "proposed": {
+          "from_section": "PRIVATE",
+          "to_section": "MAIN",
+          "count": 1,
+          "source_remaining_assigned": 1,
+          "source_required": 1,
+          "reason": "MAIN needs 3 servers (16 pts / 6 budget); PRIVATE retains safe coverage."
+        }
+      }
+    },
+    {
+      "step": 30,
+      "name": "Apply an authorised staff transfer",
+      "expected": "Manager can apply a currently proposed transfer or the live snapshot has no eligible move",
+      "actual": "status=200 move={'from_section': 'PRIVATE', 'to_section': 'MAIN', 'count': 1, 'source_remaining_assigned': 1, 'source_required': 1, 'reason': 'MAIN needs 3 servers (16 pts / 6 budget); PRIVATE retains safe coverage.'}",
+      "status": "PASS",
+      "evidence": {
+        "response": {
+          "ok": 200
+        }
+      }
+    },
+    {
+      "step": 30,
+      "name": "Integration health honesty",
+      "expected": "Simulated partners are not shown as connected",
+      "actual": "status=200 connected_simulated=[]",
+      "status": "PASS",
+      "evidence": {
+        "integrations": [
+          {
+            "name": "WhatsApp",
+            "state": "SIMULATED",
+            "mode": "fake"
+          },
+          {
+            "name": "Gemini",
+            "state": "DEGRADED",
+            "mode": "configured-unverified"
+          },
+          {
+            "name": "Swiggy Dineout",
+            "state": "SIMULATED",
+            "mode": "fake"
+          },
+          {
+            "name": "Zomato",
+            "state": "SIMULATED",
+            "mode": "fake"
+          },
+          {
+            "name": "District",
+            "state": "SIMULATED",
+            "mode": "fake"
+          }
+        ]
+      }
+    },
+    {
+      "step": 36,
+      "name": "Verify outlet isolation",
+      "expected": "BLR-03 host cannot read BLR-01 floor",
+      "actual": "status=403",
+      "status": "PASS",
+      "evidence": {
+        "response": {
+          "error": {
+            "code": "FORBIDDEN",
+            "message": "No active membership for this outlet.",
+            "details": {},
+            "correlation_id": "60559d63-5b47-4a0b-8dd3-27fbc1881e1e"
+          }
+        }
+      }
+    },
+    {
+      "step": 7,
+      "name": "Password staff login",
+      "expected": "Named host can sign in with the local password credential",
+      "actual": "status=200",
+      "status": "PASS",
+      "evidence": {
+        "role": "host",
+        "user_id": "blr03-host"
+      }
+    },
+    {
+      "step": 38,
+      "name": "Review the owner's operational metrics",
+      "expected": "Owner report returns live operational metrics",
+      "actual": "status=200",
+      "status": "PASS",
+      "evidence": {
+        "keys": [
+          "outlet",
+          "service_date",
+          "shift",
+          "section_filter",
+          "period_local",
+          "as_of_utc",
+          "metrics",
+          "channel_breakdown",
+          "missing_events"
+        ]
+      }
+    },
+    {
+      "step": 40,
+      "name": "Reconcile floor state and stale claims",
+      "expected": "Integrity report shows zero overlapping claims and duplicate live sessions",
+      "actual": "status=200 overlapping=[] dup=[]",
+      "status": "PASS",
+      "evidence": {
+        "report": {
+          "outlet_id": "20000000-0000-0000-0000-000000000003",
+          "overlapping_active_claims": [],
+          "duplicate_live_sessions": [],
+          "stranded_offers": [],
+          "stale_active_hold_or_offer_claims": [],
+          "ok": true,
+          "repair": "Read-only. Use dry-run repair procedures; this report never mutates data."
+        }
+      }
+    }
+  ],
+  "passed": 26,
+  "failed": 0,
+  "note": "API workflow audit. Browser screenshots are stored separately under qa/r7/SCREENSHOTS."
+}

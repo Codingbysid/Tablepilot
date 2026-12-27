@@ -1,0 +1,19 @@
+category,suite,test_name,status,duration_or_metric,notes
+static_backend,ruff,apps/api ruff check .,PASS,0 errors,this R7 pass
+static_backend,mypy,apps/api mypy app,PASS,62 source files,0 issues
+static_frontend,eslint,apps/web npm run lint --max-warnings=0,PASS,0 warnings,this R7 pass
+static_frontend,tsc,apps/web npm run typecheck,PASS,0 errors,this R7 pass
+build_frontend,next build,Next.js 15.5.31 production build,PASS,compiled successfully,floor=16.8kB
+migration,alembic,demo DB current,PASS,009_r7_restaurant_intelligence,head
+pytest,full suite,apps/api pytest -q ../../tests,PASS,103/103 in 136.54s,includes R6.1 baseline plus R7 tests
+pytest,test_r1_r6_integration_audit.py,BLR-03 dinner 18:00-23:00,PASS,rev=71 events=71,combo_seated=1 queue_skipped=5 cleaning_tasks_completed=6; 0 overlaps 0 dup sessions 0 stale claims 0 RLS leaks
+playwright,chromium,regression excluding capture specs,PASS,12/12 in 46.4s,includes r7_wait_consistency
+playwright,firefox,regression excluding capture specs,PASS,12/12,Retry sync recovery passed after wait
+playwright,webkit,regression excluding capture specs,PASS,12/12,this R7 pass
+playwright,chromium+firefox+webkit,e2e/r1_r6_final_audit.spec.ts,PASS,3/3,original 12-screenshot audit spec
+audit,qa/r7/SIMULATIONS/r7_workflow_audit.py,independent API workflow,PASS,26/26,after booking payload and MAIN server table fixes
+load,tests/load/pilot_acceptance.py,90s smoke 20 rps / 5 wps,PASS,read p95=413.18 write p95=553.94,dropped=0 timeouts=0
+load,tests/load/pilot_acceptance.py,15 min 20 rps / 5 wps,PARTIAL,read p95=665.16 write p95=1195.5,scheduled 17900/4475 completed; dropped=0 timeouts=0; p95 targets missed
+sse,tests/load/multi_instance_sse.py,two API instances,PASS,second_client_visible_ms=57.45,seat 201; cross-outlet 403; sse_event_ms=0.0 because event arrived before HTTP returned
+benchmark,tests/benchmarks/r7_allocation_benchmark.py,seed 7 fixture comparison,PASS,r7_runtime_ms=0.475,r61_immediately_feasible=3 compatible_fifo_ready=1 r7_ready_now=1; not live-restaurant evidence
+forecast,tests/benchmarks/r7_forecast_validation.py,demo DB chronological split,UNVERIFIED,observations=1 mode=COLD_START,insufficient history for MAE/WAPE
