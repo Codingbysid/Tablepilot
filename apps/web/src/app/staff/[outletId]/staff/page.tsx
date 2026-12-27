@@ -27,8 +27,14 @@ interface ForecastStaffing {
       count: number;
       reason: string;
     }[];
+    uncovered_positions: {
+      section_code: string;
+      uncovered_count: number;
+      reason: string;
+    }[];
     total_uncovered: number;
   };
+  decisions?: { id: string; decision: string; reason: string; decided_by: string; decided_at: string }[];
 }
 
 export default function StaffWorkloadPage() {
@@ -38,6 +44,8 @@ export default function StaffWorkloadPage() {
   const [snapshot, setSnapshot] = useState<FloorSnapshot | null>(null);
   const [staffingData, setStaffingData] = useState<ForecastStaffing | null>(null);
   const [syncState, setSyncState] = useState<SyncState>("polling");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -51,6 +59,7 @@ export default function StaffWorkloadPage() {
       const sdate = fl.data.current_shift?.service_date || new Date().toISOString().slice(0, 10);
       const fc = await apiFetch<ForecastStaffing>(`/outlets/${outletId}/forecast?date=${sdate}`);
       setStaffingData(fc.data);
+      setLastSyncedAt(new Date().toISOString());
       setErrorMsg(null);
     } catch (err) {
       setSyncState("stale");
@@ -68,6 +77,7 @@ export default function StaffWorkloadPage() {
 
   const recordDecision = async (decision: "ACCEPTED" | "DISMISSED") => {
     if (!staffingData) return;
+    setBusy(true);
     setErrorMsg(null);
     try {
       await apiFetch(`/outlets/${outletId}/staffing-decisions`, {
@@ -83,6 +93,8 @@ export default function StaffWorkloadPage() {
       await load();
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not record decision.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -96,6 +108,7 @@ export default function StaffWorkloadPage() {
       localTimeIso={snapshot?.as_of_utc || null}
       shiftName={snapshot?.current_shift?.name || "Dinner"}
       syncState={syncState}
+      lastSyncedAt={lastSyncedAt}
       onRetry={() => void load()}
       alerts={snapshot?.alerts || []}
       demoFeaturesEnabled={Boolean(snapshot?.demo_features_enabled)}
@@ -147,14 +160,48 @@ export default function StaffWorkloadPage() {
                 </div>
               ))
             )}
+            {(staffingData?.staffing.uncovered_positions?.length || 0) > 0 && (
+              <div className="space-y-2 border-t border-tp-border pt-3">
+                <h3 className="text-xs font-semibold text-red-900">Uncovered Positions</h3>
+                {staffingData?.staffing.uncovered_positions.map((u, i) => (
+                  <div key={i} className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+                    <strong>{u.section_code}</strong>: {u.uncovered_count} uncovered — {u.reason}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex gap-2 pt-1">
-              <ActionButton variant="primary" size="sm" onClick={() => void recordDecision("ACCEPTED")}>
+              <ActionButton
+                variant="primary"
+                size="sm"
+                disabled={busy || syncState === "stale"}
+                loading={busy}
+                onClick={() => void recordDecision("ACCEPTED")}
+              >
                 Accept Recommendation
               </ActionButton>
-              <ActionButton variant="secondary" size="sm" onClick={() => void recordDecision("DISMISSED")}>
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                disabled={busy || syncState === "stale"}
+                loading={busy}
+                onClick={() => void recordDecision("DISMISSED")}
+              >
                 Dismiss Recommendation
               </ActionButton>
             </div>
+            {(staffingData?.decisions?.length || 0) > 0 && (
+              <div className="space-y-1 border-t border-tp-border pt-3">
+                <h3 className="text-xs font-semibold text-tp-ink">Recent Decisions</h3>
+                <ul className="space-y-1 text-xs text-tp-muted">
+                  {staffingData?.decisions?.slice(0, 5).map((d) => (
+                    <li key={d.id}>
+                      <strong className="text-tp-ink">{d.decision}</strong> — {d.reason} ({d.decided_by})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         </div>
       )}

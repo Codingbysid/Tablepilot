@@ -7,13 +7,15 @@ import { apiFetch } from "@/lib/api";
 import { defaultRouteForRole, type MemberOutlet, type StaffRole } from "@/lib/workspaceTypes";
 import { useToast } from "@/components/ui/ToastProvider";
 
+const EMPTY_OUTLETS: MemberOutlet[] = [];
+
 export function OutletSwitcher({
   currentOutletId,
   currentOutletCode,
   currentOutletName,
   role,
   demoFeaturesEnabled,
-  memberOutlets = [],
+  memberOutlets = EMPTY_OUTLETS,
 }: {
   currentOutletId: string;
   currentOutletCode: string;
@@ -27,10 +29,15 @@ export function OutletSwitcher({
   const [options, setOptions] = useState<MemberOutlet[]>(memberOutlets);
   const [switching, setSwitching] = useState(false);
 
+  const memberOutletsKey = memberOutlets.map((o) => o.id).join(",");
+
   useEffect(() => {
     let cancelled = false;
     if (!demoFeaturesEnabled) {
-      setOptions(memberOutlets);
+      setOptions((prev) => {
+        const prevKey = prev.map((o) => o.id).join(",");
+        return prevKey === memberOutletsKey ? prev : memberOutlets;
+      });
       return;
     }
     apiFetch<{ outlets: MemberOutlet[] }>("/auth/demo-outlets")
@@ -40,12 +47,18 @@ export function OutletSwitcher({
         }
       })
       .catch(() => {
-        if (!cancelled) setOptions(memberOutlets);
+        if (!cancelled) {
+          setOptions((prev) => {
+            const prevKey = prev.map((o) => o.id).join(",");
+            return prevKey === memberOutletsKey ? prev : memberOutlets;
+          });
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [demoFeaturesEnabled, memberOutlets]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoFeaturesEnabled, memberOutletsKey]);
 
   const handleChange = async (nextOutletId: string) => {
     const target = options.find((o) => o.id === nextOutletId);

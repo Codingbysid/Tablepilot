@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Accessibility, CheckCircle2, Clock } from "lucide-react";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
+import type { FloorSection } from "@/lib/workspaceTypes";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -41,12 +42,14 @@ export function AddWalkInSheet({
   open,
   onClose,
   outletId,
+  sections = [],
   onCreated,
 }: {
   open: boolean;
   onClose: () => void;
   outletId: string;
   outletSlug?: string;
+  sections?: FloorSection[];
   onCreated: () => void;
 }) {
   const { pushToast } = useToast();
@@ -62,7 +65,18 @@ export function AddWalkInSheet({
   const [selectedChoice, setSelectedChoice] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [idemKey, setIdemKey] = useState(() => newIdempotencyKey("walkin"));
+  const [seatIdemKey, setSeatIdemKey] = useState(() => newIdempotencyKey("walkin-seat"));
+  const [waitlistIdemKey, setWaitlistIdemKey] = useState(() => newIdempotencyKey("walkin-wl"));
+
+  // Rotate idempotency keys whenever payload fields change so retries of the same intent stay idempotent
+  // while switching intent (e.g. failed Seat Now -> Waitlist or edited details) never triggers 409 KEY_REUSED.
+  useEffect(() => {
+    setSeatIdemKey(newIdempotencyKey("walkin-seat"));
+  }, [partySize, name, phone, stepFree, highChair, preferredSection, occasion, notes, selectedChoice]);
+
+  useEffect(() => {
+    setWaitlistIdemKey(newIdempotencyKey("walkin-wl"));
+  }, [partySize, name, phone, stepFree, highChair, preferredSection, occasion, notes]);
 
   useEffect(() => {
     if (!open || !outletId) return;
@@ -104,7 +118,8 @@ export function AddWalkInSheet({
     setHighChair(false);
     setPreferredSection("");
     setErrMsg(null);
-    setIdemKey(newIdempotencyKey("walkin"));
+    setSeatIdemKey(newIdempotencyKey("walkin-seat"));
+    setWaitlistIdemKey(newIdempotencyKey("walkin-wl"));
   };
 
   const handleSeatNow = async () => {
@@ -119,7 +134,7 @@ export function AddWalkInSheet({
         const comboId = selectedChoice.replace("combo:", "");
         await apiFetch(`/outlets/${outletId}/actions`, {
           method: "POST",
-          idempotencyKey: idemKey,
+          idempotencyKey: seatIdemKey,
           body: JSON.stringify({
             action: "seat_combination",
             payload: {
@@ -137,7 +152,7 @@ export function AddWalkInSheet({
         const tableId = selectedChoice.replace("table:", "");
         await apiFetch(`/outlets/${outletId}/actions`, {
           method: "POST",
-          idempotencyKey: idemKey,
+          idempotencyKey: seatIdemKey,
           body: JSON.stringify({
             action: "seat_walkin",
             payload: {
@@ -169,7 +184,7 @@ export function AddWalkInSheet({
     try {
       await apiFetch(`/outlets/${outletId}/actions`, {
         method: "POST",
-        idempotencyKey: idemKey,
+        idempotencyKey: waitlistIdemKey,
         body: JSON.stringify({
           action: "staff_join_queue",
           payload: {
@@ -373,10 +388,19 @@ export function AddWalkInSheet({
             className="min-h-[38px] rounded-lg border border-tp-border bg-white px-2.5 text-xs"
           >
             <option value="">Any section</option>
-            <option value="indoor">Main Dining</option>
-            <option value="rooftop">Rooftop</option>
-            <option value="outdoor">Outdoor Garden</option>
-            <option value="private">Private Dining</option>
+            {sections.length > 0 ? (
+              sections.map((s) => (
+                <option key={s.code} value={s.code.toLowerCase()}>
+                  {s.name}
+                </option>
+              ))
+            ) : (
+              <>
+                <option value="indoor">Indoor</option>
+                <option value="outdoor">Outdoor</option>
+                <option value="rooftop">Rooftop</option>
+              </>
+            )}
           </select>
           <input
             type="text"
@@ -460,6 +484,10 @@ export function NewReservationSheet({
       setServiceDate(defaultDate);
     }
   }, [defaultDate, serviceDate]);
+
+  useEffect(() => {
+    setIdemKey(newIdempotencyKey("phone-bk"));
+  }, [name, partySize, serviceDate, timeStr, phone, stepFree, notes]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

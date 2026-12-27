@@ -77,7 +77,9 @@ export default function ReservationsPage() {
   const [editSize, setEditSize] = useState(2);
   const [editTime, setEditTime] = useState("20:00");
   const [editErr, setEditErr] = useState<string | null>(null);
+  const [editIdemKey, setEditIdemKey] = useState(() => newIdempotencyKey("mod-bk"));
   const [cancelTarget, setCancelTarget] = useState<ReservationItem | null>(null);
+  const [noShowTarget, setNoShowTarget] = useState<ReservationItem | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -138,8 +140,9 @@ export default function ReservationsPage() {
     setEditing(b);
     setEditSize(b.party_size);
     setEditErr(null);
+    setEditIdemKey(newIdempotencyKey("mod-bk"));
     const localDt = new Date(b.scheduled_start_utc).toLocaleTimeString("en-GB", {
-      timeZone: "Asia/Kolkata",
+      timeZone: snapshot?.outlet.timezone || "Asia/Kolkata",
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
@@ -156,7 +159,7 @@ export default function ReservationsPage() {
     try {
       await apiFetch(`/outlets/${outletId}/actions`, {
         method: "POST",
-        idempotencyKey: newIdempotencyKey("mod-bk"),
+        idempotencyKey: editIdemKey,
         ifMatch: editing.version,
         body: JSON.stringify({
           action: "modify_staff_booking",
@@ -168,6 +171,7 @@ export default function ReservationsPage() {
         }),
       });
       setEditing(null);
+      setEditIdemKey(newIdempotencyKey("mod-bk"));
       await load();
     } catch (err) {
       setEditErr(err instanceof ApiError ? err.message : "Modification rejected; original preserved.");
@@ -410,6 +414,16 @@ export default function ReservationsPage() {
                               Seat
                             </ActionButton>
                           )}
+                          {b.status === "CONFIRMED" && b.late_minutes >= 10 && (
+                            <ActionButton
+                              size="sm"
+                              variant="danger"
+                              disabled={busy || syncState === "stale"}
+                              onClick={() => setNoShowTarget(b)}
+                            >
+                              Mark no-show
+                            </ActionButton>
+                          )}
                           {(b.status === "CONFIRMED" || b.status === "CHECKED_IN") && (
                             <ActionButton
                               size="sm"
@@ -506,6 +520,28 @@ export default function ReservationsPage() {
               if (ok) setCancelTarget(null);
             }}
             onCancel={() => setCancelTarget(null)}
+          />
+
+          <ConfirmationDialog
+            open={Boolean(noShowTarget)}
+            title="Mark reservation as no-show?"
+            description={
+              noShowTarget
+                ? `Release the protected table for ${noShowTarget.guest_display_name} (${noShowTarget.reference_code}) after ${noShowTarget.late_minutes} min late.`
+                : ""
+            }
+            confirmLabel="Confirm no-show"
+            tone="danger"
+            loading={busy}
+            onConfirm={async () => {
+              if (!noShowTarget) return;
+              const ok = await act("mark_no_show", {
+                booking_id: noShowTarget.id,
+                reason: "Grace period elapsed",
+              });
+              if (ok) setNoShowTarget(null);
+            }}
+            onCancel={() => setNoShowTarget(null)}
           />
         </div>
       )}

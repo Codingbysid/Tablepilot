@@ -100,57 +100,73 @@ export default function OwnerDashboardPage() {
   const outletId = params.outletId;
 
   const [tab, setTab] = useState<"metrics" | "bills" | "forecast" | "staffing">("metrics");
-  const [serviceDate, setServiceDate] = useState("2027-01-09");
+  const [serviceDate, setServiceDate] = useState("");
   const [sectionFilter, setSectionFilter] = useState("");
   const [role, setRole] = useState<StaffRole>("owner");
   const [demoEnabled, setDemoEnabled] = useState(false);
 
+  const [floorSnapshot, setFloorSnapshot] = useState<FloorSnapshot | null>(null);
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [forecast, setForecast] = useState<ForecastResponse | null>(null);
   const [syncState, setSyncState] = useState<SyncState>("polling");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
-  const [csvText, setCsvText] = useState(
-    "outlet_code,visit_ref,source,bill_id,revision,net_paise,refund_paise,finalized\nBLR-01,BLR01-V-T3,pos,BILL-101,1,100000,0,true"
-  );
+  const [csvText, setCsvText] = useState("");
+  const [csvDirty, setCsvDirty] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [decisionReason, setDecisionReason] = useState("Shift manager reviewed peak load");
 
   const loadData = useCallback(async () => {
     try {
-      const qs = new URLSearchParams({ date: serviceDate, shift: "Dinner" });
+      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
+      setFloorSnapshot(fl.data);
+      setRole(fl.data.actor_role);
+      setDemoEnabled(Boolean(fl.data.demo_features_enabled));
+      if (!csvDirty) {
+        setCsvText(
+          `outlet_code,visit_ref,source,bill_id,revision,net_paise,refund_paise,finalized\n${fl.data.outlet.code},${fl.data.outlet.code.replaceAll("-", "")}-V-T3,pos,BILL-101,1,100000,0,true`
+        );
+      }
+      const effectiveDate =
+        serviceDate || fl.data.current_shift?.service_date || new Date().toISOString().slice(0, 10);
+      if (!serviceDate && fl.data.current_shift?.service_date) {
+        setServiceDate(fl.data.current_shift.service_date);
+      }
+      const qs = new URLSearchParams({ date: effectiveDate, shift: "Dinner" });
       if (sectionFilter) qs.set("section", sectionFilter);
-      const [rep, fc, fl] = await Promise.all([
+      const [rep, fc] = await Promise.all([
         apiFetch<ReportResponse>(`/outlets/${outletId}/reports?${qs}`),
-        apiFetch<ForecastResponse>(`/outlets/${outletId}/forecast?date=${serviceDate}`),
-        apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`),
+        apiFetch<ForecastResponse>(`/outlets/${outletId}/forecast?date=${effectiveDate}`),
       ]);
       setReport(rep.data);
       setForecast(fc.data);
-      setRole(fl.data.actor_role);
-      setDemoEnabled(Boolean(fl.data.demo_features_enabled));
       setAuthRequired(false);
+      setLastSyncedAt(new Date().toISOString());
       setSyncState("live");
       setErrorMsg(null);
     } catch (err) {
       setSyncState("stale");
       if (err instanceof ApiError && err.status === 401) {
         setAuthRequired(true);
+        setFloorSnapshot(null);
         setReport(null);
         setForecast(null);
         return;
       }
       setErrorMsg(err instanceof ApiError ? err.message : "Could not load analytics.");
     }
-  }, [outletId, serviceDate, sectionFilter]);
+  }, [outletId, serviceDate, sectionFilter, csvDirty]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   const handleImport = async (mode: "PREVIEW" | "COMMIT") => {
+    setBusy(true);
     setErrorMsg(null);
     setInfoMsg(null);
     try {
@@ -167,16 +183,21 @@ export default function OwnerDashboardPage() {
       }
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Import failed.");
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleStaffDecision = async (decision: "ACCEPTED" | "DISMISSED") => {
+    setBusy(true);
     setErrorMsg(null);
+    const effectiveDate =
+      serviceDate || report?.service_date || floorSnapshot?.current_shift?.service_date || new Date().toISOString().slice(0, 10);
     try {
       await apiFetch(`/outlets/${outletId}/staffing-decisions`, {
         method: "POST",
         body: JSON.stringify({
-          service_date: serviceDate,
+          service_date: effectiveDate,
           decision,
           reason: decisionReason.trim() || decision,
           recommendation_summary: forecast?.staffing || {},
@@ -186,6 +207,8 @@ export default function OwnerDashboardPage() {
       await loadData();
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not log decision.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -209,12 +232,15 @@ export default function OwnerDashboardPage() {
   return (
     <ApplicationShell
       outletId={outletId}
-      outletCode={report?.outlet.code || ""}
-      outletName={report?.outlet.name || "Analytics"}
+      outletCode={report?.outlet.code || floorSnapshot?.outlet.code || ""}
+      outletName={report?.outlet.name || floorSnapshot?.outlet.name || "Analytics"}
+      organizationName={floorSnapshot?.organization_name}
       role={role}
-      localTimeIso={report?.as_of_utc || null}
-      shiftName="Dinner"
+      localTimeIso={report?.as_of_utc || floorSnapshot?.as_of_utc || null}
+      shiftName={floorSnapshot?.current_shift?.name || "Dinner"}
       syncState={syncState}
+      lastSyncedAt={lastSyncedAt}
+      alerts={floorSnapshot?.alerts || []}
       onRetry={() => void loadData()}
       demoFeaturesEnabled={demoEnabled}
       authRequired={authRequired}
@@ -234,7 +260,8 @@ export default function OwnerDashboardPage() {
                 <span>Date:</span>
                 <input
                   type="date"
-                  value={serviceDate}
+                  aria-label="Service date"
+                  value={serviceDate || report?.service_date || ""}
                   onChange={(e) => setServiceDate(e.target.value)}
                   className="min-h-[36px] rounded-lg border border-tp-border bg-white px-2.5 text-tp-ink"
                 />
@@ -246,10 +273,11 @@ export default function OwnerDashboardPage() {
                 className="min-h-[36px] rounded-lg border border-tp-border bg-white px-2.5 text-tp-ink"
               >
                 <option value="">All sections</option>
-                <option value="MAIN">Main Dining</option>
-                <option value="ROOFTOP">Rooftop</option>
-                <option value="GARDEN">Outdoor Garden</option>
-                <option value="PRIVATE">Private Dining</option>
+                {(floorSnapshot?.sections || []).map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -367,14 +395,27 @@ export default function OwnerDashboardPage() {
                 id="csv-input"
                 rows={5}
                 value={csvText}
-                onChange={(e) => setCsvText(e.target.value)}
+                onChange={(e) => {
+                  setCsvDirty(true);
+                  setCsvText(e.target.value);
+                }}
                 className="w-full rounded-lg border border-tp-border p-3 font-mono text-xs"
               />
               <div className="flex gap-2">
-                <ActionButton variant="secondary" onClick={() => void handleImport("PREVIEW")}>
+                <ActionButton
+                  variant="secondary"
+                  disabled={busy || syncState === "stale"}
+                  loading={busy}
+                  onClick={() => void handleImport("PREVIEW")}
+                >
                   Preview CSV
                 </ActionButton>
-                <ActionButton variant="primary" onClick={() => void handleImport("COMMIT")}>
+                <ActionButton
+                  variant="primary"
+                  disabled={busy || syncState === "stale"}
+                  loading={busy}
+                  onClick={() => void handleImport("COMMIT")}
+                >
                   Commit Import
                 </ActionButton>
               </div>
@@ -455,6 +496,26 @@ export default function OwnerDashboardPage() {
                   </div>
                 ))}
               </div>
+              {forecast.staffing.proposed_moves.length > 0 && (
+                <div className="space-y-2 border-t border-tp-border pt-3">
+                  <h3 className="text-xs font-semibold text-tp-ink">Proposed Reallocations</h3>
+                  {forecast.staffing.proposed_moves.map((m, i) => (
+                    <div key={i} className="rounded-lg border border-brand-200 bg-brand-50 p-2.5 text-xs text-brand-900">
+                      Move {m.count} server: <strong>{m.from_section} → {m.to_section}</strong>. {m.reason}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {forecast.staffing.uncovered_positions.length > 0 && (
+                <div className="space-y-2 border-t border-tp-border pt-3">
+                  <h3 className="text-xs font-semibold text-red-900">Uncovered Positions</h3>
+                  {forecast.staffing.uncovered_positions.map((u, i) => (
+                    <div key={i} className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-900">
+                      <strong>{u.section_code}</strong>: {u.uncovered_count} uncovered — {u.reason}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="space-y-2 border-t border-tp-border pt-3">
                 <label htmlFor="dec-reason" className="block text-xs font-semibold text-tp-ink">
                   Decision reason
@@ -466,14 +527,36 @@ export default function OwnerDashboardPage() {
                   className="min-h-[40px] w-full rounded-lg border border-tp-border px-3 text-xs"
                 />
                 <div className="flex gap-2">
-                  <ActionButton variant="primary" onClick={() => void handleStaffDecision("ACCEPTED")}>
+                  <ActionButton
+                    variant="primary"
+                    disabled={busy || syncState === "stale"}
+                    loading={busy}
+                    onClick={() => void handleStaffDecision("ACCEPTED")}
+                  >
                     Accept Recommendation
                   </ActionButton>
-                  <ActionButton variant="secondary" onClick={() => void handleStaffDecision("DISMISSED")}>
+                  <ActionButton
+                    variant="secondary"
+                    disabled={busy || syncState === "stale"}
+                    loading={busy}
+                    onClick={() => void handleStaffDecision("DISMISSED")}
+                  >
                     Dismiss Recommendation
                   </ActionButton>
                 </div>
               </div>
+              {forecast.decisions && forecast.decisions.length > 0 && (
+                <div className="space-y-1.5 border-t border-tp-border pt-3">
+                  <h3 className="text-xs font-semibold text-tp-ink">Recent Staffing Decisions</h3>
+                  <ul className="space-y-1 text-xs text-tp-muted">
+                    {forecast.decisions.slice(0, 5).map((d) => (
+                      <li key={d.id}>
+                        <strong className="text-tp-ink">{d.decision}</strong> — {d.reason} ({d.decided_by})
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </section>
           )}
         </div>

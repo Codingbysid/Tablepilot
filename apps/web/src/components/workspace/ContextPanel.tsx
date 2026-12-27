@@ -208,8 +208,14 @@ export function ContextPanel({
     const q = selectedParty.item;
     const isOffered = q.state === "OFFERED";
     const isReview = q.state === "REVIEW";
+    const compatibleIds = recommendation?.compatible_table_ids || [];
     const compatibleLabels = recommendation?.compatible_table_labels || [];
     const recommendedId = recommendation?.candidate_table_ids?.[0] || null;
+    const compatibleSelectedTable =
+      selectedTable && compatibleIds.includes(selectedTable.id) ? selectedTable : null;
+    const actionTableId = compatibleSelectedTable?.id || recommendedId;
+    const actionTableLabel =
+      compatibleSelectedTable?.label || recommendation?.candidate_labels?.[0] || "Table";
 
     return (
       <div className="flex h-full flex-col gap-4" data-testid="context-panel-queue">
@@ -311,7 +317,7 @@ export function ContextPanel({
               Seat Offered Party
             </ActionButton>
           )}
-          {q.state === "WAITING" && (selectedTable || recommendedId) && (
+          {q.state === "WAITING" && actionTableId && (
             <>
               <ActionButton
                 variant="primary"
@@ -322,11 +328,11 @@ export function ContextPanel({
                 onClick={() =>
                   void onRunAction("issue_offer", {
                     queue_entry_id: q.id,
-                    table_id: selectedTable?.id || recommendedId,
+                    table_id: actionTableId,
                   })
                 }
               >
-                Offer {selectedTable?.label || recommendation?.candidate_labels?.[0] || "Table"}
+                Offer {actionTableLabel}
               </ActionButton>
               <ActionButton
                 variant="secondary"
@@ -337,11 +343,11 @@ export function ContextPanel({
                 onClick={() =>
                   void onRunAction("seat_queue", {
                     queue_entry_id: q.id,
-                    table_id: selectedTable?.id || recommendedId,
+                    table_id: actionTableId,
                   })
                 }
               >
-                Seat at {selectedTable?.label || recommendation?.candidate_labels?.[0] || "Table"}
+                Seat at {actionTableLabel}
               </ActionButton>
             </>
           )}
@@ -355,6 +361,18 @@ export function ContextPanel({
               onClick={() => void onRunAction("queue_requeue", { queue_entry_id: q.id })}
             >
               Requeue party
+            </ActionButton>
+          )}
+          {(q.state === "WAITING" || isOffered) && (
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              className="w-full text-red-700 hover:bg-red-50"
+              disabled={writesDisabled}
+              loading={busy}
+              onClick={() => void onRunAction("queue_close_left", { queue_entry_id: q.id })}
+            >
+              Mark left
             </ActionButton>
           )}
         </div>

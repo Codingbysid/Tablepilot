@@ -648,6 +648,7 @@ export default function HostFloorPage() {
             onClose={() => setWalkInOpen(false)}
             outletId={outletId}
             outletSlug={snapshot.outlet.slug}
+            sections={snapshot.sections}
             onCreated={() => void loadFloor()}
           />
           <NewReservationSheet
