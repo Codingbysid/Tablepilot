@@ -45,7 +45,7 @@ All endpoints are mounted under `/v1` in `apps/api/app/main.py` (proxied from br
 | `GET` | `/v1/outlets/{outlet_id}/recommendations` | `host+` | Query: `party_size`, `required_features[]`, `queue_entry_id`, `booking_id`. |
 | `GET` | `/v1/outlets/{outlet_id}/walkin-preview` | `host+` | Live Seat Now / Waitlist preview incl. combinations & queue priority. |
 | `GET` | `/v1/outlets/{outlet_id}/reservations` | `host+` | List + 15-min timeline. |
-| `POST` | `/v1/outlets/{outlet_id}/actions` | Role-gated (`cleaner`/`server`/`host`/`manager`) | `Idempotency-Key`, optional `If-Match`. 25 typed actions. |
+| `POST` | `/v1/outlets/{outlet_id}/actions` | Role-gated (`cleaner`/`server`/`host`/`manager`) | `Idempotency-Key`, optional `If-Match` or payload `expected_version` (`409 RESERVATION_VERSION_CONFLICT` if stale). Staff bookings in an elapsed window return `422 ELAPSED_BOOKING_WINDOW`. 25 typed actions. |
 | `GET`/`PUT` | `/v1/outlets/{outlet_id}/floor-draft` | `manager+` | `PUT` requires `Idempotency-Key`; optimistic `expected_draft_revision`. |
 | `POST` | `/v1/outlets/{outlet_id}/floor-draft/preview` | `manager+` | Non-mutating diff + stranding checks. |
 | `GET` | `/v1/outlets/{outlet_id}/floor-versions` | `manager+` | Lists `DRAFT`, `PUBLISHED`, `ARCHIVED`. |

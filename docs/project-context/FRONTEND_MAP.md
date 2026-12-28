@@ -4,7 +4,7 @@
 
 ## Proxy & Client API Layer
 - **`src/app/api/v1/[...path]/route.ts`:** Node runtime dynamic route handler forwarding `/api/v1/*` → `${API_PROXY_TARGET}/v1/*`, forwarding multi-value `Set-Cookie`, stripping compression for SSE streams, and returning `499` on client abort.
-- **`next.config.ts`:** Also configures an `async rewrites()` rule for `/api/v1/:path*` (Route Handler takes precedence for matching requests).
+- **`next.config.ts`:** Has no `/api/v1` rewrite (removed in R7.4). `app/api/v1/[...path]/route.ts` proxies all API and SSE traffic to `API_PROXY_TARGET`.
 - **`src/lib/api.ts`:** `apiFetch<T>()` with `credentials: "include"`, `cache: "no-store"`, `Idempotency-Key`, `If-Match`, typed `ApiError`, `formatIstTime`, `formatIstDateTime`, `formatInrFromPaise`.
 - **`src/lib/workspaceTypes.ts`:** Shared DTOs, `deriveTableVisualState()`, `canAccessNav()`, `defaultRouteForRole()`, label formatters.
 - **`src/lib/i18n.ts`:** `en` / `hi` / `kn` translation dictionary for server PWA (`hi`/`kn` partially complete, missing some task/stage safety review strings).

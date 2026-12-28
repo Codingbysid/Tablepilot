@@ -1,6 +1,6 @@
 # TablePilot AI — Test Coverage Matrix
 
-Updated after **R7.3 Pilot Readiness** on 2026-12-28 against `main` @ `a4ce6dd`.
+Updated after **R7.4 / R7.5 reservation consistency** on 2026-12-28 against `main` @ `bd98805`.
 
 ## Verification Matrix
 
@@ -12,10 +12,10 @@ Updated after **R7.3 Pilot Readiness** on 2026-12-28 against `main` @ `a4ce6dd`.
 | `eslint . --max-warnings=0` | `apps/web` | **PASS** | 0 warnings, 0 errors | **Yes** |
 | `tsc --noEmit` | `apps/web` | **PASS** | 0 errors | **Yes** |
 | `next build` | `apps/web` | **PASS** | Next.js 15.5.31 | **Yes** |
-| `pytest -q ../../tests` | `tests/` | **PASS** | **114/114** locally; CI backend job green on `a4ce6dd` | **Yes** |
-| Playwright Chromium, excluding screenshot-capture specs | `apps/web/e2e/` | **15/15 PASS** | Includes R7.3 mobile tabs, server clock, 100-table canvas, and reference demo Offer T3 | **Yes** |
-| GitHub Actions CI | `.github/workflows/ci.yml` | **PASS** | Run `52231808766`, backend + frontend | **Yes** |
-| Production smoke | `https://tablepilot-web.vercel.app` | **PASS** | Login 200 with no demo-outlets request; health production/fake; Gemini CONNECTED; assistant 200; SSE connected + keepalive | **Yes** |
+| `pytest -q ../../tests` | `tests/` | **PASS** | **126/126** locally; CI backend job green on `bd98805` | **Yes** |
+| Playwright Chromium, excluding screenshot-capture specs | `apps/web/e2e/` | **16/16 PASS** | Includes R7.4 two-host sync, R7.3 mobile tabs, server clock, 100-table canvas, and reference demo Offer T3 | **Yes** |
+| GitHub Actions CI | `.github/workflows/ci.yml` | **PASS** | Run `52261482255`, backend + frontend | **Yes** |
+| Production smoke | `https://tablepilot-web.vercel.app` | **PASS** | On `bd98805`: password login and secure cookie, context, reservations, assistant write, SSE connected + keepalive through the route handler. Version-conflict and elapsed-window responses were not exercised in production | **Yes** |
 | `pilot_acceptance.py` 15m open-loop (Phase 2) | `tests/load/` | **PASS** | `18,000/4,500`, read p95 `256.82ms`, write p95 `321.25ms`, 0 missed/dropped/timeouts/5xx | Prior session |
 | `multi_instance_sse.py` (Phase 2) | `tests/load/` | **PASS** | `target_table="T1"`, `pg_notify_arrival_ms=270.27ms`, `floor_fetch=31.85ms`, cross-outlet `403` | Prior session |
 | `r7_forecast_validation.py` | `tests/benchmarks/` | **UNVERIFIED** | `observations=1`, `COLD_START` | No (JSON) |
@@ -27,6 +27,8 @@ Updated after **R7.3 Pilot Readiness** on 2026-12-28 against `main` @ `a4ce6dd`.
 - `test_auth_me_rejects_stale_session_version`, `test_cookie_auth_write_requires_origin_or_referer` (`AUD-M04`)
 - `test_priority_override_elevates_queue_rank` (`AUD-M01`)
 - `test_forecast_engine_units_unmet_and_cleaning_decay`, `test_forecast_cleaning_queue_decays_after_departures` (`AUD-M02`)
+- `tests/test_r7_4_reservation_consistency.py`, `tests/test_r7_5_lifecycle_and_conflicts.py` (stale versions, elapsed windows, lifecycle)
+- `e2e/r7_4_dual_host.spec.ts` (two hosts on one reservation)
 - `tests/test_gemini_probe.py` (CONNECTED only after live probe)
 - `e2e/r73_pilot_readiness.spec.ts` (mobile host tabs, server sync clock, 100-table host canvas)
 
