@@ -33,8 +33,8 @@ export default function StaffLoginPage() {
   const [role, setRole] = useState<StaffRole>("host");
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
-  const [usePassword, setUsePassword] = useState(false);
-  const [demoEnabled, setDemoEnabled] = useState(true);
+  const [usePassword, setUsePassword] = useState(true);
+  const [demoEnabled, setDemoEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -43,20 +43,20 @@ export default function StaffLoginPage() {
       .then((res) => {
         const enabled = Boolean(res.data.demo_features_enabled);
         setDemoEnabled(enabled);
-        if (!enabled) setUsePassword(true);
+        if (!enabled) {
+          setUsePassword(true);
+          return;
+        }
+        setUsePassword(false);
+        return apiFetch<{ outlets: MemberOutlet[] }>("/auth/demo-outlets").then((outletsRes) => {
+          if (outletsRes.data.outlets?.length) {
+            setOutlets(outletsRes.data.outlets);
+          }
+        });
       })
       .catch(() => {
         setDemoEnabled(false);
         setUsePassword(true);
-      });
-    apiFetch<{ outlets: MemberOutlet[] }>("/auth/demo-outlets")
-      .then((res) => {
-        if (res.data.outlets?.length) {
-          setOutlets(res.data.outlets);
-        }
-      })
-      .catch(() => {
-        // Keep fallback options if endpoint unavailable
       });
   }, []);
 
@@ -194,24 +194,24 @@ export default function StaffLoginPage() {
                 </div>
               </>
             ) : (
-            <div>
-              <label htmlFor="staff-role" className="block text-xs font-semibold text-tp-ink">
-                Role
-              </label>
-              <select
-                id="staff-role"
-                value={role}
-                onChange={(e) => setRole(e.target.value as StaffRole)}
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-white px-3 text-sm text-tp-ink"
-              >
-                <option value="host">Host — Live floor, arrivals, waitlist &amp; seating</option>
-                <option value="server">Server — Assigned section &amp; table service</option>
-                <option value="cleaner">Cleaning Staff — Table turnover &amp; cleaning tasks</option>
-                <option value="manager">Manager — Floor layout, staff &amp; operations</option>
-                <option value="captain">Captain — Floor, queue &amp; service coordination</option>
-                <option value="owner">Owner — Analytics, billing &amp; outlet oversight</option>
-              </select>
-            </div>
+              <div>
+                <label htmlFor="staff-role" className="block text-xs font-semibold text-tp-ink">
+                  Role
+                </label>
+                <select
+                  id="staff-role"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as StaffRole)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-white px-3 text-sm text-tp-ink"
+                >
+                  <option value="host">Host — Live floor, arrivals, waitlist &amp; seating</option>
+                  <option value="server">Server — Assigned section &amp; table service</option>
+                  <option value="cleaner">Cleaning Staff — Table turnover &amp; cleaning tasks</option>
+                  <option value="manager">Manager — Floor layout, staff &amp; operations</option>
+                  <option value="captain">Captain — Floor, queue &amp; service coordination</option>
+                  <option value="owner">Owner — Analytics, billing &amp; outlet oversight</option>
+                </select>
+              </div>
             )}
 
             <ActionButton
