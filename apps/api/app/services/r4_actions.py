@@ -16,7 +16,7 @@ from app.domain.planner import (
     evaluate_candidates,
 )
 from app.domain.wait_estimator import estimate_wait_for_party
-from app.services.tx import CommandOutcome, record_event
+from app.services.tx import CommandOutcome, assert_booking_version, record_event
 
 if TYPE_CHECKING:
     from app.services.actions_service import _ActionState
@@ -752,8 +752,7 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
     if b["status"] not in {"CONFIRMED", "CHECKED_IN", "NEEDS_REVIEW"}:
         raise AppError(409, "INVALID_STATE", f"Cannot modify booking in status {b['status']}.")
-    if state.expected_version is not None and int(b["version"]) != state.expected_version:
-        raise AppError(409, "VERSION_CONFLICT", "Booking was modified by someone else. Refresh and retry.")
+    assert_booking_version(b, state.expected_version, payload=payload)
 
     new_start = (
         datetime.fromisoformat(str(payload["start_utc"])).astimezone(UTC)
@@ -779,6 +778,15 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
     requested_tid = state.resolve_table(str(payload["table_id"])) if payload.get("table_id") else None
 
     new_win = build_planning_window(new_start, snapshot.policy)
+    old_start = b["scheduled_start_utc"].astimezone(UTC)
+    start_changed = new_start.astimezone(UTC) != old_start
+    earliest_allowed_start = now - timedelta(minutes=snapshot.policy.late_grace_minutes)
+    if new_win.end_utc <= now or (start_changed and new_start < earliest_allowed_start):
+        raise AppError(
+            422,
+            "ELAPSED_BOOKING_WINDOW",
+            "Cannot reschedule a reservation into a past or already elapsed window. The original reservation has been preserved.",
+        )
     exclude = frozenset({b["active_allocation_id"]}) if b["active_allocation_id"] else frozenset()
     plan = evaluate_candidates(
         snapshot,
@@ -838,6 +846,16 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
                     "e": new_win.end_utc,
                 },
             )
+        next_status = str(b["status"])
+        clear_checkin = False
+        if next_status == "NEEDS_REVIEW":
+            next_status = "CONFIRMED"
+        elif next_status == "CHECKED_IN":
+            early_open = new_win.start_utc - timedelta(minutes=snapshot.policy.early_checkin_minutes)
+            if now < early_open:
+                next_status = "CONFIRMED"
+                clear_checkin = True
+
         updated = (
             await session.execute(
                 text(
@@ -847,6 +865,10 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
                         service_date = :sdate,
                         scheduled_start_utc = :s,
                         scheduled_end_utc = :e,
+                        status = :next_status,
+                        checked_in_at = CASE WHEN :clear_ci THEN NULL ELSE checked_in_at END,
+                        needs_staff_review = false,
+                        review_reason = NULL,
                         active_allocation_id = :aid,
                         required_features = CAST(:req AS jsonb),
                         optional_preferences = CAST(:prefs AS jsonb),
@@ -854,7 +876,7 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
                         version = version + 1,
                         updated_at = :now
                     WHERE outlet_id = :oid AND id = :bid
-                    RETURNING version
+                    RETURNING version, status
                     """
                 ),
                 {
@@ -864,6 +886,8 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
                     "sdate": new_sdate,
                     "s": new_win.start_utc,
                     "e": new_win.end_utc,
+                    "next_status": next_status,
+                    "clear_ci": clear_checkin,
                     "aid": new_alloc,
                     "req": json.dumps(new_req),
                     "prefs": json.dumps(new_prefs),
@@ -892,6 +916,7 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
         body={
             "id": str(bid),
             "version": int(updated["version"]),
+            "status": str(updated["status"]),
             "assigned_tables": list(chosen.labels),
             "scheduled_start_utc": new_win.start_utc.isoformat(),
             "party_size": new_size,
@@ -917,14 +942,19 @@ async def handle_cancel_staff_booking(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if b is None:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
+    assert_booking_version(b, state.expected_version, payload=state.payload)
     if b["status"] == "CANCELLED":
         return CommandOutcome(
             status_code=200,
             body={"id": str(bid), "status": "CANCELLED", "already_cancelled": True},
             new_revision=rev,
         )
-    if b["status"] in {"SEATED", "COMPLETED"}:
-        raise AppError(409, "INVALID_STATE", "Cannot cancel a booking that has already been seated.")
+    if b["status"] in {"SEATED", "COMPLETED", "NO_SHOW", "EXPIRED"}:
+        raise AppError(
+            409,
+            "INVALID_STATE",
+            f"Cannot cancel a booking in status {b['status']}.",
+        )
 
     if b["active_allocation_id"] is not None:
         await session.execute(

@@ -67,6 +67,41 @@ class CommandOutcome:
     replayed: bool = False
 
 
+def assert_booking_version(
+    booking_row: Any,
+    expected_version: int | None,
+    *,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    """Enforce optimistic concurrency on a locked booking row (R7.4)."""
+    payload_ver_raw = payload.get("expected_version") if payload else None
+    payload_ver = int(payload_ver_raw) if payload_ver_raw is not None else None
+    current_ver = int(booking_row["version"])
+    if expected_version is not None and payload_ver is not None and expected_version != payload_ver:
+        raise AppError(
+            409,
+            "RESERVATION_VERSION_CONFLICT",
+            "This reservation was updated by another staff member.",
+            {
+                "expected_version": expected_version,
+                "current_version": current_ver,
+                "refresh_required": True,
+            },
+        )
+    effective_expected = expected_version if expected_version is not None else payload_ver
+    if effective_expected is not None and current_ver != effective_expected:
+        raise AppError(
+            409,
+            "RESERVATION_VERSION_CONFLICT",
+            "This reservation was updated by another staff member.",
+            {
+                "expected_version": effective_expected,
+                "current_version": current_ver,
+                "refresh_required": True,
+            },
+        )
+
+
 async def load_outlet_snapshot(
     session: AsyncSession,
     outlet_id: UUID,

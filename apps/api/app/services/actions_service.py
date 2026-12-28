@@ -39,6 +39,7 @@ from app.services.tx import (
     Actor,
     CommandContext,
     CommandOutcome,
+    assert_booking_version,
     execute_capacity_command,
     load_outlet_snapshot,
     record_event,
@@ -136,6 +137,13 @@ async def _handle_staff_booking(state: _ActionState) -> CommandOutcome:
 
     local_date = start_utc.astimezone(ZoneInfo(ctx.timezone)).date()
     window = build_planning_window(start_utc, snapshot.policy)
+    earliest_allowed_start = now - timedelta(minutes=snapshot.policy.late_grace_minutes)
+    if window.end_utc <= now or start_utc < earliest_allowed_start:
+        raise AppError(
+            422,
+            "ELAPSED_BOOKING_WINDOW",
+            "Cannot create a reservation in a past or already elapsed service window.",
+        )
     plan = evaluate_candidates(
         snapshot,
         party_size=party_size,
@@ -350,6 +358,7 @@ async def _handle_check_in(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if b is None:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
+    assert_booking_version(b, state.expected_version, payload=payload)
     if b["status"] == "CHECKED_IN":
         return CommandOutcome(status_code=200, body={"id": str(bid), "status": "CHECKED_IN"}, new_revision=rev)
     if b["status"] != "CONFIRMED":
@@ -411,6 +420,7 @@ async def _handle_mark_no_show(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if b is None:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
+    assert_booking_version(b, state.expected_version, payload=payload)
     if b["status"] != "CONFIRMED":
         raise AppError(409, "INVALID_STATE", f"Cannot mark no-show in status {b['status']}.")
     grace_end = b["scheduled_start_utc"].astimezone(UTC) + timedelta(
@@ -653,6 +663,7 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if b is None:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
+    assert_booking_version(b, state.expected_version, payload=payload)
     if b["status"] not in {"CHECKED_IN", "CONFIRMED"}:
         raise AppError(409, "INVALID_STATE", f"Cannot seat booking in status {b['status']}.")
 
@@ -2019,6 +2030,7 @@ async def _handle_resolve_exception(state: _ActionState) -> CommandOutcome:
         ).mappings().first()
         if b is None:
             raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
+        assert_booking_version(b, state.expected_version, payload=payload)
         win = TimeInterval(
             start_utc=b["scheduled_start_utc"].astimezone(UTC),
             end_utc=b["scheduled_end_utc"].astimezone(UTC),
