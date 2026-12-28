@@ -48,6 +48,8 @@ export default function HostFloorPage() {
     id: string;
   } | null>(null);
   const [leftTab, setLeftTab] = useState<"arrivals" | "waiting" | "issues">("arrivals");
+  const [mobileHostTab, setMobileHostTab] = useState<"floor" | "queue" | "alerts">("floor");
+  const [isMobileHost, setIsMobileHost] = useState(false);
   const [railQuery, setRailQuery] = useState("");
   const [offsetMin, setOffsetMin] = useState(0);
   const [syncState, setSyncState] = useState<SyncState>("polling");
@@ -64,6 +66,8 @@ export default function HostFloorPage() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const reqSeqRef = useRef(0);
+  const snapshotRef = useRef<FloorSnapshot | null>(null);
+  const selectedPartySelRef = useRef<{ kind: "booking" | "queue"; id: string } | null>(null);
 
   const transportOpen = useRef(false);
 
@@ -74,10 +78,11 @@ export default function HostFloorPage() {
         `/outlets/${outletId}/floor?at_offset_minutes=${offsetMin}`
       );
       if (seq !== reqSeqRef.current) return;
+      snapshotRef.current = fl.data;
       setSnapshot(fl.data);
       setAuthRequired(false);
       setErrorMsg(null);
-      setLastSyncedAt(new Date().toISOString());
+      setLastSyncedAt(fl.data.as_of_utc || null);
       setSyncState(transportOpen.current ? "live" : "polling");
       setRefreshTick((t) => t + 1);
     } catch (err) {
@@ -97,6 +102,14 @@ export default function HostFloorPage() {
   useEffect(() => {
     void loadFloor();
   }, [loadFloor]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const sync = () => setIsMobileHost(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     const onOffline = () => {
@@ -129,9 +142,13 @@ export default function HostFloorPage() {
   const partyId = selectedParty?.item.id;
   const revision = snapshot?.revision;
   const adviceKey = JSON.stringify([outletId, revision, partyKind, partyId, offsetMin, snapshot?.as_of_utc]);
+  const recClockMs = snapshot?.as_of_utc
+    ? new Date(snapshot.as_of_utc).getTime()
+    : Number.NaN;
   const recExpired =
     Boolean(advice?.data.valid_until) &&
-    new Date(advice!.data.valid_until as string).getTime() <= Date.now();
+    Number.isFinite(recClockMs) &&
+    new Date(advice!.data.valid_until as string).getTime() <= recClockMs;
   const rec =
     !offsetMin && syncState !== "stale" && advice?.key === adviceKey && !recExpired ? advice.data : null;
   useEffect(() => {
@@ -312,12 +329,18 @@ export default function HostFloorPage() {
 
   const selectedTable = snapshot?.tables.find((t) => t.id === selectedTableId) || null;
   const selectTable = (tableId: string) => {
-    const keepWaitingQueue =
-      selectedParty?.kind === "queue" && selectedParty.item.state === "WAITING";
-    const clickedTable = snapshot?.tables.find((t) => t.id === tableId);
+    const liveSnapshot = snapshotRef.current ?? snapshot;
+    const livePartyRef = selectedPartySelRef.current ?? selectedPartyRef;
+    const liveQueueParty =
+      livePartyRef?.kind === "queue"
+        ? liveSnapshot?.queue.find((item) => item.id === livePartyRef.id)
+        : null;
+    const keepWaitingQueue = liveQueueParty?.state === "WAITING";
+    const clickedTable = liveSnapshot?.tables.find((t) => t.id === tableId);
     const isTargetable =
       clickedTable?.physical_state === "READY" && !clickedTable.session;
     if (!(keepWaitingQueue && isTargetable)) {
+      selectedPartySelRef.current = null;
       setSelectedPartyRef(null);
     }
     setSelectedTableId(tableId);
@@ -327,7 +350,9 @@ export default function HostFloorPage() {
   };
 
   const selectParty = (party: SelectedParty) => {
-    setSelectedPartyRef({ kind: party.kind, id: party.item.id });
+    const nextRef = { kind: party.kind, id: party.item.id };
+    selectedPartySelRef.current = nextRef;
+    setSelectedPartyRef(nextRef);
     if (party.kind === "booking" && party.item.assigned_table_ids?.[0]) {
       setSelectedTableId(party.item.assigned_table_ids[0]);
     } else if (party.kind === "queue" && party.item.offer?.table_ids?.[0]) {
@@ -341,6 +366,7 @@ export default function HostFloorPage() {
   };
 
   const clearSelection = () => {
+    selectedPartySelRef.current = null;
     setSelectedPartyRef(null);
     setSelectedTableId(null);
     setMobileDrawerOpen(false);
@@ -483,17 +509,58 @@ export default function HostFloorPage() {
             onResolved={() => void loadFloor()}
           />
 
+          <div
+            role="tablist"
+            aria-label="Host workspace"
+            data-testid="host-mobile-tabs"
+            className="grid grid-cols-3 gap-1 rounded-panel border border-tp-border bg-white p-1 md:hidden"
+          >
+            {(
+              [
+                ["floor", "Floor"],
+                ["queue", "Queue"],
+                ["alerts", "Alerts"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                role="tab"
+                type="button"
+                aria-selected={mobileHostTab === key}
+                data-testid={`host-mobile-tab-${key}`}
+                onClick={() => {
+                  setMobileHostTab(key);
+                  if (key === "alerts") setLeftTab("issues");
+                  if (key === "queue") setLeftTab("waiting");
+                }}
+                className={`min-h-[44px] rounded-lg px-2 text-sm font-semibold ${
+                  mobileHostTab === key
+                    ? "bg-tp-sidebar text-white"
+                    : "text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+                }`}
+              >
+                {label}
+                {key === "alerts" && snapshot ? ` (${snapshot.alerts.length})` : ""}
+                {key === "queue" && snapshot ? ` (${snapshot.queue.length})` : ""}
+              </button>
+            ))}
+          </div>
+
           {/* Three-Panel Operational Workspace */}
           <div className="grid flex-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)_330px]">
             {/* Left Panel: Arrivals, Waiting, Issues */}
             <aside
               aria-label="Arrivals, waitlist, and issues"
-              className="flex max-h-[420px] flex-col rounded-panel border border-tp-border bg-white shadow-subtle lg:max-h-[calc(100vh-220px)]"
+              className={`flex max-h-[calc(100vh-280px)] flex-col rounded-panel border border-tp-border bg-white shadow-subtle md:max-h-[420px] lg:max-h-[calc(100vh-220px)] ${
+                isMobileHost && mobileHostTab === "floor" ? "hidden" : "flex"
+              }`}
             >
               <div
                 role="tablist"
                 aria-label="Guest lists"
-                className="grid grid-cols-3 border-b border-tp-border p-1"
+                className={`grid grid-cols-3 border-b border-tp-border p-1 ${
+                  mobileHostTab === "alerts" ? "hidden md:grid" : "grid"
+                }`}
               >
                 {(
                   [
@@ -519,7 +586,7 @@ export default function HostFloorPage() {
                 ))}
               </div>
 
-              {leftTab !== "issues" && (
+                {leftTab !== "issues" && mobileHostTab !== "alerts" && (
                 <div className="border-b border-tp-border p-2">
                   <div className="relative">
                     <Search
@@ -614,6 +681,7 @@ export default function HostFloorPage() {
             </aside>
 
             {/* Centre Panel: Interactive Floor Canvas */}
+            {(!isMobileHost || mobileHostTab === "floor") && (
             <section className="min-w-0">
               <FloorCanvas
                 sections={snapshot?.sections || []}
@@ -631,6 +699,7 @@ export default function HostFloorPage() {
                 }
               />
             </section>
+            )}
 
             {/* Right Panel: Contextual Actions (Desktop XL+) */}
             <aside

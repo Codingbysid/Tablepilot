@@ -39,7 +39,7 @@ export function ConnectionStatus({
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>{label}</span>
         {lastSyncedAt && (
-          <span className="hidden tabular-nums font-normal opacity-80 xl:inline">
+          <span className="tabular-nums font-normal opacity-80">
             · {formatIstTime(lastSyncedAt)}
           </span>
         )}

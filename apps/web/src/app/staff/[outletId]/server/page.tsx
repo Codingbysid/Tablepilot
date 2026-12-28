@@ -56,7 +56,7 @@ function ServerWorkspaceInner() {
         setAuthRequired(false);
         setOffline(false);
         setErrorMsg(null);
-        setLastSyncedAt(new Date().toISOString());
+        setLastSyncedAt(flRes.data.as_of_utc || null);
       } catch (err) {
         setOffline(true);
         if (err instanceof ApiError && err.status === 401) {

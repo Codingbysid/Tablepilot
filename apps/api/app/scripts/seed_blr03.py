@@ -220,6 +220,44 @@ async def seed_blr03_outlet(session: AsyncSession, *, reset: bool = False) -> No
                 text("DELETE FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'"),
                 {"oid": BLR03_ID},
             )
+            # Restore the seeded 40-table published layout after editor publish/stress tests.
+            await session.execute(
+                text("DELETE FROM combination_members WHERE outlet_id = :oid"),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text("DELETE FROM combinations WHERE outlet_id = :oid"),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text("DELETE FROM tables WHERE outlet_id = :oid"),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text("DELETE FROM sections WHERE outlet_id = :oid"),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text("DELETE FROM floor_versions WHERE outlet_id = :oid"),
+                {"oid": BLR03_ID},
+            )
+            await session.execute(
+                text("DELETE FROM physical_tables WHERE outlet_id = :oid"),
+                {"oid": BLR03_ID},
+            )
+        await session.execute(
+            text(
+                """
+                UPDATE policies
+                SET points_per_server = 6,
+                    workload_points = '{"arriving": 3, "newly_seated": 3, "ordering": 2, "dining": 1, "finishing": 1, "resetting": 1}'::jsonb,
+                    dining_minutes = 75,
+                    reset_minutes = 10
+                WHERE outlet_id = :oid
+                """
+            ),
+            {"oid": BLR03_ID},
+        )
         await session.execute(
             text(
                 """
