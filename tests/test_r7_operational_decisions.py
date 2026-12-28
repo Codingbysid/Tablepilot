@@ -570,7 +570,9 @@ async def test_integration_health_never_marks_simulated_connected(client: AsyncC
     by_name = {item["name"]: item for item in health.json()["integrations"]}
     for name in ("WhatsApp", "Swiggy Dineout", "Zomato", "District"):
         assert by_name[name]["state"] != "CONNECTED"
-    assert by_name["Gemini"]["state"] != "CONNECTED"
+    assert by_name["Gemini"]["state"] in {"CONFIGURATION_REQUIRED", "DEGRADED", "CONNECTED"}
+    if by_name["Gemini"]["mode"] != "live-verified":
+        assert by_name["Gemini"]["state"] != "CONNECTED"
 
 
 @pytest.mark.asyncio

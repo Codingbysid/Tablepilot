@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_db, set_tenant_context
+from app.adapters.gemini_probe import probe_gemini_connection
 from app.api.v1.auth import _set_cookie, require_staff_actor
 from app.core.clock import effective_now_utc
 from app.core.config import get_settings
@@ -265,7 +266,7 @@ async def integration_health(
         return "CONNECTED"
 
     whatsapp_live = settings.WHATSAPP_MODE.lower() == "live" and bool(settings.WHATSAPP_ACCESS_TOKEN)
-    gemini_configured = settings.gemini_configured
+    gemini_probe = await probe_gemini_connection()
     return {
         "outlet_id": str(outlet_id),
         "pending_reconciliation": pending,
@@ -277,8 +278,8 @@ async def integration_health(
             },
             {
                 "name": "Gemini",
-                "state": _state(gemini_configured, not gemini_configured, live_verified=False),
-                "mode": "configured-unverified" if gemini_configured else "fake-or-unset",
+                "state": gemini_probe["state"],
+                "mode": gemini_probe["mode"],
             },
             {
                 "name": "Swiggy Dineout",
@@ -296,7 +297,7 @@ async def integration_health(
                 "mode": settings.PROVIDER_MODE,
             },
         ],
-        "note": "Simulated integrations are never reported as connected. A configured key is not treated as a live verified connection.",
+        "note": "Simulated integrations are never reported as connected. Gemini is CONNECTED only after a live probe succeeds.",
     }
 
 
