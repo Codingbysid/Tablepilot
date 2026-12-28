@@ -339,7 +339,8 @@ export default function HostFloorPage() {
     const clickedTable = liveSnapshot?.tables.find((t) => t.id === tableId);
     const isTargetable =
       clickedTable?.physical_state === "READY" && !clickedTable.session;
-    if (!(keepWaitingQueue && isTargetable)) {
+    const isResetting = clickedTable?.physical_state === "CLEANING";
+    if (!(keepWaitingQueue && (isTargetable || isResetting))) {
       selectedPartySelRef.current = null;
       setSelectedPartyRef(null);
     }

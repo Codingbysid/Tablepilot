@@ -93,6 +93,11 @@ test.describe("BLR-01 Reference Demo (Two Browsers) & BLR-02 Isolation", () => {
     await hostPage.getByRole("button", { name: "Clear selection" }).click().catch(() => undefined);
     await hostPage.getByTestId("floor-table-T3").click();
     await hostPage.getByRole("button", { name: /Table ready \(T3\)/i }).click();
+    await expect(hostPage.getByText(/Completed: reset table/i)).toBeVisible();
+    await expect(hostPage.getByTestId("floor-table-T3")).toHaveAttribute(
+      "aria-label",
+      /Available|Ready/i
+    );
     await hostPage.getByRole("tab", { name: /Waiting/i }).click();
     await hostPage.getByText("Demo Walkin 4").click();
     await hostPage.getByTestId("floor-table-T3").click();
