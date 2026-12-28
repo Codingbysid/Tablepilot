@@ -157,7 +157,7 @@ export function ContextPanel({
                 className="w-full"
                 disabled={writesDisabled}
                 loading={busy}
-                onClick={() => void onRunAction("check_in", { booking_id: b.id })}
+                onClick={() => void onRunAction("check_in", { booking_id: b.id }, b.version)}
               >
                 Check In ({b.reference_code})
               </ActionButton>
@@ -169,7 +169,7 @@ export function ContextPanel({
                 className="w-full"
                 disabled={writesDisabled}
                 loading={busy}
-                onClick={() => void onRunAction("seat_booking", { booking_id: b.id })}
+                onClick={() => void onRunAction("seat_booking", { booking_id: b.id }, b.version)}
               >
                 Seat ({b.reference_code})
               </ActionButton>
@@ -195,10 +195,14 @@ export function ContextPanel({
             tone="danger"
             loading={busy}
             onConfirm={async () => {
-              const ok = await onRunAction("mark_no_show", {
-                booking_id: b.id,
-                reason: "Grace period elapsed",
-              });
+              const ok = await onRunAction(
+                "mark_no_show",
+                {
+                  booking_id: b.id,
+                  reason: "Grace period elapsed",
+                },
+                b.version
+              );
               if (ok) setConfirmNoShowOpen(false);
             }}
             onCancel={() => setConfirmNoShowOpen(false)}
