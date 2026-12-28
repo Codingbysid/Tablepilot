@@ -81,10 +81,11 @@ PRIORITY_CLASS_RANK = {
     "RESERVATION_IN_WINDOW": 1,
     "DELAYED_RESERVATION": 2,
     "ACKNOWLEDGED_OFFER": 3,
-    "WAITING_WALKIN": 4,
-    "LATE_ARRIVAL": 5,
-    "NO_SHOW_CANDIDATE": 6,
-    "MANAGER_REVIEW": 7,
+    "MANAGER_PRIORITY_OVERRIDE": 4,
+    "WAITING_WALKIN": 5,
+    "LATE_ARRIVAL": 6,
+    "NO_SHOW_CANDIDATE": 7,
+    "MANAGER_REVIEW": 8,
 }
 
 
@@ -109,6 +110,8 @@ class OperationalParty:
     checked_in: bool = False
     scheduled_start_utc: datetime | None = None
     guest_label: str = ""
+    priority_override_at: datetime | None = None
+    priority_override_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -183,10 +186,21 @@ def classify_priority(party: OperationalParty, *, now: datetime, late_grace_minu
         return "ACKNOWLEDGED_OFFER"
     if party.state == "REVIEW":
         return "MANAGER_REVIEW"
+    if party.state == "WAITING" and party.priority_override_at is not None:
+        return "MANAGER_PRIORITY_OVERRIDE"
     return "WAITING_WALKIN"
 
 
 def party_is_earlier(party: OperationalParty, target: OperationalParty) -> bool:
+    if party.state == "WAITING" and target.state == "WAITING":
+        p_ovr = party.priority_override_at
+        t_ovr = target.priority_override_at
+        if p_ovr is not None and t_ovr is None:
+            return True
+        if p_ovr is None and t_ovr is not None:
+            return False
+        if p_ovr is not None and t_ovr is not None and p_ovr != t_ovr:
+            return p_ovr < t_ovr
     if party.joined_at is not None and target.joined_at is not None and party.joined_at != target.joined_at:
         return party.joined_at < target.joined_at
     if party.created_at is not None and target.created_at is not None and party.created_at != target.created_at:
@@ -458,6 +472,9 @@ def _priority_explanation(
         return f"{rank_txt}Checked-in reservation is protected ahead of later walk-ins."
     if priority_class == "ACKNOWLEDGED_OFFER":
         return f"{rank_txt}Active offer already holds compatible inventory."
+    if priority_class == "MANAGER_PRIORITY_OVERRIDE":
+        reason_suffix = f" ({party.priority_override_reason})" if party.priority_override_reason else ""
+        return f"{rank_txt}Manager priority override applied{reason_suffix}. Hard constraints preserved."
     if prior:
         return (
             f"{rank_txt}Compatible FIFO: {len(prior)} earlier waiting "
@@ -481,6 +498,7 @@ def compute_queue_decisions(
                 classify_priority(p, now=now_utc, late_grace_minutes=snapshot.policy.late_grace_minutes),
                 9,
             ),
+            p.priority_override_at or p.joined_at or now_utc,
             p.joined_at or now_utc,
             p.created_at or p.joined_at or now_utc,
             str(p.party_id or ""),
@@ -613,6 +631,8 @@ def party_from_queue_row(row: dict[str, Any], snapshot: OutletSnapshot | None = 
         offer_table_ids=offer_ids,
         offer_table_labels=labels,
         guest_label=str(row.get("guest_display_name") or ""),
+        priority_override_at=row.get("priority_override_at"),
+        priority_override_reason=row.get("priority_override_reason"),
     )
 
 

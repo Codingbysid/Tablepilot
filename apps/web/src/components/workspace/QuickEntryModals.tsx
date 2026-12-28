@@ -85,7 +85,7 @@ export function AddWalkInSheet({
     let cancelled = false;
     const qs = new URLSearchParams({ party_size: String(partySize) });
     if (stepFree) qs.append("required_features", "step_free");
-    if (highChair) qs.append("optional_preferences", "high_chair");
+    if (highChair) qs.append("required_features", "high_chair");
     if (preferredSection) qs.set("preferred_section", preferredSection);
 
     apiFetch<WalkinPreviewResponse>(`/outlets/${outletId}/walkin-preview?${qs}`)
@@ -130,8 +130,10 @@ export function AddWalkInSheet({
     setErrMsg(null);
     const displayName = name.trim() || `Walk-in · Party of ${partySize}`;
     try {
-      const req = stepFree ? ["step_free"] : [];
-      const prefs = highChair ? ["high_chair"] : [];
+      const req: string[] = [];
+      if (stepFree) req.push("step_free");
+      if (highChair) req.push("high_chair");
+      const prefs: string[] = [];
       if (selectedChoice.startsWith("combo:")) {
         const comboId = selectedChoice.replace("combo:", "");
         await apiFetch(`/outlets/${outletId}/actions`, {
@@ -193,8 +195,11 @@ export function AddWalkInSheet({
             guest_display_name: displayName,
             party_size: partySize,
             contact_value: phone.trim() || undefined,
-            required_features: stepFree ? ["step_free"] : [],
-            optional_preferences: highChair ? ["high_chair"] : [],
+            required_features: [
+              ...(stepFree ? ["step_free"] : []),
+              ...(highChair ? ["high_chair"] : []),
+            ],
+            optional_preferences: [],
             preferred_section: preferredSection || undefined,
             occasion: occasion.trim() || undefined,
             service_notes: notes.trim() || undefined,

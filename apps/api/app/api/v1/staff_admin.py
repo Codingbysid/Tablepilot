@@ -3,15 +3,17 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_db, set_tenant_context
-from app.api.v1.auth import require_staff_actor
+from app.api.v1.auth import _set_cookie, require_staff_actor
 from app.core.clock import effective_now_utc
 from app.core.config import get_settings
+from app.core.rate_limit import rate_limit_dependency
+from app.core.security import STAFF_COOKIE_NAME, sign_session
 from app.services.booking_service import verify_staff_membership
 from app.services.integrity_service import integrity_repair_preview, operational_integrity_report
 from app.services.onboarding_service import (
@@ -32,6 +34,7 @@ from app.services.staff_auth_service import (
 from app.services.tx import Actor, load_outlet_snapshot
 
 router = APIRouter(tags=["staff-admin"])
+_auth_rl = rate_limit_dependency("auth", lambda: get_settings().RATE_LIMIT_AUTH_PER_MINUTE)
 
 
 class InviteRequest(BaseModel):
@@ -104,7 +107,7 @@ async def create_invitation(
         )
 
 
-@router.post("/auth/invitations/accept")
+@router.post("/auth/invitations/accept", dependencies=[Depends(_auth_rl)])
 async def accept_staff_invitation(
     body: AcceptInviteRequest,
     db: AsyncSession = Depends(get_db),
@@ -148,13 +151,14 @@ async def update_member_role(
         )
 
 
-@router.post("/onboarding/start")
+@router.post("/onboarding/start", dependencies=[Depends(_auth_rl)])
 async def onboarding_start(
     body: OnboardingStartRequest,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     async with db.begin():
-        return await start_onboarding(
+        result = await start_onboarding(
             db,
             restaurant_name=body.restaurant_name,
             outlet_name=body.outlet_name,
@@ -164,6 +168,21 @@ async def onboarding_start(
             owner_display_name=body.owner_display_name,
             password=body.password,
         )
+    payload = {
+        "kind": "staff",
+        "user_id": body.owner_user_id,
+        "display_name": body.owner_display_name,
+        "role": "owner",
+        "outlet_id": str(result["outlet_id"]),
+        "outlet_code": str(result["outlet_code"]),
+        "outlet_slug": str(result["slug"]),
+        "section_scope": None,
+        "session_version": 1,
+    }
+    signed = sign_session(payload)
+    _set_cookie(response, STAFF_COOKIE_NAME, signed)
+    result["session_token"] = f"staff.{signed}"
+    return result
 
 
 @router.get("/outlets/{outlet_id}/onboarding")

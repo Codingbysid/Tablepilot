@@ -115,7 +115,7 @@ async def get_public_availability(
     session: AsyncSession,
     *,
     slug: str,
-    service_date: date,
+    service_date: date | None,
     party_size: int,
     required_features: list[str],
     optional_preferences: list[str],
@@ -132,12 +132,17 @@ async def get_public_availability(
             )
         ).mappings().one()
         now_utc = effective_now_utc(state["demo_clock_utc"], override=clock_override)
+        resolved_date = (
+            service_date
+            if service_date is not None
+            else now_utc.astimezone(ZoneInfo(outlet["timezone"])).date()
+        )
         snapshot = await load_outlet_snapshot(
-            session, oid, now_utc=now_utc, service_dates=[service_date]
+            session, oid, now_utc=now_utc, service_dates=[resolved_date]
         )
     result = list_candidate_slots(
         snapshot,
-        service_date=service_date,
+        service_date=resolved_date,
         party_size=party_size,
         required_features=required_features,
         optional_preferences=optional_preferences,

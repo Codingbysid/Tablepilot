@@ -11,7 +11,13 @@ from uuid import uuid4
 import httpx
 
 
-async def wait_revision(client: httpx.AsyncClient, url: str, headers: dict[str, str], min_revision: int, timeout: float) -> tuple[float, int]:
+async def wait_revision(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: dict[str, str],
+    min_revision: int,
+    timeout: float,
+) -> tuple[float, int]:
     started = time.perf_counter()
     last = 0
     while time.perf_counter() - started < timeout:
@@ -39,14 +45,12 @@ async def run(instance_a: str, instance_b: str) -> dict:
         headers_b = {"Authorization": f"Bearer {token_b}"}
 
         before = (await client.get(f"{instance_b}/v1/outlets/{outlet}/floor", headers=headers_b)).json()
-        sse_ms = None
         sse_revision = None
-
         commit_at = {"t": 0.0}
         event_at = {"t": 0.0}
 
         async def listen() -> None:
-            nonlocal sse_ms, sse_revision
+            nonlocal sse_revision
             async with client.stream(
                 "GET",
                 f"{instance_b}/v1/outlets/{outlet}/events",
@@ -64,18 +68,22 @@ async def run(instance_a: str, instance_b: str) -> dict:
 
         listener = asyncio.create_task(listen())
         await asyncio.sleep(0.3)
-        free = next((t for t in before["tables"] if t.get("physical_state") == "AVAILABLE" and not t.get("session")), before["tables"][0])
+        free = next(
+            (t for t in before["tables"] if t.get("physical_state") == "READY" and not t.get("session")),
+            before["tables"][0],
+        )
         t0 = time.perf_counter()
         seated = await client.post(
             f"{instance_a}/v1/outlets/{outlet}/actions",
             headers={**headers_a, "Idempotency-Key": f"sse-{uuid4()}"},
-            json={"action": "seat_walkin", "payload": {"table_id": free["id"], "party_size": 2, "guest_display_name": "SSE Guest"}},
+            json={
+                "action": "seat_walkin",
+                "payload": {"table_id": free["id"], "party_size": 2, "guest_display_name": "SSE Guest"},
+            },
         )
         commit_at["t"] = time.perf_counter()
         commit_ms = (commit_at["t"] - t0) * 1000
-        if event_at["t"]:
-            sse_ms = max(0.0, (event_at["t"] - commit_at["t"]) * 1000)
-        visible_ms, rev = await wait_revision(
+        floor_fetch_ms, rev = await wait_revision(
             client,
             f"{instance_b}/v1/outlets/{outlet}/floor",
             headers_b,
@@ -86,22 +94,35 @@ async def run(instance_a: str, instance_b: str) -> dict:
             await asyncio.wait_for(listener, timeout=5.0)
         except Exception:
             listener.cancel()
-        if event_at["t"] and commit_at["t"]:
-            sse_ms = max(0.0, (event_at["t"] - commit_at["t"]) * 1000)
+
+        pg_notify_arrival_ms = (
+            round((event_at["t"] - t0) * 1000, 2) if event_at["t"] else None
+        )
+        sse_after_commit_ms = (
+            round(max(0.0, (event_at["t"] - commit_at["t"]) * 1000), 2)
+            if event_at["t"] and commit_at["t"]
+            else None
+        )
         other = await client.post(f"{instance_b}/v1/auth/demo-login", json={"outlet_code": "BLR-02", "role": "host"})
         other_headers = {"Authorization": f"Bearer {other.json()['session_token']}"}
         client.cookies.clear()
         leak = await client.get(f"{instance_b}/v1/outlets/{outlet}/floor", headers=other_headers)
         return {
             "seat_status": seated.status_code,
+            "target_table": free["label"],
             "commit_ms": round(commit_ms, 2),
-            "second_client_visible_ms": round(visible_ms, 2),
-            "sse_event_ms": None if sse_ms is None else round(sse_ms, 2),
+            "pg_notify_arrival_ms": pg_notify_arrival_ms,
+            "sse_after_commit_ms": sse_after_commit_ms,
+            "second_client_floor_fetch_ms": round(floor_fetch_ms, 2),
             "sse_revision": sse_revision,
             "before_revision": before["revision"],
             "after_revision": rev,
             "cross_outlet_status": leak.status_code,
-            "note": "Visibility measured by polling the second instance floor after the first instance committed.",
+            "note": (
+                "pg_notify_arrival_ms measures write start to SSE event receipt on instance B; "
+                "second_client_floor_fetch_ms measures HTTP poll of instance B /floor after commit "
+                "(not rendered browser DOM paint latency)."
+            ),
         }
 
 

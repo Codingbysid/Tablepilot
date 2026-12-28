@@ -21,7 +21,11 @@ from app.services.floor_editor_service import (
     restore_floor_version,
     save_floor_draft,
 )
-from app.services.operations_service import get_floor_snapshot, get_recommendations
+from app.services.operations_service import (
+    get_floor_snapshot,
+    get_outlet_context,
+    get_recommendations,
+)
 from app.services.r4_queries import get_reservations_and_timeline, get_walkin_preview
 from app.services.r6_coordination import (
     act_on_service_task,
@@ -77,6 +81,21 @@ class TaskActionRequest(BaseModel):
 class StaffCoordinationActionRequest(BaseModel):
     action: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/outlets/{outlet_id}/context")
+async def outlet_context(
+    outlet_id: UUID,
+    include_queue: bool = Query(default=False),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await get_outlet_context(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        include_queue=include_queue,
+    )
 
 
 @router.get("/outlets/{outlet_id}/floor")

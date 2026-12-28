@@ -23,9 +23,18 @@ async def load_queue_party_rows(session: AsyncSession, outlet_id: UUID) -> list[
         await session.execute(
             text(
                 """
-                SELECT q.*, o.status AS offer_status, o.table_ids AS offer_table_ids
+                SELECT q.*, o.status AS offer_status, o.table_ids AS offer_table_ids,
+                       po.occurred_at AS priority_override_at,
+                       po.reason AS priority_override_reason
                 FROM queue_entries q
                 LEFT JOIN offers o ON o.outlet_id = q.outlet_id AND o.id = q.active_offer_id
+                LEFT JOIN LATERAL (
+                    SELECT qpo.occurred_at, qpo.reason
+                    FROM queue_priority_overrides qpo
+                    WHERE qpo.outlet_id = q.outlet_id AND qpo.queue_entry_id = q.id
+                    ORDER BY qpo.occurred_at DESC
+                    LIMIT 1
+                ) po ON true
                 WHERE q.outlet_id = :oid
                   AND q.state IN ('WAITING', 'OFFERED', 'REVIEW')
                 ORDER BY q.joined_at, q.created_at, q.id

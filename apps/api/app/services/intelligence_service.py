@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -687,7 +687,8 @@ async def get_demand_and_staffing_forecast(
             await session.execute(
                 text(
                     """
-                    SELECT ts.visit_id, ts.section_code, ts.meal_stage, ts.departed_at, ts.seated_at, v.party_size
+                    SELECT ts.visit_id, ts.section_code, ts.meal_stage, ts.departed_at,
+                           ts.seated_at, ts.expected_ready_utc, v.party_size
                     FROM table_sessions ts
                     LEFT JOIN visits v ON v.outlet_id = ts.outlet_id AND v.id = ts.visit_id
                     WHERE ts.outlet_id = :oid AND ts.reset_at IS NULL
@@ -700,7 +701,7 @@ async def get_demand_and_staffing_forecast(
         occupied_covers = 0
         occupied_tables = 0
         cleaning_tables = 0
-        duration_samples: list[int] = []
+        active_visit_starts: list[tuple[int, datetime | None, datetime | None]] = []
         section_occupied_covers: dict[str, int] = {code: 0 for code in cap_by_section}
         section_seen: dict[str, set[str]] = {code: set() for code in cap_by_section}
         for sr in live_occ:
@@ -720,9 +721,27 @@ async def get_demand_and_staffing_forecast(
                 if vkey:
                     section_seen[section_code].add(vkey)
                 section_occupied_covers[section_code] += covers
-            if sr["seated_at"] is not None:
-                elapsed = int((now_utc - sr["seated_at"].astimezone(UTC)).total_seconds() // 60)
-                duration_samples.append(max(elapsed, 1))
+            active_visit_starts.append((covers, sr["seated_at"], sr.get("expected_ready_utc")))
+
+        # Sample turn durations ONLY from completed visits (never open-session elapsed times).
+        completed_dur_rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT EXTRACT(EPOCH FROM (departed_at - seated_at)) / 60.0 AS minutes
+                    FROM visits
+                    WHERE outlet_id = :oid
+                      AND seated_at IS NOT NULL
+                      AND departed_at IS NOT NULL
+                      AND departed_at > seated_at
+                    ORDER BY departed_at DESC
+                    LIMIT 200
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).scalars().all()
+        duration_samples = [max(1, int(round(float(m)))) for m in completed_dur_rows if m is not None]
 
         closed_tables = int(
             await session.scalar(
@@ -751,18 +770,26 @@ async def get_demand_and_staffing_forecast(
         )
         total_cap = sum(cap_by_section.values())
         duration = duration_estimates(duration_samples, policy_dining=75)
-        expected_departures = []
+        median_dining = int(duration["median_minutes"])
+        raw_departures = [0] * 12
+        for covers, seated_at, expected_ready_utc in active_visit_starts:
+            if expected_ready_utc is not None:
+                rem = max(0, int((expected_ready_utc.astimezone(UTC) - now_utc).total_seconds() // 60))
+            elif seated_at is not None:
+                elapsed = int((now_utc - seated_at.astimezone(UTC)).total_seconds() // 60)
+                rem = remaining_dining_minutes(elapsed_minutes=elapsed, expected_total=median_dining)
+            else:
+                rem = median_dining
+            # Conservative: keep currently seated covers in bucket 0; earliest projected departure is bucket 1.
+            bucket_idx = max(1, rem // 15)
+            if 0 <= bucket_idx < 12:
+                raw_departures[bucket_idx] += covers
+        expected_departures: list[int] = []
         remaining_occ = occupied_covers
-        remaining_now = remaining_dining_minutes(
-            elapsed_minutes=int(duration_samples[0] if duration_samples else 0),
-            expected_total=int(duration["median_minutes"]),
-        )
-        for i in range(12):
-            # Conservative: departures only after remaining dining time, never before now.
-            dep = 0
-            if i * 15 >= max(15, remaining_now):
-                dep = min(remaining_occ, max(0, occupied_covers // 6))
+        for raw_dep in raw_departures:
+            dep = min(remaining_occ, raw_dep)
             expected_departures.append(dep)
+            remaining_occ -= dep
         occupancy = OccupancyState(
             occupied_covers=occupied_covers,
             occupied_tables=occupied_tables,

@@ -81,7 +81,7 @@ export default function BookOutletPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
 
-  const [serviceDate, setServiceDate] = useState("2027-01-09");
+  const [serviceDate, setServiceDate] = useState("");
   const [partySize, setPartySize] = useState(4);
   const [requiredFeatures, setRequiredFeatures] = useState<string[]>([]);
   const [customReq, setCustomReq] = useState("");
@@ -110,9 +110,9 @@ export default function BookOutletPage() {
     setErrorMsg(null);
     try {
       const qs = new URLSearchParams({
-        date: serviceDate,
         party_size: String(partySize),
       });
+      if (serviceDate) qs.set("date", serviceDate);
       const allReq = [...requiredFeatures];
       if (customReq.trim()) allReq.push(customReq.trim().toLowerCase());
       for (const f of allReq) qs.append("required_features", f);
@@ -120,6 +120,9 @@ export default function BookOutletPage() {
 
       const res = await apiFetch<AvailabilityResponse>(`/public/${slug}/availability?${qs}`);
       setAvailability(res.data);
+      if (!serviceDate && res.data.service_date) {
+        setServiceDate(res.data.service_date);
+      }
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not load availability.");
     } finally {

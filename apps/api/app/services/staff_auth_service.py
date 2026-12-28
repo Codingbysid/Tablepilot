@@ -118,7 +118,8 @@ async def authenticate_staff_password(
             ),
             {"oid": outlet["id"], "uid": user_id, "lock": now + timedelta(minutes=15)},
         )
-        raise AppError(401, "INVALID_CREDENTIALS", "Staff sign-in failed.")
+        # Return a sentinel so the caller commits the incremented lockout counter before raising 401.
+        return {"__invalid_credentials__": True}
     await session.execute(
         text(
             """
@@ -209,7 +210,7 @@ async def accept_invitation(
     digest = hash_token(token)
     invite = (
         await session.execute(
-            text("SELECT * FROM staff_invitations WHERE token_digest = :d AND status = 'PENDING'"),
+            text("SELECT * FROM staff_invitations WHERE token_digest = :d AND status = 'PENDING' FOR UPDATE"),
             {"d": digest},
         )
     ).mappings().first()

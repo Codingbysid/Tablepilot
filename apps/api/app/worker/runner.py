@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.db import set_system_bypass, set_tenant_context
+from app.adapters.db import get_session_factory, set_system_bypass, set_tenant_context
 from app.adapters.providers import get_messaging_adapter
 from app.adapters.sse import notify_outlet_revision
 from app.adapters.whatsapp import send_whatsapp_message
@@ -24,6 +25,97 @@ from app.services.tx import (
 
 logger = logging.getLogger("tablepilot.worker")
 
+_recompute_tasks: dict[UUID, asyncio.Task[None]] = {}
+_recompute_dirty: set[UUID] = set()
+_recompute_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _ensure_recompute_loop() -> asyncio.AbstractEventLoop:
+    global _recompute_loop
+    loop = asyncio.get_running_loop()
+    if _recompute_loop is not loop:
+        _recompute_tasks.clear()
+        _recompute_dirty.clear()
+        _recompute_loop = loop
+    return loop
+
+
+async def _run_background_recompute(outlet_id: UUID) -> None:
+    try:
+        while True:
+            _recompute_dirty.discard(outlet_id)
+            factory = get_session_factory()
+            new_rev: int | None = None
+            updated = 0
+            async with factory() as session:
+                async with session.begin():
+                    await set_tenant_context(session, outlet_id)
+                    state = (
+                        await session.execute(
+                            text(
+                                """
+                                SELECT revision, demo_clock_utc
+                                FROM outlet_state
+                                WHERE outlet_id = :oid
+                                FOR UPDATE
+                                """
+                            ),
+                            {"oid": outlet_id},
+                        )
+                    ).mappings().first()
+                    if state is not None:
+                        now_utc = effective_now_utc(state["demo_clock_utc"])
+                        rev = int(state["revision"])
+                        new_rev, updated = await recompute_outlet_wait_estimates(
+                            session,
+                            outlet_id=outlet_id,
+                            now_utc=now_utc,
+                            current_revision=rev,
+                            flag_overruns=False,
+                        )
+            if updated > 0 and new_rev is not None:
+                await notify_outlet_revision(outlet_id, new_rev)
+            if outlet_id not in _recompute_dirty:
+                break
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Background wait recompute failed for outlet %s", outlet_id)
+    finally:
+        _recompute_tasks.pop(outlet_id, None)
+        _recompute_dirty.discard(outlet_id)
+
+
+def schedule_wait_recompute(outlet_id: UUID) -> None:
+    """Coalesce and execute wait-estimate recomputation outside the write lock."""
+    try:
+        loop = _ensure_recompute_loop()
+    except RuntimeError:
+        return
+    existing = _recompute_tasks.get(outlet_id)
+    if existing is not None and not existing.done():
+        _recompute_dirty.add(outlet_id)
+        return
+    _recompute_dirty.discard(outlet_id)
+    _recompute_tasks[outlet_id] = loop.create_task(_run_background_recompute(outlet_id))
+
+
+async def cancel_pending_recomputes() -> None:
+    tasks = list(_recompute_tasks.values())
+    _recompute_tasks.clear()
+    _recompute_dirty.clear()
+    if not tasks:
+        return
+    try:
+        current = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    if _recompute_loop is not current:
+        return
+    for t in tasks:
+        t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
 
 async def recompute_outlet_wait_estimates(
     session: AsyncSession,
@@ -31,57 +123,59 @@ async def recompute_outlet_wait_estimates(
     outlet_id: UUID,
     now_utc: datetime,
     current_revision: int,
+    flag_overruns: bool = True,
 ) -> tuple[int, int]:
-    """Recompute active queue wait ranges and overrun alerts for one outlet."""
+    """Recompute active queue wait ranges and (optionally) overrun alerts for one outlet."""
     snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
     updated = 0
     rev = current_revision
     sys_actor = Actor(user_id="system:worker", role="system", outlet_id=outlet_id)
 
-    # Flag overdue occupied sessions (overrun_flagged = true)
-    live_rows = (
-        await session.execute(
-            text(
-                """
-                SELECT id, table_id, expected_ready_high_utc, overrun_flagged, meal_stage
-                FROM table_sessions
-                WHERE outlet_id = :oid AND reset_at IS NULL
-                """
-            ),
-            {"oid": outlet_id},
-        )
-    ).mappings().all()
-
-    for sr in live_rows:
-        high = sr["expected_ready_high_utc"]
-        if high is not None and now_utc >= high.astimezone(UTC) and not sr["overrun_flagged"]:
+    if flag_overruns:
+        # Flag overdue occupied sessions (overrun_flagged = true)
+        live_rows = (
             await session.execute(
                 text(
                     """
-                    UPDATE table_sessions
-                    SET overrun_flagged = true, version = version + 1, updated_at = :now
-                    WHERE outlet_id = :oid AND id = :sid
+                    SELECT id, table_id, expected_ready_high_utc, overrun_flagged, meal_stage
+                    FROM table_sessions
+                    WHERE outlet_id = :oid AND reset_at IS NULL
                     """
                 ),
-                {"oid": outlet_id, "sid": sr["id"], "now": now_utc},
+                {"oid": outlet_id},
             )
-            rev += 1
-            updated += 1
-            await record_event(
-                session,
-                outlet_id=outlet_id,
-                revision=rev,
-                actor=sys_actor,
-                source="worker",
-                action="OVERRUN_FLAGGED",
-                entity_type="TABLE_SESSION",
-                entity_id=sr["id"],
-                reason="EXPECTED_READY_PASSED",
-                occurred_at=now_utc,
-            )
+        ).mappings().all()
 
-    if updated > 0:
-        snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
+        for sr in live_rows:
+            high = sr["expected_ready_high_utc"]
+            if high is not None and now_utc >= high.astimezone(UTC) and not sr["overrun_flagged"]:
+                await session.execute(
+                    text(
+                        """
+                        UPDATE table_sessions
+                        SET overrun_flagged = true, version = version + 1, updated_at = :now
+                        WHERE outlet_id = :oid AND id = :sid
+                        """
+                    ),
+                    {"oid": outlet_id, "sid": sr["id"], "now": now_utc},
+                )
+                rev += 1
+                updated += 1
+                await record_event(
+                    session,
+                    outlet_id=outlet_id,
+                    revision=rev,
+                    actor=sys_actor,
+                    source="worker",
+                    action="OVERRUN_FLAGGED",
+                    entity_type="TABLE_SESSION",
+                    entity_id=sr["id"],
+                    reason="EXPECTED_READY_PASSED",
+                    occurred_at=now_utc,
+                )
+
+        if updated > 0:
+            snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
 
     waiting_rows = await load_queue_party_rows(session, outlet_id)
     waiting_rows = [qr for qr in waiting_rows if qr["state"] == "WAITING"]

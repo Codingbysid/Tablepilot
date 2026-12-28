@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -132,6 +133,7 @@ async def load_outlet_snapshot(
             )
         ).mappings().all()
     else:
+        local_today = now_utc.astimezone(ZoneInfo(row["timezone"])).date()
         svc_rows = (
             await session.execute(
                 text(
@@ -139,10 +141,15 @@ async def load_outlet_snapshot(
                     SELECT service_date, name, opens_at_utc, closes_at_utc, is_closed
                     FROM services
                     WHERE outlet_id = :oid
+                      AND service_date BETWEEN :d_start AND :d_end
                     ORDER BY opens_at_utc
                     """
                 ),
-                {"oid": outlet_id},
+                {
+                    "oid": outlet_id,
+                    "d_start": local_today - timedelta(days=1),
+                    "d_end": local_today + timedelta(days=2),
+                },
             )
         ).mappings().all()
 
@@ -218,25 +225,31 @@ async def load_outlet_snapshot(
                 {"oid": outlet_id, "fid": fid},
             )
         ).mappings().all()
-        for cr in combo_rows:
-            members = (
+        members_by_combo: dict[UUID, list[UUID]] = {}
+        if combo_rows:
+            cids = [cr["id"] for cr in combo_rows]
+            cm_rows = (
                 await session.execute(
                     text(
                         """
-                        SELECT physical_table_id FROM combination_members
-                        WHERE outlet_id = :oid AND combination_id = :cid
-                        ORDER BY physical_table_id
+                        SELECT combination_id, physical_table_id
+                        FROM combination_members
+                        WHERE outlet_id = :oid AND combination_id = ANY(:cids)
+                        ORDER BY combination_id, physical_table_id
                         """
                     ),
-                    {"oid": outlet_id, "cid": cr["id"]},
+                    {"oid": outlet_id, "cids": cids},
                 )
-            ).scalars().all()
+            ).mappings().all()
+            for cm in cm_rows:
+                members_by_combo.setdefault(cm["combination_id"], []).append(cm["physical_table_id"])
+        for cr in combo_rows:
             combinations.append(
                 CombinationSpec(
                     combination_id=cr["id"],
                     label=cr["label"],
                     effective_seats=int(cr["effective_seats"]),
-                    member_table_ids=tuple(members),
+                    member_table_ids=tuple(members_by_combo.get(cr["id"], ())),
                     verified_features=frozenset(cr["verified_features"] or []),
                     optional_attributes=frozenset(cr["optional_attributes"] or []),
                     approved=bool(cr["approved"]),
@@ -505,76 +518,71 @@ async def sweep_due_holds_and_offers(
             occurred_at=now_utc,
         )
 
-    # Check if M2 offers table exists before sweeping offers
-    has_offers = await session.scalar(
-        text("SELECT to_regclass('public.offers') IS NOT NULL")
-    )
-    if has_offers:
-        due_offers = (
-            await session.execute(
-                text(
-                    """
-                    SELECT id, queue_entry_id, allocation_id
-                    FROM offers
-                    WHERE outlet_id = :oid
-                      AND status IN ('ACTIVE', 'ACKNOWLEDGED')
-                      AND expires_at <= :now
-                    ORDER BY expires_at, id
-                    """
-                ),
-                {"oid": outlet_id, "now": now_utc},
-            )
-        ).mappings().all()
-        for off in due_offers:
-            rev += 1
-            expired_count += 1
-            await session.execute(
-                text(
-                    """
-                    UPDATE offers
-                    SET status = 'EXPIRED', closed_at = :now
-                    WHERE outlet_id = :oid AND id = :offer_id
-                    """
-                ),
-                {"oid": outlet_id, "offer_id": off["id"], "now": now_utc},
-            )
-            await session.execute(
-                text(
-                    """
-                    UPDATE queue_entries
-                    SET state = 'REVIEW',
-                        review_reason = 'OFFER_EXPIRED',
-                        active_offer_id = NULL,
-                        version = version + 1,
-                        updated_at = :now
-                    WHERE outlet_id = :oid AND id = :qid AND state = 'OFFERED'
-                    """
-                ),
-                {"oid": outlet_id, "qid": off["queue_entry_id"], "now": now_utc},
-            )
-            await session.execute(
-                text(
-                    """
-                    UPDATE claims
-                    SET active = false, released_at = :now
-                    WHERE outlet_id = :oid AND allocation_id = :aid AND active = true
-                    """
-                ),
-                {"oid": outlet_id, "aid": off["allocation_id"], "now": now_utc},
-            )
-            await record_event(
-                session,
-                outlet_id=outlet_id,
-                revision=rev,
-                actor=system_actor,
-                source="sweep",
-                action="OFFER_EXPIRED",
-                entity_type="QUEUE_ENTRY",
-                entity_id=off["queue_entry_id"],
-                reason="OFFER_TTL_ELAPSED",
-                occurred_at=now_utc,
-                metadata={"offer_id": str(off["id"])},
-            )
+    due_offers = (
+        await session.execute(
+            text(
+                """
+                SELECT id, queue_entry_id, allocation_id
+                FROM offers
+                WHERE outlet_id = :oid
+                  AND status IN ('ACTIVE', 'ACKNOWLEDGED')
+                  AND expires_at <= :now
+                ORDER BY expires_at, id
+                """
+            ),
+            {"oid": outlet_id, "now": now_utc},
+        )
+    ).mappings().all()
+    for off in due_offers:
+        rev += 1
+        expired_count += 1
+        await session.execute(
+            text(
+                """
+                UPDATE offers
+                SET status = 'EXPIRED', closed_at = :now
+                WHERE outlet_id = :oid AND id = :offer_id
+                """
+            ),
+            {"oid": outlet_id, "offer_id": off["id"], "now": now_utc},
+        )
+        await session.execute(
+            text(
+                """
+                UPDATE queue_entries
+                SET state = 'REVIEW',
+                    review_reason = 'OFFER_EXPIRED',
+                    active_offer_id = NULL,
+                    version = version + 1,
+                    updated_at = :now
+                WHERE outlet_id = :oid AND id = :qid AND state = 'OFFERED'
+                """
+            ),
+            {"oid": outlet_id, "qid": off["queue_entry_id"], "now": now_utc},
+        )
+        await session.execute(
+            text(
+                """
+                UPDATE claims
+                SET active = false, released_at = :now
+                WHERE outlet_id = :oid AND allocation_id = :aid AND active = true
+                """
+            ),
+            {"oid": outlet_id, "aid": off["allocation_id"], "now": now_utc},
+        )
+        await record_event(
+            session,
+            outlet_id=outlet_id,
+            revision=rev,
+            actor=system_actor,
+            source="sweep",
+            action="OFFER_EXPIRED",
+            entity_type="QUEUE_ENTRY",
+            entity_id=off["queue_entry_id"],
+            reason="OFFER_TTL_ELAPSED",
+            occurred_at=now_utc,
+            metadata={"offer_id": str(off["id"])},
+        )
 
     if expired_count > 0:
         await session.execute(

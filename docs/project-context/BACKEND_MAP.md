@@ -1,0 +1,23 @@
+# TablePilot AI — Backend Map
+
+`apps/api/` is a FastAPI + SQLAlchemy 2.0 (asyncpg) + Alembic modular monolith.
+
+## End-to-End Call Chains
+
+| Flow | Endpoint | Auth / Role | Service → Domain | DB Writes / Side Effects |
+| --- | --- | --- | --- | --- |
+| **Guest Hold & Confirm** | `POST /v1/public/{slug}/holds`, `POST /v1/holds/{id}/confirm` | Public (RL 120/m) → `guest_grant` | `booking_service.create_guest_hold` / `confirm_guest_hold` → `tx.execute_capacity_command` → `planner.evaluate_candidates` | Checks `sales_paused`, `onboarding_progress`, `external_commitments` conflict pause; inserts `bookings` (`HELD`→`CONFIRMED`), `claims` (`HOLD`→`BOOKING`), `contacts`, `guest_grants`, `outbox`, `events`, `commands`. |
+| **Walk-in / Seat Now** | `GET /walkin-preview`, `POST /actions` (`seat_walkin`, `staff_join_queue`) | Staff `host+` | `r4_queries.get_walkin_preview` / `actions_service` → `tx` → `planner`, `wait_estimator`, `operational_decisions` | Creates `visits`, `table_sessions`, `claims` (`VISIT`), `service_tasks` (`NEW_GUESTS_SEATED`); records eligible skips via `queue_fairness.record_eligible_skips`; `pg_notify`. |
+| **Queue Offer & Seating** | `POST /actions` (`issue_offer`, `seat_queue`, `queue_acknowledge`, `queue_escalate`, `queue_requeue`) | Staff `host+` / Guest grant | `actions_service` / `r4_actions` / `operations_service` → `tx` → `planner` | Offer inserts `claims` (`OFFER`) + `offers` (`ACTIVE`, 5m TTL); ack keeps deadline; seating replaces `OFFER` claim with `VISIT` claim + marks `queue_entries='SEATED'`; withdraw sets `offers='CANCELLED'` + releases claim. |
+| **Combined Tables** | `POST /actions` (`seat_combination`) | Staff `host+` | `r4_actions.handle_seat_combination` → `tx` → `planner` | Creates **1 `visits` row**, N `table_sessions`, N `claims` with `owner_id=visit_id` *(BUG: `_handle_reset_table` releases by `owner_id=session_id` — claims leak!)*. |
+| **Meal Stage / Clean / Reset** | `POST /actions` (`update_meal_stage`, `mark_departed`, `reset_table`) | `server+` (section-scoped) / `cleaner` (`reset_table` only) | `actions_service` → `tx` → `r6_coordination.create_service_task_in_tx` | `update_meal_stage` blocks `CLEANING` (`422 DEPARTURE_REQUIRED`); `mark_departed` sets `CLEANING` + creates deduplicated `TABLE_CLEANING` task; `reset_table` sets `reset_at`, completes task, closes visit only when last component resets. |
+| **Floor Publish** | `PUT /floor-draft`, `POST /floor-draft/preview`, `POST /publish` | Staff `manager+` | `floor_editor_service` → `tx` | Checks `draft_revision` (`409 DRAFT_CONFLICT`); checks active `claims` + live `table_sessions` (`409 FLOOR_PUBLISH_STRANDS_CLAIMS`); archives old `PUBLISHED`, promotes draft, `pg_notify`. |
+| **Forecast & Staffing** | `GET /forecast`, `GET /staff-coordination`, `POST /staff-coordination/actions` | Staff `manager+` | `intelligence_service`, `r6_coordination` → `forecast_engine`, `forecasting` | Read-only forecast carries current occupancy; `approve_transfer` re-validates under `outlet_state` lock, updates both `roster` and `memberships.section_scope`, writes `workload_snapshots`. |
+| **Password Auth & Onboarding** | `POST /auth/login`, `POST /onboarding/start`, `POST /outlets/{id}/onboarding/step`, `POST .../activate` | Public / `manager+` | `staff_auth_service`, `onboarding_service` | PBKDF2-SHA256 verification *(BUG: lockout update rolls back on 401)*; onboarding blocks live queue/bookings (`409 ONBOARDING_INCOMPLETE`) *(BUG: `/start` sets no cookie)*. |
+| **External Booking Reconciliation** | `POST /webhooks/aggregators/{source}`, `POST .../commitments/{id}/resolve` | HMAC-SHA256 (`X-Aggregator-Signature`) / `host+` | `aggregator_service` → `tx` → `planner` | Vouchers log without claiming tables; feasible inserts `CONFIRMED` booking + `claims`; conflicts insert `NEEDS_REVIEW` + `conflict_window_utc` pausing overlapping web holds (`409 INTERVAL_PAUSED_CONFLICT_REVIEW`). |
+
+## Service Size & Modularity Notes
+- `actions_service.py` (2,195L) is decomposed into `_ACTION_HANDLERS` dispatch table with 25 handlers across `actions_service.py` and `r4_actions.py` (937L).
+- `operations_service.py` (1,489L), `floor_editor_service.py` (1,196L), `r6_coordination.py` (1,193L), and `intelligence_service.py` (1,151L) concentrate substantial inline SQL (`sqlalchemy.text`) with no ORM model layer.
+- `core/config.py:get_settings()` instantiates `Settings()` fresh on every call (no `@lru_cache`), re-reading `.env` repeatedly.
+- `adapters/db.py` creates pool `pool_size=20, max_overflow=40, pool_pre_ping=True`; `set_tenant_context()` executes 3 separate SQL statements per transaction.

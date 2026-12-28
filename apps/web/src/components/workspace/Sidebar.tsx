@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -14,8 +14,10 @@ import {
   LayoutGrid,
   LogOut,
   Map,
+  MoreHorizontal,
   Plug,
   Users,
+  X,
 } from "lucide-react";
 import { canAccessNav, type StaffRole } from "@/lib/workspaceTypes";
 
@@ -46,6 +48,7 @@ export function Sidebar({
   onSignOut: () => void;
 }) {
   const pathname = usePathname();
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const allItems: NavItem[] = [
     {
@@ -118,7 +121,12 @@ export function Sidebar({
   const opsItems = visibleItems.filter((i) => i.group === "OPERATIONS");
   const mgmtItems = visibleItems.filter((i) => i.group === "MANAGEMENT");
 
-  const mobileItems = visibleItems.slice(0, 4);
+  const hasMobileOverflow = visibleItems.length > 4;
+  const mobileItems = hasMobileOverflow ? visibleItems.slice(0, 3) : visibleItems;
+  const overflowItems = hasMobileOverflow ? visibleItems.slice(3) : [];
+  const overflowActive = overflowItems.some(
+    (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+  );
 
   const renderGroup = (title: string, items: NavItem[]) => {
     if (items.length === 0) return null;
@@ -232,6 +240,69 @@ export function Sidebar({
         </div>
       </aside>
 
+      {/* Mobile overflow drawer */}
+      {hasMobileOverflow && moreOpen && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-slate-900/40 md:hidden"
+          onClick={() => setMoreOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="More navigation"
+        >
+          <div
+            className="rounded-t-2xl border-t border-tp-border bg-white p-4 pb-6 shadow-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-sm font-semibold text-tp-ink">More pages</p>
+              <button
+                type="button"
+                aria-label="Close more navigation"
+                onClick={() => setMoreOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-tp-muted hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {overflowItems.map((item) => {
+                const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const Icon = item.Icon;
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMoreOpen(false)}
+                    className={`flex min-h-[44px] items-center gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium ${
+                      active
+                        ? "border-brand-700 bg-brand-50 text-brand-700"
+                        : "border-tp-border text-tp-ink hover:bg-slate-50"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+            <div className="mt-3 border-t border-tp-border pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onSignOut();
+                }}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-tp-border text-sm font-medium text-tp-muted hover:bg-slate-50"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>Sign out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Mobile navigation"
@@ -254,14 +325,29 @@ export function Sidebar({
             </Link>
           );
         })}
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[11px] font-medium text-tp-muted"
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-          <span>Sign out</span>
-        </button>
+        {hasMobileOverflow ? (
+          <button
+            type="button"
+            aria-label="More navigation"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+            className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[11px] font-medium ${
+              overflowActive || moreOpen ? "text-brand-700" : "text-tp-muted"
+            }`}
+          >
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span>More</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[11px] font-medium text-tp-muted"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        )}
       </nav>
     </>
   );

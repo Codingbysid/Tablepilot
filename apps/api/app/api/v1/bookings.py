@@ -41,7 +41,7 @@ _public_rl = rate_limit_dependency("public", lambda: get_settings().RATE_LIMIT_P
 @router.get("/public/{slug}/availability", dependencies=[Depends(_public_rl)])
 async def public_availability(
     slug: str,
-    service_date: date = Query(..., alias="date"),
+    service_date: date | None = Query(default=None, alias="date"),
     party_size: int = Query(..., ge=1, le=20),
     required_features: list[str] = Query(default=[]),
     optional_preferences: list[str] = Query(default=[]),

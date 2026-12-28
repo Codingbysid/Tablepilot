@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,7 +17,19 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import generate_reference_code, generate_token, hash_token
 from app.domain.operational_decisions import decision_to_dict, overlay_queue_row
-from app.domain.planner import build_planning_window, evaluate_candidates
+from app.domain.planner import (
+    ActiveClaimSpec,
+    ClosureSpec,
+    CombinationSpec,
+    LiveSessionSpec,
+    OutletSnapshot,
+    PolicySpec,
+    ServiceWindowSpec,
+    TableSpec,
+    TimeInterval,
+    build_planning_window,
+    evaluate_candidates,
+)
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.booking_service import resolve_outlet_by_slug, verify_staff_membership
 from app.services.decision_service import (
@@ -603,6 +616,14 @@ async def get_floor_snapshot(
         combos_list: list[dict[str, Any]] = []
         alerts: list[dict[str, Any]] = []
 
+        tbl_rows: Sequence[Any] = ()
+        sess_rows: Sequence[Any] = ()
+        claim_rows: Sequence[Any] = ()
+        closure_rows: Sequence[Any] = ()
+        combo_rows: Sequence[Any] = ()
+        members_by_combo: dict[UUID, list[UUID]] = {}
+        q_rows: Sequence[Any] = ()
+
         if floor is not None:
             fid = floor["id"]
             sec_rows = (
@@ -908,17 +929,25 @@ async def get_floor_snapshot(
                     {"oid": outlet_id, "fid": fid},
                 )
             ).mappings().all()
+            if combo_rows:
+                cids = [cr["id"] for cr in combo_rows]
+                cm_rows = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT combination_id, physical_table_id
+                            FROM combination_members
+                            WHERE outlet_id = :oid AND combination_id = ANY(:cids)
+                            ORDER BY combination_id, physical_table_id
+                            """
+                        ),
+                        {"oid": outlet_id, "cids": cids},
+                    )
+                ).mappings().all()
+                for cm in cm_rows:
+                    members_by_combo.setdefault(cm["combination_id"], []).append(cm["physical_table_id"])
             for cr in combo_rows:
-                mids = list(
-                    (
-                        await session.execute(
-                            text(
-                                "SELECT physical_table_id FROM combination_members WHERE outlet_id = :oid AND combination_id = :cid"
-                            ),
-                            {"oid": outlet_id, "cid": cr["id"]},
-                        )
-                    ).scalars().all()
-                )
+                mids = members_by_combo.get(cr["id"], [])
                 combos_list.append(
                     {
                         "id": str(cr["id"]),
@@ -1031,9 +1060,18 @@ async def get_floor_snapshot(
                         """
                         SELECT q.*, o.id AS offer_id, o.status AS offer_status,
                                o.expires_at AS offer_expires_at, o.acknowledged_at AS offer_ack_at,
-                               o.table_ids AS offer_table_ids
+                               o.table_ids AS offer_table_ids,
+                               po.occurred_at AS priority_override_at,
+                               po.reason AS priority_override_reason
                         FROM queue_entries q
                         LEFT JOIN offers o ON o.outlet_id = q.outlet_id AND o.id = q.active_offer_id
+                        LEFT JOIN LATERAL (
+                            SELECT qpo.occurred_at, qpo.reason
+                            FROM queue_priority_overrides qpo
+                            WHERE qpo.outlet_id = q.outlet_id AND qpo.queue_entry_id = q.id
+                            ORDER BY qpo.occurred_at DESC
+                            LIMIT 1
+                        ) po ON true
                         WHERE q.outlet_id = :oid
                           AND q.state IN ('WAITING', 'OFFERED', 'REVIEW')
                         ORDER BY q.joined_at, q.created_at, q.id
@@ -1138,63 +1176,197 @@ async def get_floor_snapshot(
                     }
                 )
 
-            # Check M4 escalated WhatsApp threads if table exists
-            has_wa = await session.scalar(text("SELECT to_regclass('public.whatsapp_threads') IS NOT NULL"))
-            if has_wa:
-                wa_esc = (
-                    await session.execute(
-                        text(
-                            """
-                            SELECT thread_id, guest_phone_ref, escalation_reason
-                            FROM whatsapp_threads
-                            WHERE outlet_id = :oid AND escalated = true
-                            ORDER BY last_message_at DESC LIMIT 10
-                            """
-                        ),
-                        {"oid": outlet_id},
-                    )
-                ).mappings().all()
-                for we in wa_esc:
-                    alerts.append(
-                        {
-                            "type": "WHATSAPP_ESCALATION",
-                            "severity": "high",
-                            "thread_id": we["thread_id"],
-                            "message": f"WhatsApp guest ({we['guest_phone_ref']}) needs host help: {we['escalation_reason']}",
-                        }
-                    )
+            # M4 escalated WhatsApp threads
+            wa_esc = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT thread_id, guest_phone_ref, escalation_reason
+                        FROM whatsapp_threads
+                        WHERE outlet_id = :oid AND escalated = true
+                        ORDER BY last_message_at DESC LIMIT 10
+                        """
+                    ),
+                    {"oid": outlet_id},
+                )
+            ).mappings().all()
+            for we in wa_esc:
+                alerts.append(
+                    {
+                        "type": "WHATSAPP_ESCALATION",
+                        "severity": "high",
+                        "thread_id": we["thread_id"],
+                        "message": f"WhatsApp guest ({we['guest_phone_ref']}) needs host help: {we['escalation_reason']}",
+                    }
+                )
 
-            # Check M5 external aggregator conflicts (NEEDS_REVIEW) if table exists
-            has_ext = await session.scalar(text("SELECT to_regclass('public.external_commitments') IS NOT NULL"))
-            if has_ext:
-                ext_conflicts = (
-                    await session.execute(
-                        text(
-                            """
-                            SELECT id, source, external_booking_id, guest_name, party_size, conflict_reason, interval_paused_until
-                            FROM external_commitments
-                            WHERE outlet_id = :oid AND status = 'NEEDS_REVIEW'
-                            ORDER BY updated_at DESC LIMIT 10
-                            """
-                        ),
-                        {"oid": outlet_id},
-                    )
-                ).mappings().all()
-                for ec in ext_conflicts:
-                    alerts.append(
-                        {
-                            "type": "EXTERNAL_CONFLICT",
-                            "severity": "high",
-                            "commitment_id": str(ec["id"]),
-                            "source": ec["source"],
-                            "message": f"{ec['source'].upper()} conflict ({ec['external_booking_id']}, {ec['guest_name']} × {ec['party_size']}): {ec['conflict_reason']}. Online confirmations paused for overlapping window.",
-                        }
-                    )
+            # M5 external aggregator conflicts (NEEDS_REVIEW)
+            ext_conflicts = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT id, source, external_booking_id, guest_name, party_size, conflict_reason, interval_paused_until
+                        FROM external_commitments
+                        WHERE outlet_id = :oid AND status = 'NEEDS_REVIEW'
+                        ORDER BY updated_at DESC LIMIT 10
+                        """
+                    ),
+                    {"oid": outlet_id},
+                )
+            ).mappings().all()
+            for ec in ext_conflicts:
+                alerts.append(
+                    {
+                        "type": "EXTERNAL_CONFLICT",
+                        "severity": "high",
+                        "commitment_id": str(ec["id"]),
+                        "source": ec["source"],
+                        "message": f"{ec['source'].upper()} conflict ({ec['external_booking_id']}, {ec['guest_name']} × {ec['party_size']}): {ec['conflict_reason']}. Online confirmations paused for overlapping window.",
+                    }
+                )
 
             if queue_list and at_offset_minutes == 0:
-                snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
-                queue_rows = await load_queue_party_rows(session, outlet_id)
-                decisions = decisions_for_queue_rows(snapshot, queue_rows, now=now_utc)
+                pol_row = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT * FROM policies
+                            WHERE outlet_id = :oid
+                            ORDER BY version DESC
+                            LIMIT 1
+                            """
+                        ),
+                        {"oid": outlet_id},
+                    )
+                ).mappings().one()
+                svc_rows = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT service_date, name, opens_at_utc, closes_at_utc, is_closed
+                            FROM services
+                            WHERE outlet_id = :oid
+                              AND service_date BETWEEN :d_start AND :d_end
+                            ORDER BY opens_at_utc
+                            """
+                        ),
+                        {
+                            "oid": outlet_id,
+                            "d_start": local_dt.date() - timedelta(days=1),
+                            "d_end": local_dt.date() + timedelta(days=2),
+                        },
+                    )
+                ).mappings().all()
+                section_load: dict[str, int] = {}
+                for sr in sess_rows:
+                    section_load[sr["section_code"]] = section_load.get(sr["section_code"], 0) + 1
+                snapshot = OutletSnapshot(
+                    outlet_id=outlet_id,
+                    outlet_code=str(outlet["code"]),
+                    timezone=tz_name,
+                    revision=int(outlet["revision"]),
+                    as_of_utc=now_utc.astimezone(UTC),
+                    policy=PolicySpec(
+                        version=int(pol_row["version"]),
+                        dining_minutes=int(pol_row["dining_minutes"]),
+                        reset_minutes=int(pol_row["reset_minutes"]),
+                        hold_ttl_seconds=int(pol_row["hold_ttl_seconds"]),
+                        offer_ttl_seconds=int(pol_row["offer_ttl_seconds"]),
+                        slot_interval_minutes=int(pol_row["slot_interval_minutes"]),
+                        early_checkin_minutes=int(pol_row["early_checkin_minutes"]),
+                        late_grace_minutes=int(pol_row["late_grace_minutes"]),
+                        booking_window_days=int(pol_row["booking_window_days"]),
+                        max_online_party_size=int(pol_row["max_online_party_size"]),
+                        verified_features=frozenset(pol_row["verified_features"] or []),
+                        optional_preferences=frozenset(pol_row["optional_preferences"] or []),
+                    ),
+                    services=tuple(
+                        ServiceWindowSpec(
+                            service_date=r["service_date"],
+                            name=r["name"],
+                            opens_at_utc=r["opens_at_utc"].astimezone(UTC),
+                            closes_at_utc=r["closes_at_utc"].astimezone(UTC),
+                            is_closed=bool(r["is_closed"]),
+                        )
+                        for r in svc_rows
+                    ),
+                    tables=tuple(
+                        TableSpec(
+                            physical_table_id=r["physical_table_id"],
+                            label=r["label"],
+                            section_code=r["section_code"],
+                            seats=int(r["seats"]),
+                            verified_features=frozenset(r["verified_features"] or []),
+                            optional_attributes=frozenset(r["optional_attributes"] or []),
+                            active=bool(r["active"]),
+                        )
+                        for r in tbl_rows
+                    ),
+                    combinations=tuple(
+                        CombinationSpec(
+                            combination_id=cr["id"],
+                            label=cr["label"],
+                            effective_seats=int(cr["effective_seats"]),
+                            member_table_ids=tuple(sorted(members_by_combo.get(cr["id"], ()))),
+                            verified_features=frozenset(cr["verified_features"] or []),
+                            optional_attributes=frozenset(cr["optional_attributes"] or []),
+                            approved=bool(cr["approved"]),
+                        )
+                        for cr in combo_rows
+                    ),
+                    claims=tuple(
+                        ActiveClaimSpec(
+                            allocation_id=cr["allocation_id"],
+                            table_id=cr["table_id"],
+                            owner_type=cr["owner_type"],
+                            owner_id=cr["owner_id"],
+                            window=TimeInterval(
+                                start_utc=cr["start_utc"].astimezone(UTC),
+                                end_utc=cr["end_utc"].astimezone(UTC),
+                            ),
+                        )
+                        for cr in claim_rows
+                    ),
+                    closures=tuple(
+                        ClosureSpec(
+                            table_id=cl["table_id"],
+                            closure_type=cl["closure_type"],
+                            window=TimeInterval(
+                                start_utc=cl["start_utc"].astimezone(UTC),
+                                end_utc=cl["end_utc"].astimezone(UTC),
+                            ),
+                        )
+                        for cl in closure_rows
+                    ),
+                    live_sessions=tuple(
+                        LiveSessionSpec(
+                            table_id=sr["table_id"],
+                            meal_stage=sr["meal_stage"],
+                            expected_ready_low_utc=(
+                                sr["expected_ready_low_utc"].astimezone(UTC)
+                                if sr["expected_ready_low_utc"]
+                                else None
+                            ),
+                            expected_ready_utc=(
+                                sr["expected_ready_utc"].astimezone(UTC)
+                                if sr["expected_ready_utc"]
+                                else None
+                            ),
+                            expected_ready_high_utc=(
+                                sr["expected_ready_high_utc"].astimezone(UTC)
+                                if sr["expected_ready_high_utc"]
+                                else None
+                            ),
+                            overrun_flagged=bool(sr["overrun_flagged"]),
+                            departed_at=sr["departed_at"].astimezone(UTC) if sr["departed_at"] else None,
+                        )
+                        for sr in sess_rows
+                    ),
+                    section_load=section_load,
+                )
+                decisions = decisions_for_queue_rows(
+                    snapshot, [dict(r) for r in q_rows], now=now_utc
+                )
                 queue_list = apply_decisions_to_queue_list(queue_list, decisions)
 
     return {
@@ -1487,3 +1659,312 @@ async def get_recommendations(
             selected_decision.valid_until.isoformat() if selected_decision is not None else None
         ),
     }
+
+
+async def get_outlet_context(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    actor: Actor,
+    include_queue: bool = False,
+    clock_override: Clock | None = None,
+) -> dict[str, Any]:
+    """Lightweight outlet context for non-floor pages (Waitlist, Owner, Staff, Integrations)."""
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        member = await verify_staff_membership(session, actor, outlet_id, min_role="cleaner")
+        is_server = member["role"] in {"server", "cleaner"}
+        section_scope = member["section_scope"] if member["role"] == "server" else None
+
+        outlet = (
+            await session.execute(
+                text(
+                    """
+                    SELECT o.id, o.code, o.slug, o.name, o.timezone,
+                           org.name AS organization_name,
+                           s.revision, s.demo_clock_utc, s.sales_paused
+                    FROM outlets o
+                    JOIN organizations org ON org.id = o.organization_id
+                    JOIN outlet_state s ON s.outlet_id = o.id
+                    WHERE o.id = :oid
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().one()
+
+        now_utc = effective_now_utc(outlet["demo_clock_utc"], override=clock_override)
+        tz_name = str(outlet["timezone"])
+        local_dt = now_utc.astimezone(ZoneInfo(tz_name))
+        settings = get_settings()
+
+        service_row = (
+            await session.execute(
+                text(
+                    """
+                    SELECT name, service_date, open_time, close_time, opens_at_utc, closes_at_utc, is_closed
+                    FROM services
+                    WHERE outlet_id = :oid AND service_date = :sdate
+                    ORDER BY opens_at_utc
+                    LIMIT 1
+                    """
+                ),
+                {"oid": outlet_id, "sdate": local_dt.date()},
+            )
+        ).mappings().first()
+        current_shift: dict[str, Any] = {
+            "name": str(service_row["name"]) if service_row else "Closed",
+            "service_date": str(service_row["service_date"]) if service_row else local_dt.date().isoformat(),
+            "open_label": format_local_12h(service_row["opens_at_utc"], tz_name) if service_row else "—",
+            "close_label": format_local_12h(service_row["closes_at_utc"], tz_name) if service_row else "—",
+            "is_open": bool(
+                service_row
+                and not service_row["is_closed"]
+                and service_row["opens_at_utc"].astimezone(UTC)
+                <= now_utc
+                < service_row["closes_at_utc"].astimezone(UTC)
+            ),
+        }
+
+        floor_id = await session.scalar(
+            text(
+                """
+                SELECT id FROM floor_versions
+                WHERE outlet_id = :oid AND status = 'PUBLISHED'
+                LIMIT 1
+                """
+            ),
+            {"oid": outlet_id},
+        )
+        sections_list: list[dict[str, Any]] = []
+        tables_min: list[dict[str, str]] = []
+        pid_to_label: dict[str, str] = {}
+        if floor_id is not None:
+            sec_rows = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT id, code, name, min_coverage, sort_order, floor_name, color, unavailable
+                        FROM sections
+                        WHERE outlet_id = :oid AND floor_version_id = :fid
+                        ORDER BY sort_order, code
+                        """
+                    ),
+                    {"oid": outlet_id, "fid": floor_id},
+                )
+            ).mappings().all()
+            sections_list = [
+                {
+                    "id": str(r["id"]),
+                    "code": r["code"],
+                    "name": r["name"],
+                    "min_coverage": int(r["min_coverage"]),
+                    "floor_name": r["floor_name"] or "Ground Floor",
+                    "color": r["color"] or "#0F766E",
+                    "unavailable": bool(r["unavailable"]),
+                }
+                for r in sec_rows
+                if not is_server or not section_scope or r["code"] == section_scope
+            ]
+            if include_queue:
+                t_rows = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT physical_table_id, label
+                            FROM tables
+                            WHERE outlet_id = :oid AND floor_version_id = :fid
+                            ORDER BY label
+                            """
+                        ),
+                        {"oid": outlet_id, "fid": floor_id},
+                    )
+                ).mappings().all()
+                for tr in t_rows:
+                    tid_s = str(tr["physical_table_id"])
+                    lbl = str(tr["label"])
+                    tables_min.append({"id": tid_s, "label": lbl})
+                    pid_to_label[tid_s] = lbl
+
+        alerts: list[dict[str, Any]] = []
+        queue_list: list[dict[str, Any]] = []
+        if not is_server:
+            wa_esc = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT thread_id, guest_phone_ref, escalation_reason
+                        FROM whatsapp_threads
+                        WHERE outlet_id = :oid AND escalated = true
+                        ORDER BY last_message_at DESC LIMIT 10
+                        """
+                    ),
+                    {"oid": outlet_id},
+                )
+            ).mappings().all()
+            for we in wa_esc:
+                alerts.append(
+                    {
+                        "type": "WHATSAPP_ESCALATION",
+                        "severity": "high",
+                        "thread_id": we["thread_id"],
+                        "message": f"WhatsApp guest ({we['guest_phone_ref']}) needs host help: {we['escalation_reason']}",
+                    }
+                )
+            ext_conflicts = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT id, source, external_booking_id, guest_name, party_size, conflict_reason
+                        FROM external_commitments
+                        WHERE outlet_id = :oid AND status = 'NEEDS_REVIEW'
+                        ORDER BY updated_at DESC LIMIT 10
+                        """
+                    ),
+                    {"oid": outlet_id},
+                )
+            ).mappings().all()
+            for ec in ext_conflicts:
+                alerts.append(
+                    {
+                        "type": "EXTERNAL_CONFLICT",
+                        "severity": "high",
+                        "commitment_id": str(ec["id"]),
+                        "source": ec["source"],
+                        "message": f"{ec['source'].upper()} conflict ({ec['external_booking_id']}, {ec['guest_name']} × {ec['party_size']}): {ec['conflict_reason']}. Online confirmations paused for overlapping window.",
+                    }
+                )
+
+            if include_queue:
+                q_rows = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT q.*, o.id AS offer_id, o.status AS offer_status,
+                                   o.expires_at AS offer_expires_at, o.acknowledged_at AS offer_ack_at,
+                                   o.table_ids AS offer_table_ids,
+                                   po.occurred_at AS priority_override_at,
+                                   po.reason AS priority_override_reason
+                            FROM queue_entries q
+                            LEFT JOIN offers o ON o.outlet_id = q.outlet_id AND o.id = q.active_offer_id
+                            LEFT JOIN LATERAL (
+                                SELECT qpo.occurred_at, qpo.reason
+                                FROM queue_priority_overrides qpo
+                                WHERE qpo.outlet_id = q.outlet_id AND qpo.queue_entry_id = q.id
+                                ORDER BY qpo.occurred_at DESC
+                                LIMIT 1
+                            ) po ON true
+                            WHERE q.outlet_id = :oid
+                              AND q.state IN ('WAITING', 'OFFERED', 'REVIEW')
+                            ORDER BY q.joined_at, q.created_at, q.id
+                            """
+                        ),
+                        {"oid": outlet_id},
+                    )
+                ).mappings().all()
+                for qr in q_rows:
+                    elapsed_wait = max(
+                        0, int((now_utc - qr["joined_at"].astimezone(UTC)).total_seconds() // 60)
+                    )
+                    if qr["state"] == "REVIEW":
+                        alerts.append(
+                            {
+                                "type": "QUEUE_REVIEW",
+                                "severity": "medium",
+                                "queue_entry_id": str(qr["id"]),
+                                "message": f"Queue entry {qr['guest_display_name']} requires host review ({qr['review_reason']}).",
+                            }
+                        )
+                    if qr["state"] == "WAITING" and elapsed_wait >= 30:
+                        alerts.append(
+                            {
+                                "type": "LONG_WAIT",
+                                "severity": "medium",
+                                "title": f"Long wait: {qr['guest_display_name']} ({elapsed_wait}m)",
+                                "queue_entry_id": str(qr["id"]),
+                                "recommended_action": "Review upcoming openings or check in with the guest.",
+                                "message": f"{qr['guest_display_name']} has waited {elapsed_wait} minutes.",
+                            }
+                        )
+                    offer_tids = [str(x) for x in (qr["offer_table_ids"] or [])]
+                    offer_labels = sorted(pid_to_label[i] for i in offer_tids if i in pid_to_label)
+                    queue_list.append(
+                        {
+                            "id": str(qr["id"]),
+                            "reference_code": qr["reference_code"],
+                            "guest_display_name": qr["guest_display_name"],
+                            "party_size": int(qr["party_size"]),
+                            "state": qr["state"],
+                            "joined_at": qr["joined_at"].astimezone(UTC).isoformat(),
+                            "joined_local": format_local_12h(qr["joined_at"], tz_name),
+                            "elapsed_wait_minutes": elapsed_wait,
+                            "required_features": list(qr["required_features"] or []),
+                            "optional_preferences": list(qr["optional_preferences"] or []),
+                            "service_notes": (
+                                qr["service_notes"] if qr["notes_deleted_at"] is None else None
+                            ),
+                            "wait_low_minutes": qr["wait_low_minutes"],
+                            "wait_high_minutes": qr["wait_high_minutes"],
+                            "quoted_wait_low_minutes": qr.get("quoted_wait_low_minutes", qr["wait_low_minutes"]),
+                            "quoted_wait_high_minutes": qr.get("quoted_wait_high_minutes", qr["wait_high_minutes"]),
+                            "quoted_at": (
+                                qr["quoted_at"].astimezone(UTC).isoformat()
+                                if qr.get("quoted_at") is not None
+                                else qr["joined_at"].astimezone(UTC).isoformat()
+                            ),
+                            "estimate_status": qr["estimate_status"],
+                            "explanation": qr["explanation_text"],
+                            "reason_codes": list(qr["reason_codes"] or []),
+                            "skip_count": int(qr["skip_count"]),
+                            "skip_reasons": list(qr["skip_reasons"] or []),
+                            "review_reason": qr["review_reason"],
+                            "version": int(qr["version"]),
+                            "offer": (
+                                {
+                                    "id": str(qr["offer_id"]),
+                                    "status": qr["offer_status"],
+                                    "expires_at": qr["offer_expires_at"].astimezone(UTC).isoformat(),
+                                    "acknowledged_at": (
+                                        qr["offer_ack_at"].astimezone(UTC).isoformat()
+                                        if qr["offer_ack_at"]
+                                        else None
+                                    ),
+                                    "table_ids": offer_tids,
+                                    "table_labels": offer_labels,
+                                }
+                                if qr["offer_id"] is not None
+                                else None
+                            ),
+                        }
+                    )
+                if queue_list:
+                    snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
+                    decisions = decisions_for_queue_rows(
+                        snapshot, [dict(r) for r in q_rows], now=now_utc
+                    )
+                    queue_list = apply_decisions_to_queue_list(queue_list, decisions)
+
+    result: dict[str, Any] = {
+        "outlet": {
+            "id": str(outlet["id"]),
+            "code": outlet["code"],
+            "slug": outlet["slug"],
+            "name": outlet["name"],
+            "timezone": tz_name,
+            "sales_paused": bool(outlet["sales_paused"]),
+        },
+        "organization_name": str(outlet["organization_name"]),
+        "demo_features_enabled": settings.demo_features_enabled,
+        "current_shift": current_shift,
+        "revision": int(outlet["revision"]),
+        "as_of_utc": now_utc.isoformat(),
+        "local_as_of": format_local_iso(now_utc, tz_name),
+        "actor_role": member["role"],
+        "section_scope": section_scope,
+        "sections": sections_list,
+        "alerts": alerts,
+    }
+    if include_queue:
+        result["tables"] = tables_min
+        result["queue"] = queue_list
+    return result

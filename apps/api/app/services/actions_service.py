@@ -43,7 +43,7 @@ from app.services.tx import (
     load_outlet_snapshot,
     record_event,
 )
-from app.worker.runner import recompute_outlet_wait_estimates
+from app.worker.runner import schedule_wait_recompute
 
 SERVER_ALLOWED_ACTIONS = {"update_meal_stage", "mark_departed", "reset_table", "acknowledge_notes"}
 CLEANER_ALLOWED_ACTIONS = {"reset_table"}
@@ -321,9 +321,6 @@ async def _handle_staff_booking(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"party_size": party_size, "labels": list(best.labels)},
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(
         status_code=201,
         body={
@@ -478,9 +475,6 @@ async def _handle_mark_no_show(state: _ActionState) -> CommandOutcome:
         entity_id=bid,
         reason=reason,
         occurred_at=now,
-    )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(status_code=200, body={"id": str(bid), "status": "NO_SHOW"}, new_revision=rev)
 
@@ -837,9 +831,6 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"table_label": primary_tbl.label, "delay_minutes": delay_min},
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(
         status_code=200,
         body={
@@ -1076,9 +1067,6 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
         seated_queue_id=qid,
         table_ids=tuple(chosen.table_ids),
         table_labels=tuple(chosen.labels),
-    )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(
         status_code=200,
@@ -1325,10 +1313,6 @@ async def _handle_update_meal_stage(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"previous_stage": prev_stage, "new_stage": stage},
     )
-    if stage in {"PAYMENT", "PAYMENT_COMPLETED", "FINISHING"}:
-        rev, _ = await recompute_outlet_wait_estimates(
-            session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-        )
     return CommandOutcome(
         status_code=200,
         body={
@@ -1509,9 +1493,6 @@ async def _handle_mark_departed(state: _ActionState) -> CommandOutcome:
         reason="Table moved to CLEANING",
         occurred_at=now,
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(
         status_code=200,
         body={"session_id": str(sid), "physical_state": "CLEANING"},
@@ -1628,9 +1609,6 @@ async def _handle_reset_table(state: _ActionState) -> CommandOutcome:
         entity_id=sid,
         reason="Table cleaned and ready",
         occurred_at=now,
-    )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(
         status_code=200,
@@ -1882,9 +1860,6 @@ async def _handle_queue_requeue(state: _ActionState) -> CommandOutcome:
         reason="Requeued with original join timestamp",
         occurred_at=now,
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(status_code=200, body={"queue_entry_id": str(qid), "state": "WAITING"}, new_revision=rev)
 
 
@@ -1923,9 +1898,6 @@ async def _handle_queue_close_left(state: _ActionState) -> CommandOutcome:
         entity_id=qid,
         reason=str(payload.get("reason") or "Closed by host"),
         occurred_at=now,
-    )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(status_code=200, body={"queue_entry_id": str(qid), "state": "LEFT"}, new_revision=rev)
 
@@ -2179,7 +2151,7 @@ async def execute_team_action(
         )
         return await handler(state)
 
-    return await execute_capacity_command(
+    outcome = await execute_capacity_command(
         session,
         outlet_id=outlet_id,
         actor=actor,
@@ -2193,3 +2165,31 @@ async def execute_team_action(
         recheck_auth=_recheck,
         on_commit_notify=notify_outlet_revision,
     )
+    if (
+        not outcome.replayed
+        and outcome.status_code < 400
+        and (
+            action
+            in {
+                "staff_booking",
+                "mark_no_show",
+                "seat_booking",
+                "seat_queue",
+                "seat_walkin",
+                "seat_combination",
+                "mark_departed",
+                "reset_table",
+                "queue_requeue",
+                "queue_close_left",
+                "queue_escalate",
+                "staff_join_queue",
+            }
+            or (
+                action == "update_meal_stage"
+                and str(payload.get("meal_stage") or "").upper()
+                in {"PAYMENT", "PAYMENT_COMPLETED", "FINISHING"}
+            )
+        )
+    ):
+        schedule_wait_recompute(outlet_id)
+    return outcome

@@ -13,6 +13,7 @@ T1 = str(BLR01_TABLES["T1"])
 
 
 async def login(client, outlet="BLR-01", role="host"):
+    client.headers["Origin"] = "http://localhost:3000"
     r = await client.post("/v1/auth/demo-login", json={"outlet_code": outlet, "role": role})
     assert r.status_code == 200, r.text
 

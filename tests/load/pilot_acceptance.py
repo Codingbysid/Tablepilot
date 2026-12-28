@@ -2,6 +2,7 @@
 
 This is separate from the short smoke test in load_test.py.
 Default measured window is 15 minutes at 20 reads/s and 5 writes/s.
+Uses fixed-deadline open-loop scheduling so tick counts are exact (0 drift).
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ async def run(base_url: str, duration_s: int, warmup_s: int, reads_per_s: int, w
         "completed_reads": 0,
         "completed_writes": 0,
         "dropped": 0,
+        "missed_ticks": 0,
         "successful_reads": 0,
         "successful_writes": 0,
         "expected_conflicts": 0,
@@ -55,8 +57,9 @@ async def run(base_url: str, duration_s: int, warmup_s: int, reads_per_s: int, w
     write_lat: list[float] = []
     pending: set[asyncio.Task] = set()
     live_queue: dict[str, list[str]] = {code: [] for code in OUTLETS}
+    reconcile_task: asyncio.Task | None = None
 
-    limits = httpx.Limits(max_connections=40, max_keepalive_connections=20)
+    limits = httpx.Limits(max_connections=200, max_keepalive_connections=100)
     async with httpx.AsyncClient(base_url=base_url, timeout=8.0, limits=limits) as client:
         staff: dict[tuple[str, str], dict[str, str]] = {}
         outlets: dict[str, str] = {}
@@ -68,22 +71,27 @@ async def run(base_url: str, duration_s: int, warmup_s: int, reads_per_s: int, w
                 outlets[code] = resp.json()["outlet_id"]
                 client.cookies.clear()
                 stats["staff_sessions"] += 1
-        stats["guest_sessions"] = 100
 
         async def reconcile_queue(code: str) -> None:
-            resp = await client.get(
-                f"/v1/outlets/{outlets[code]}/floor",
-                headers=staff[(code, "host")],
-                cookies={},
-            )
-            if resp.status_code != 200:
-                return
-            live_queue[code] = [
-                row["id"]
-                for row in resp.json().get("queue") or []
-                if str(row.get("guest_display_name") or "").startswith("Load ")
-                and row.get("state") in {"WAITING", "OFFERED", "REVIEW"}
-            ]
+            try:
+                resp = await client.get(
+                    f"/v1/outlets/{outlets[code]}/context?include_queue=true",
+                    headers=staff[(code, "host")],
+                    cookies={},
+                )
+                if resp.status_code != 200:
+                    return
+                live_queue[code] = [
+                    row["id"]
+                    for row in resp.json().get("queue") or []
+                    if str(row.get("guest_display_name") or "").startswith("Load ")
+                    and row.get("state") in {"WAITING", "OFFERED", "REVIEW"}
+                ]
+            except Exception:
+                pass
+
+        async def reconcile_all() -> None:
+            await asyncio.gather(*(reconcile_queue(code) for code in OUTLETS))
 
         def classify_read(status: int, record: bool) -> None:
             if not record:
@@ -187,21 +195,20 @@ async def run(base_url: str, duration_s: int, warmup_s: int, reads_per_s: int, w
                         stats["unexpected_conflicts"] += 1
                     write_lat.append((time.perf_counter() - t0) * 1000)
             except httpx.TimeoutException:
-                await reconcile_queue(code)
                 if record:
                     stats["timeouts"] += 1
             except Exception:
-                await reconcile_queue(code)
                 if record:
                     stats["server_failures"] += 1
 
-        start = time.monotonic()
-        measure_at = start + warmup_s
-        end = measure_at + duration_s
-        tick = 0
-        while time.monotonic() < end:
-            slot_start = time.monotonic()
-            record = slot_start >= measure_at
+        schedule_origin = time.monotonic()
+        total_ticks = warmup_s + duration_s
+        for tick in range(total_ticks):
+            scheduled_at = schedule_origin + tick * 1.0
+            now = time.monotonic()
+            if now - scheduled_at > 1.0:
+                stats["missed_ticks"] += 1
+            record = tick >= warmup_s
             for r in range(reads_per_s):
                 if record:
                     stats["scheduled_reads"] += 1
@@ -214,11 +221,15 @@ async def run(base_url: str, duration_s: int, warmup_s: int, reads_per_s: int, w
                 task = asyncio.create_task(do_write(tick * writes_per_s + w, record))
                 pending.add(task)
                 task.add_done_callback(pending.discard)
-            tick += 1
-            if tick % 5 == 0:
-                await asyncio.gather(*(reconcile_queue(code) for code in OUTLETS))
-            elapsed = time.monotonic() - slot_start
-            await asyncio.sleep(max(0.0, 1.0 - elapsed))
+            if (tick + 1) % 5 == 0 and (reconcile_task is None or reconcile_task.done()):
+                reconcile_task = asyncio.create_task(reconcile_all())
+            next_deadline = schedule_origin + (tick + 1) * 1.0
+            sleep_for = next_deadline - time.monotonic()
+            if sleep_for > 0:
+                await asyncio.sleep(sleep_for)
+
+        if reconcile_task is not None and not reconcile_task.done():
+            await asyncio.wait({reconcile_task}, timeout=5)
         if pending:
             await asyncio.wait(pending, timeout=15)
             stats["dropped"] = len([t for t in pending if not t.done()])

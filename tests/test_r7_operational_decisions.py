@@ -197,11 +197,11 @@ async def test_captain_can_read_floor_but_not_publish(client: AsyncClient) -> No
     floor = await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=captain)
     assert floor.status_code == 200
     denied = await client.post(
-        f"/v1/outlets/{BLR03_ID}/floor-draft/publish",
-        headers=captain,
+        f"/v1/outlets/{BLR03_ID}/publish",
+        headers={**captain, "Idempotency-Key": f"r7-cap-pub-{uuid4()}"},
         json={},
     )
-    assert denied.status_code in {403, 404, 422}
+    assert denied.status_code == 403, denied.text
     staff = await client.get(f"/v1/outlets/{BLR03_ID}/staff", headers=captain)
     assert staff.status_code == 403
 
@@ -590,3 +590,184 @@ async def test_staff_booking_missing_start_returns_validation_error(client: Asyn
     )
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_password_lockout_persists_failed_attempts(client: AsyncClient) -> None:
+    mgr = await _login(client, "BLR-01", "manager")
+    uid = f"lockout-{uuid4().hex[:8]}"
+    invited = await client.post(
+        f"/v1/outlets/{BLR01_ID}/staff/invitations",
+        headers=mgr,
+        json={"email": f"{uid}@example.com", "display_name": "Lockout Test", "role": "host"},
+    )
+    assert invited.status_code == 200, invited.text
+    accepted = await client.post(
+        "/v1/auth/invitations/accept",
+        json={"token": invited.json()["invitation_token"], "user_id": uid, "password": "correct-password-1"},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    for attempt in range(8):
+        bad = await client.post(
+            "/v1/auth/login",
+            json={"outlet_code": "BLR-01", "user_id": uid, "password": f"wrong-pass-{attempt}"},
+        )
+        assert bad.status_code == 401, f"attempt {attempt + 1}: {bad.status_code} {bad.text}"
+
+    locked = await client.post(
+        "/v1/auth/login",
+        json={"outlet_code": "BLR-01", "user_id": uid, "password": "correct-password-1"},
+    )
+    assert locked.status_code == 423, locked.text
+    assert locked.json()["error"]["code"] == "ACCOUNT_LOCKED"
+
+
+@pytest.mark.asyncio
+async def test_auth_me_rejects_stale_session_version(client: AsyncClient) -> None:
+    from app.core.security import sign_session
+
+    mgr = await _login(client, "BLR-01", "manager")
+    uid = f"rev-{uuid4().hex[:8]}"
+    invited = await client.post(
+        f"/v1/outlets/{BLR01_ID}/staff/invitations",
+        headers=mgr,
+        json={"email": f"{uid}@example.com", "display_name": "Revoke Test", "role": "host"},
+    )
+    assert invited.status_code == 200, invited.text
+    accepted = await client.post(
+        "/v1/auth/invitations/accept",
+        json={"token": invited.json()["invitation_token"], "user_id": uid, "password": "correct-password-1"},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    stale_token = sign_session(
+        {
+            "kind": "staff",
+            "user_id": uid,
+            "role": "host",
+            "outlet_id": str(BLR01_ID),
+            "outlet_code": "BLR-01",
+            "outlet_slug": "blr-01",
+            "section_scope": None,
+            "session_version": 999,
+        }
+    )
+    res = await client.get("/v1/auth/me", headers={"Authorization": f"Bearer staff.{stale_token}"})
+    assert res.status_code == 401, res.text
+    assert res.json()["error"]["code"] == "SESSION_REVOKED"
+
+
+@pytest.mark.asyncio
+async def test_cookie_auth_write_requires_origin_or_referer(client: AsyncClient) -> None:
+    r = await client.post("/v1/auth/demo-login", json={"outlet_code": "BLR-01", "role": "host"})
+    assert r.status_code == 200, r.text
+    # No Authorization header, no Origin, no Referer -> must be rejected by CSRF check
+    blocked = await client.post(
+        f"/v1/outlets/{BLR01_ID}/actions",
+        headers={"Idempotency-Key": f"csrf-test-{uuid4()}"},
+        json={"action": "staff_join_queue", "payload": {"party_size": 2, "guest_display_name": "CSRF"}},
+    )
+    assert blocked.status_code == 403, blocked.text
+    assert blocked.json()["error"]["code"] == "CSRF_REJECTED"
+    client.cookies.clear()
+
+
+@pytest.mark.asyncio
+async def test_priority_override_elevates_queue_rank(client: AsyncClient) -> None:
+    host = await _login(client, "BLR-01", "host")
+    mgr = await _login(client, "BLR-01", "manager")
+
+    first_q = await client.post(
+        f"/v1/outlets/{BLR01_ID}/actions",
+        headers={**host, "Idempotency-Key": f"ovr-q1-{uuid4()}"},
+        json={"action": "staff_join_queue", "payload": {"party_size": 4, "guest_display_name": "Earlier Guest"}},
+    )
+    assert first_q.status_code == 201, first_q.text
+    q1_id = first_q.json()["id"]
+
+    second_q = await client.post(
+        f"/v1/outlets/{BLR01_ID}/actions",
+        headers={**host, "Idempotency-Key": f"ovr-q2-{uuid4()}"},
+        json={"action": "staff_join_queue", "payload": {"party_size": 4, "guest_display_name": "VIP Later Guest"}},
+    )
+    assert second_q.status_code == 201, second_q.text
+    q2_id = second_q.json()["id"]
+
+    ovr = await client.post(
+        f"/v1/outlets/{BLR01_ID}/queue/priority-override",
+        headers=mgr,
+        json={"queue_entry_id": q2_id, "reason": "Confirmed accessibility VIP escalation"},
+    )
+    assert ovr.status_code == 200, ovr.text
+
+    rec1 = (
+        await client.get(f"/v1/outlets/{BLR01_ID}/recommendations", params={"queue_entry_id": q1_id}, headers=host)
+    ).json()
+    rec2 = (
+        await client.get(f"/v1/outlets/{BLR01_ID}/recommendations", params={"queue_entry_id": q2_id}, headers=host)
+    ).json()
+    assert rec2["decision"]["priority_class"] == "MANAGER_PRIORITY_OVERRIDE"
+    assert rec2["decision"]["queue_rank"] < rec1["decision"]["queue_rank"]
+
+
+def test_forecast_engine_units_unmet_and_cleaning_decay() -> None:
+    occ = OccupancyState(
+        occupied_covers=12,
+        occupied_tables=3,
+        cleaning_tables=1,
+        closed_tables=0,
+        available_tables=1,
+        available_seats=8,
+        total_tables=5,
+        total_seats=20,
+    )
+    # avg_seats_per_table = 20/5 = 4 -> 1 cleaning table blocks 4 seats (NOT 1 seat!)
+    # free_seats in bucket 0 = 20 - 12 - 4 = 4
+    # arrivals = 6 -> unmet_demand MUST be 6 - 4 = 2.0 (computed BEFORE mutating occupied)
+    buckets = build_horizon_buckets(
+        now_utc=datetime(2027, 1, 9, 14, 0, tzinfo=UTC),
+        horizon_minutes=60,
+        interval_minutes=15,
+        booked_by_bucket=[6, 0, 0, 0],
+        walkin_by_bucket=[0.0, 0.0, 0.0, 0.0],
+        occupancy=occ,
+        expected_departures_by_bucket=[0, 0, 0, 0],
+        dining_minutes=75,
+        reset_minutes=15,
+    )
+    b0, b1 = buckets[0], buckets[1]
+    assert b0["available_operational_capacity"] == 0
+    assert b0["newly_seated"] == 4
+    assert b0["unmet_demand"] == 2.0
+    assert b0["tables_undergoing_reset"] == 1
+    # After reset_minutes=15 (1 bucket), cleaning table MUST decay to 0 (not accumulate monotonically!)
+    assert b1["tables_undergoing_reset"] == 0
+    assert b1["available_operational_capacity"] == 4
+
+
+def test_forecast_cleaning_queue_decays_after_departures() -> None:
+    occ = OccupancyState(
+        occupied_covers=8,
+        occupied_tables=2,
+        cleaning_tables=0,
+        closed_tables=0,
+        available_tables=3,
+        available_seats=12,
+        total_tables=5,
+        total_seats=20,
+    )
+    buckets = build_horizon_buckets(
+        now_utc=datetime(2027, 1, 9, 14, 0, tzinfo=UTC),
+        horizon_minutes=75,
+        interval_minutes=15,
+        booked_by_bucket=[0, 0, 0, 0, 0],
+        walkin_by_bucket=[0.0, 0.0, 0.0, 0.0, 0.0],
+        occupancy=occ,
+        expected_departures_by_bucket=[8, 0, 0, 0, 0],
+        dining_minutes=75,
+        reset_minutes=15,
+    )
+    assert buckets[0]["tables_undergoing_reset"] == 0
+    assert buckets[1]["tables_undergoing_reset"] == 2
+    assert buckets[2]["tables_undergoing_reset"] == 0

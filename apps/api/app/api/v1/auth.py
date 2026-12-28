@@ -212,6 +212,8 @@ async def staff_password_login(
             user_id=body.user_id,
             password=body.password,
         )
+    if membership.get("__invalid_credentials__"):
+        raise AppError(401, "INVALID_CREDENTIALS", "Staff sign-in failed.")
     payload = {
         "kind": "staff",
         "user_id": membership["user_id"],
@@ -289,7 +291,7 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
             await db.execute(
                 text(
                     """
-                    SELECT m.user_id, m.display_name, m.role, m.section_scope,
+                    SELECT m.user_id, m.display_name, m.role, m.section_scope, m.session_version,
                            o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug,
                            o.name AS outlet_name, org.name AS organization_name
                     FROM memberships m
@@ -303,6 +305,8 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
         ).mappings().first()
     if row is None:
         raise AppError(403, "MEMBERSHIP_REVOKED", "Your outlet access has been revoked.")
+    if actor.session_version is not None and int(row["session_version"] or 1) != int(actor.session_version):
+        raise AppError(401, "SESSION_REVOKED", "Your session has been revoked. Please sign in again.")
     member_outlets = [
         {
             "id": str(row["outlet_id"]),

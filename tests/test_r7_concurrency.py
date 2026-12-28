@@ -78,6 +78,9 @@ async def test_two_hosts_cannot_seat_or_offer_same_table(client: AsyncClient) ->
             )
             return r.status_code
 
+    seat_status = await seat()
+    assert seat_status == 409, f"Expected 409 when seating a table with an active offer, got {seat_status}"
+
 
 @pytest.mark.asyncio
 async def test_two_hosts_cannot_seat_same_table(client: AsyncClient) -> None:

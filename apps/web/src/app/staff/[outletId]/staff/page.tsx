@@ -55,7 +55,7 @@ export default function StaffWorkloadPage() {
 
   const load = useCallback(async () => {
     try {
-      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
+      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/context`);
       setSnapshot(fl.data);
       const sdate = fl.data.current_shift?.service_date || new Date().toISOString().slice(0, 10);
       const cr = await apiFetch<StaffCoordinationSnapshot>(

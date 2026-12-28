@@ -201,3 +201,123 @@ async def test_duplicate_transfer_rejected(client: AsyncClient) -> None:
         },
     )
     assert second.status_code in {409, 422}
+
+
+@pytest.mark.asyncio
+async def test_combo_reset_releases_all_visit_claims_and_reseats(
+    client: AsyncClient, test_engine
+) -> None:
+    from sqlalchemy import text
+    from app.adapters.db import set_tenant_context
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    host = await _login(client, "BLR-03", "host")
+    cleaner = await _login(client, "BLR-03", "cleaner")
+    floor = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=host)).json()
+    combo = next((c for c in floor["combinations"] if c["label"] == "M8+M9" and c["approved"]), None)
+    assert combo is not None, "Fixture must expose approved combination M8+M9"
+
+    # Ensure both M8 and M9 start clean/READY
+    for table in floor["tables"]:
+        if table["id"] in combo["member_table_ids"] and table["session"]:
+            if table["physical_state"] == "OCCUPIED":
+                await client.post(
+                    f"/v1/outlets/{BLR03_ID}/actions",
+                    headers={**host, "Idempotency-Key": f"aud-h02-prep-dep-{table['label']}-{uuid4()}"},
+                    json={"action": "mark_departed", "payload": {"session_id": table["session"]["id"]}},
+                )
+            await client.post(
+                f"/v1/outlets/{BLR03_ID}/actions",
+                headers={**cleaner, "Idempotency-Key": f"aud-h02-prep-rst-{table['label']}-{uuid4()}"},
+                json={"action": "reset_table", "payload": {"session_id": table["session"]["id"]}},
+            )
+
+    party_size = min(6, combo["effective_seats"])
+    joined = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"aud-h02-q-{uuid4()}"},
+        json={"action": "staff_join_queue", "payload": {"party_size": party_size, "guest_display_name": "Combo Queue Party"}},
+    )
+    assert joined.status_code in (200, 201), joined.text
+    qid = joined.json()["id"]
+
+    seated = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"aud-h02-seat-{uuid4()}"},
+        json={
+            "action": "seat_combination",
+            "payload": {
+                "combination_id": combo["id"],
+                "party_size": party_size,
+                "guest_display_name": "Combo Queue Party",
+                "queue_entry_id": qid,
+                "source": "WALK_IN",
+            },
+        },
+    )
+    assert seated.status_code == 201, seated.text
+
+    # Queue entry must be marked SEATED in DB (and no longer in active/waiting floor queue)
+    after_seat = (await client.get(f"/v1/outlets/{BLR03_ID}/floor", headers=host)).json()
+    assert not any(q["id"] == qid for q in after_seat["queue"]), "Seated party should leave active waitlist"
+    async with AsyncSession(test_engine) as s:
+        async with s.begin():
+            await set_tenant_context(s, BLR03_ID)
+            q_state = await s.scalar(
+                text("SELECT state FROM queue_entries WHERE outlet_id = :oid AND id = :qid"),
+                {"oid": BLR03_ID, "qid": qid},
+            )
+            assert q_state == "SEATED", f"Expected queue_entries.state='SEATED', got {q_state!r}"
+
+    # Depart both component tables, then reset both
+    members = [t for t in after_seat["tables"] if t["id"] in combo["member_table_ids"]]
+    for t in members:
+        dep = await client.post(
+            f"/v1/outlets/{BLR03_ID}/actions",
+            headers={**host, "Idempotency-Key": f"aud-h02-dep-{t['label']}-{uuid4()}"},
+            json={"action": "mark_departed", "payload": {"session_id": t["session"]["id"]}},
+        )
+        assert dep.status_code == 200, dep.text
+    for t in members:
+        rst = await client.post(
+            f"/v1/outlets/{BLR03_ID}/actions",
+            headers={**cleaner, "Idempotency-Key": f"aud-h02-rst-{t['label']}-{uuid4()}"},
+            json={"action": "reset_table", "payload": {"session_id": t["session"]["id"]}},
+        )
+        assert rst.status_code == 200, rst.text
+
+    # Assert zero active VISIT claims remain for M8 and M9
+    async with AsyncSession(test_engine) as s:
+        async with s.begin():
+            await set_tenant_context(s, BLR03_ID)
+            active_claims = await s.scalar(
+                text(
+                    """
+                    SELECT count(*)
+                    FROM claims
+                    WHERE outlet_id = :oid
+                      AND owner_type = 'VISIT'
+                      AND active = true
+                      AND table_id::text = ANY(:tids)
+                    """
+                ),
+                {"oid": BLR03_ID, "tids": list(combo["member_table_ids"])},
+            )
+            assert int(active_claims or 0) == 0, f"Expected 0 active VISIT claims, found {active_claims}"
+
+    # Immediately re-seat the combination
+    reseated = await client.post(
+        f"/v1/outlets/{BLR03_ID}/actions",
+        headers={**host, "Idempotency-Key": f"aud-h02-reseat-{uuid4()}"},
+        json={
+            "action": "seat_combination",
+            "payload": {
+                "combination_id": combo["id"],
+                "party_size": party_size,
+                "guest_display_name": "Combo Re-seat Party",
+                "source": "WALK_IN",
+            },
+        },
+    )
+    assert reseated.status_code == 201, reseated.text
+

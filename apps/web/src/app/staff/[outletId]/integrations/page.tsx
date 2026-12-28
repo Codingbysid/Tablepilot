@@ -41,7 +41,7 @@ export default function IntegrationHealthPage() {
 
   const load = useCallback(async () => {
     try {
-      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
+      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/context`);
       setSnapshot(fl.data);
       const hr = await apiFetch<HealthResponse>(`/outlets/${outletId}/integrations/health`);
       setHealth(hr.data);

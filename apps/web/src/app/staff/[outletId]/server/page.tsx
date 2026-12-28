@@ -82,6 +82,7 @@ function ServerWorkspaceInner() {
 
   // Live SSE updates with revision hint + 10s polling fallback
   useEffect(() => {
+    if (authRequired) return;
     let es: EventSource | null = null;
     try {
       es = new EventSource(`${API_BASE}/outlets/${outletId}/events`, {
@@ -104,7 +105,7 @@ function ServerWorkspaceInner() {
       if (es) es.close();
       window.clearInterval(poll);
     };
-  }, [outletId, loadAll]);
+  }, [outletId, loadAll, authRequired]);
 
   const handleAction = async (
     action: string,

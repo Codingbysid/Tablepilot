@@ -109,10 +109,12 @@ export default function StaffLoginPage() {
         </div>
 
         <div className="rounded-panel border border-tp-border bg-white p-6 shadow-panel">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Demo workspace sign-in</span>
-          </div>
+          {demoEnabled && !usePassword && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Demo workspace sign-in</span>
+            </div>
+          )}
           <h1 className="mt-3 text-xl font-bold text-tp-ink">Team Sign-In</h1>
           <p className="mt-1 text-xs text-tp-muted">
             Select your restaurant outlet and staff role to open your shift workspace.
@@ -219,7 +221,7 @@ export default function StaffLoginPage() {
               loading={loading}
               className="w-full"
             >
-              Sign in as {role} ({outletCode})
+              {usePassword ? `Sign in (${outletCode})` : `Sign in as ${role} (${outletCode})`}
             </ActionButton>
           </form>
         </div>

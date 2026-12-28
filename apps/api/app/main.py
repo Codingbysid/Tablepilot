@@ -78,29 +78,42 @@ def create_app() -> FastAPI:
         corr_id = request.headers.get("X-Correlation-ID") or str(uuid4())
         request.state.correlation_id = corr_id
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            path = request.url.path
+            csrf_exempt = (
+                path.startswith("/v1/public/")
+                or path.startswith("/v1/webhooks/")
+                or path in {
+                    "/v1/auth/demo-login",
+                    "/v1/auth/login",
+                    "/v1/auth/invitations/accept",
+                    "/v1/onboarding/start",
+                    "/v1/guest/sessions/exchange",
+                }
+            )
             auth_header = request.headers.get("Authorization", "")
             staff_cookie = request.cookies.get("tp_staff_session")
-            if staff_cookie and not auth_header.startswith("Bearer "):
+            if not csrf_exempt and staff_cookie and not auth_header.startswith("Bearer "):
                 origin = request.headers.get("Origin") or ""
                 referer = request.headers.get("Referer") or ""
                 allowed = {app_settings.PUBLIC_APP_URL.rstrip("/")}
                 if not app_settings.is_production:
                     allowed.update({"http://localhost:3000", "http://127.0.0.1:3000"})
                 source = origin or referer
-                if source:
-                    normalized = source.rstrip("/")
-                    if not any(normalized == item or normalized.startswith(item + "/") for item in allowed):
-                        return JSONResponse(
-                            status_code=403,
-                            content={
-                                "error": {
-                                    "code": "CSRF_REJECTED",
-                                    "message": "This write was blocked because the request origin is not trusted.",
-                                    "details": {},
-                                    "correlation_id": corr_id,
-                                }
-                            },
-                        )
+                normalized = source.rstrip("/") if source else ""
+                if not normalized or not any(
+                    normalized == item or normalized.startswith(item + "/") for item in allowed
+                ):
+                    return JSONResponse(
+                        status_code=403,
+                        content={
+                            "error": {
+                                "code": "CSRF_REJECTED",
+                                "message": "This write was blocked because the request origin is not trusted.",
+                                "details": {},
+                                "correlation_id": corr_id,
+                            }
+                        },
+                    )
         response = await call_next(request)
         response.headers["X-Correlation-ID"] = corr_id
         response.headers["X-Content-Type-Options"] = "nosniff"

@@ -131,21 +131,15 @@ export default function OwnerDashboardPage() {
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [csvText, setCsvText] = useState("");
-  const [csvDirty, setCsvDirty] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [decisionReason, setDecisionReason] = useState("Shift manager reviewed peak load");
 
   const loadData = useCallback(async () => {
     try {
-      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
+      const fl = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/context`);
       setFloorSnapshot(fl.data);
       setRole(fl.data.actor_role);
       setDemoEnabled(Boolean(fl.data.demo_features_enabled));
-      if (!csvDirty) {
-        setCsvText(
-          `outlet_code,visit_ref,source,bill_id,revision,net_paise,refund_paise,finalized\n${fl.data.outlet.code},${fl.data.outlet.code.replaceAll("-", "")}-V-T3,pos,BILL-101,1,100000,0,true`
-        );
-      }
       const effectiveDate =
         serviceDate || fl.data.current_shift?.service_date || new Date().toISOString().slice(0, 10);
       if (!serviceDate && fl.data.current_shift?.service_date) {
@@ -179,7 +173,7 @@ export default function OwnerDashboardPage() {
       setSyncState("stale");
       setErrorMsg(err instanceof ApiError ? err.message : "Could not load analytics.");
     }
-  }, [outletId, serviceDate, sectionFilter, csvDirty]);
+  }, [outletId, serviceDate, sectionFilter]);
 
   useEffect(() => {
     void loadData();
@@ -419,8 +413,8 @@ export default function OwnerDashboardPage() {
                 id="csv-input"
                 rows={5}
                 value={csvText}
+                placeholder="outlet_code,visit_ref,source,bill_id,revision,net_paise,refund_paise,finalized"
                 onChange={(e) => {
-                  setCsvDirty(true);
                   setCsvText(e.target.value);
                 }}
                 className="w-full rounded-lg border border-tp-border p-3 font-mono text-xs"

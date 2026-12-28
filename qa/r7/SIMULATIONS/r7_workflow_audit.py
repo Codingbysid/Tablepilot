@@ -460,14 +460,20 @@ def main() -> None:
     )
 
     st_cap_floor, _ = call("GET", f"/v1/outlets/{OID}/floor", captain)
-    st_cap_pub, cap_pub = call("POST", f"/v1/outlets/{OID}/floor-draft/publish", captain, {})
+    st_cap_pub, cap_pub = call(
+        "POST",
+        f"/v1/outlets/{OID}/publish",
+        captain,
+        {},
+        f"audit-cap-pub-{uuid4()}",
+    )
     record(
         steps,
         26,
         "Sign in as captain",
         "Captain can read the floor and cannot publish a layout",
         f"floor={st_cap_floor} publish={st_cap_pub}",
-        "PASS" if st_cap_floor == 200 and st_cap_pub in {403, 404, 422} else "FAIL",
+        "PASS" if st_cap_floor == 200 and st_cap_pub == 403 else "FAIL",
         {"publish": cap_pub},
     )
 

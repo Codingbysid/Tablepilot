@@ -17,7 +17,6 @@ from app.domain.planner import (
 )
 from app.domain.wait_estimator import estimate_wait_for_party
 from app.services.tx import CommandOutcome, record_event
-from app.worker.runner import recompute_outlet_wait_estimates
 
 if TYPE_CHECKING:
     from app.services.actions_service import _ActionState
@@ -473,9 +472,6 @@ async def handle_queue_escalate(state: _ActionState) -> CommandOutcome:
         reason=reason,
         occurred_at=now,
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(
         status_code=200,
         body={"id": str(qid), "state": "REVIEW", "review_reason": reason},
@@ -512,6 +508,40 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
     if source not in {"WALK_IN", "WEB", "PHONE", "WHATSAPP", "SWIGGY_DINEOUT", "ZOMATO", "DISTRICT"}:
         source = "WALK_IN"
 
+    qid_raw = payload.get("queue_entry_id")
+    qid: UUID | None = UUID(str(qid_raw)) if qid_raw else None
+    queue_row = None
+    offer_row = None
+    exclude_ids: frozenset[UUID] = frozenset()
+    if qid is not None:
+        queue_row = (
+            await session.execute(
+                text("SELECT * FROM queue_entries WHERE outlet_id = :oid AND id = :qid"),
+                {"oid": outlet_id, "qid": qid},
+            )
+        ).mappings().first()
+        if queue_row is None:
+            raise AppError(404, "QUEUE_NOT_FOUND", "Queue entry not found.")
+        if queue_row["state"] in {"SEATED", "COMPLETED"}:
+            raise AppError(409, "ALREADY_SEATED", "This party is already seated; offer cannot be reused.")
+        if queue_row["state"] not in {"WAITING", "OFFERED"}:
+            raise AppError(409, "INVALID_QUEUE_STATE", "Refresh the waitlist before seating.")
+        if queue_row["active_offer_id"] is not None:
+            offer_row = (
+                await session.execute(
+                    text("SELECT * FROM offers WHERE outlet_id = :oid AND id = :off_id"),
+                    {"oid": outlet_id, "off_id": queue_row["active_offer_id"]},
+                )
+            ).mappings().first()
+            if offer_row is not None and offer_row["status"] in {"ACTIVE", "ACKNOWLEDGED"}:
+                exclude_ids = frozenset({offer_row["allocation_id"]})
+        if queue_row["state"] == "OFFERED" and (
+            not offer_row or not exclude_ids or offer_row["expires_at"] <= now or offer_row["queue_entry_id"] != qid
+        ):
+            raise AppError(409, "OFFER_CHANGED", "This offer is no longer valid. Refresh the waitlist.")
+        if queue_row["state"] == "WAITING" and queue_row["active_offer_id"] is not None:
+            raise AppError(409, "OFFER_CHANGED", "Review the previous offer before seating.")
+
     seat_win = TimeInterval(
         start_utc=now,
         end_utc=now + timedelta(minutes=snapshot.policy.dining_minutes + snapshot.policy.reset_minutes),
@@ -523,6 +553,7 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
         required_features=req,
         optional_preferences=prefs,
         immediate=True,
+        exclude_allocation_ids=exclude_ids,
         check_service_hours=True,
     )
     chosen = next((c for c in plan.feasible if c.combination_id == combo_id), None)
@@ -534,22 +565,40 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
             {"reasons": [r.reason_code for r in plan.rejections]},
         )
 
+    if offer_row is not None:
+        await session.execute(
+            text(
+                "UPDATE claims SET active = false, released_at = :now WHERE outlet_id = :oid AND allocation_id = :aid"
+            ),
+            {"oid": outlet_id, "aid": offer_row["allocation_id"], "now": now},
+        )
+        await session.execute(
+            text("UPDATE offers SET status = 'SEATED', closed_at = :now WHERE outlet_id = :oid AND id = :oid2"),
+            {"oid": outlet_id, "oid2": offer_row["id"], "now": now},
+        )
+
     visit_id = uuid4()
     alloc_id = uuid4()
     local_date = now.astimezone(ZoneInfo(state.ctx.timezone)).date()
     first_tbl = state.tbl_by_id[combo.member_table_ids[0]]
     vref = f"C-{generate_reference_code(state.ctx.outlet_code)}"
     notes = str(payload.get("service_notes") or "").strip() or None
+    wait_min = (
+        max(0, int((now - queue_row["joined_at"].astimezone(UTC)).total_seconds() // 60))
+        if queue_row is not None
+        else 0
+    )
+    arrived_at = queue_row["joined_at"] if queue_row is not None else now
 
     await session.execute(
         text(
             """
             INSERT INTO visits (
-                id, outlet_id, visit_ref, source, party_size, service_date,
+                id, outlet_id, visit_ref, source, queue_entry_id, party_size, service_date,
                 section_code, arrived_at, seated_at, status, wait_minutes
             ) VALUES (
-                :vid, :oid, :vref, :src, :psize, :sdate,
-                :sec, :now, :now, 'SEATED', 0
+                :vid, :oid, :vref, :src, :qid, :psize, :sdate,
+                :sec, :arr, :now, 'SEATED', :wait
             )
             """
         ),
@@ -558,10 +607,13 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
             "oid": outlet_id,
             "vref": vref,
             "src": source,
+            "qid": qid,
             "psize": party_size,
             "sdate": local_date,
             "sec": first_tbl.section_code,
+            "arr": arrived_at,
             "now": now,
+            "wait": wait_min,
         },
     )
 
@@ -606,7 +658,7 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
                 INSERT INTO claims (
                     outlet_id, allocation_id, table_id, owner_type, owner_id, window_utc, active
                 ) VALUES (
-                    :oid, :aid, :tid, 'VISIT', :vid, tstzrange(:s, :e, '[)'), true
+                    :oid, :aid, :tid, 'VISIT', :sid, tstzrange(:s, :e, '[)'), true
                 )
                 """
             ),
@@ -614,10 +666,29 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
                 "oid": outlet_id,
                 "aid": alloc_id,
                 "tid": tid,
-                "vid": visit_id,
+                "sid": sid,
                 "s": seat_win.start_utc,
                 "e": seat_win.end_utc,
             },
+        )
+
+    if qid is not None:
+        await session.execute(
+            text(
+                """
+                UPDATE queue_entries
+                SET state = 'SEATED',
+                    active_offer_id = NULL,
+                    estimate_status = 'SEATED',
+                    seated_at = :now,
+                    wait_low_minutes = 0,
+                    wait_high_minutes = 0,
+                    version = version + 1,
+                    updated_at = :now
+                WHERE outlet_id = :oid AND id = :qid
+                """
+            ),
+            {"oid": outlet_id, "qid": qid, "now": now},
         )
 
     rev += 1
@@ -636,7 +707,6 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
     )
     from app.services.queue_fairness import record_eligible_skips
 
-    qid_raw = payload.get("queue_entry_id")
     rev, _ = await record_eligible_skips(
         session,
         snapshot=snapshot,
@@ -644,7 +714,7 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
         actor=state.actor,
         now=now,
         revision=rev,
-        seated_queue_id=UUID(str(qid_raw)) if qid_raw else None,
+        seated_queue_id=qid,
         table_ids=tuple(combo.member_table_ids),
         table_labels=tuple(chosen.labels),
     )

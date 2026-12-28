@@ -8,7 +8,9 @@ test("BLR-03 waitlist sends the displayed table and pauses offers during edits",
   await page.getByLabel("Role").selectOption("host");
   await page.getByRole("button", { name: /Sign in/i }).click();
   await page.waitForURL(`**/staff/${outlet}/floor`);
-  const nextFloor = page.waitForResponse(r => new URL(r.url()).pathname === root + "/floor" && r.ok());
+  const nextFloor = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === root + "/context" && r.ok()
+  );
   await page.goto(`/staff/${outlet}/waitlist`);
   const floor = await (await nextFloor).json();
   await page.getByTestId("party-card-Q03-MKR4").click();

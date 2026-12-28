@@ -50,7 +50,7 @@ export default function WaitlistPage() {
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     try {
-      const res = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/floor`);
+      const res = await apiFetch<FloorSnapshot>(`/outlets/${outletId}/context?include_queue=true`);
       if (seq !== loadSeq.current) return;
       setSnapshot(res.data);
       setAuthRequired(false);

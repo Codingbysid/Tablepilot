@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from statistics import median
@@ -84,7 +86,18 @@ def build_horizon_buckets(
 ) -> list[dict[str, Any]]:
     buckets: list[dict[str, Any]] = []
     occupied = occupancy.occupied_covers
-    cleaning_covers_blocked = occupancy.cleaning_tables
+    occ_tables = occupancy.occupied_tables
+    closed_tables = occupancy.closed_tables
+    total_tables = occupancy.total_tables
+    total_seats = occupancy.total_seats
+    avg_seats_per_table = max(1, round(total_seats / max(1, total_tables)))
+    reset_buckets = max(1, math.ceil(max(0, reset_minutes) / max(1, interval_minutes)))
+
+    # Ring buffer tracking how many tables finish cleaning at each future bucket boundary.
+    cleaning_queue: deque[int] = deque([0] * reset_buckets, maxlen=reset_buckets)
+    if occupancy.cleaning_tables > 0:
+        cleaning_queue[0] = occupancy.cleaning_tables
+
     steps = max(1, horizon_minutes // interval_minutes)
     for i in range(steps):
         start = now_utc + timedelta(minutes=i * interval_minutes)
@@ -92,22 +105,23 @@ def build_horizon_buckets(
         walkins = walkin_by_bucket[i] if i < len(walkin_by_bucket) else 0.0
         arrivals = booked + walkins
         departures = expected_departures_by_bucket[i] if i < len(expected_departures_by_bucket) else 0
-        free_seats = max(0, occupancy.total_seats - occupied)
-        # Placeable guests are limited by remaining seats after carry-forward, not free chairs alone.
+        effective_departures = min(departures, occupied)
+
+        cleaning_tables = sum(cleaning_queue)
+        reset_hold_seats = cleaning_tables * avg_seats_per_table
+        free_seats = max(0, total_seats - occupied - reset_hold_seats)
+
+        # Compute unmet demand BEFORE mutating occupied occupancy for this bucket.
+        unmet = round(max(0.0, arrivals - free_seats), 2)
         newly_seated = int(min(arrivals, free_seats))
-        occupied = carry_occupancy(
+
+        next_occupied = carry_occupancy(
             occupied_current=occupied,
             newly_seated=newly_seated,
-            completed_departures=min(departures, occupied),
-            capacity=occupancy.total_seats,
+            completed_departures=effective_departures,
+            capacity=total_seats,
         )
-        # Guests who leave still occupy tables until reset completes.
-        reset_hold = cleaning_covers_blocked
-        available_tables = max(
-            0,
-            occupancy.total_tables - occupancy.occupied_tables - occupancy.cleaning_tables - occupancy.closed_tables,
-        )
-        unmet = round(max(0.0, (occupied + arrivals - newly_seated) - occupancy.total_seats), 2)
+        available_tables = max(0, total_tables - occ_tables - cleaning_tables - closed_tables)
         buckets.append(
             {
                 "bucket_start_utc": start.astimezone(UTC).isoformat(),
@@ -115,29 +129,25 @@ def build_horizon_buckets(
                 "expected_walkin_covers": round(walkins, 2),
                 "expected_arrivals": round(arrivals, 2),
                 "predicted_demand": round(arrivals, 2),
-                "projected_seated_covers": occupied,
-                "occupied_covers": occupied,
-                "guests_expected_to_leave": departures,
+                "projected_seated_covers": next_occupied,
+                "occupied_covers": next_occupied,
+                "guests_expected_to_leave": effective_departures,
                 "newly_seated": newly_seated,
-                "tables_undergoing_reset": occupancy.cleaning_tables,
+                "tables_undergoing_reset": cleaning_tables,
                 "available_physical_tables": available_tables,
-                "available_operational_capacity": max(0, occupancy.total_seats - occupied - reset_hold),
+                "available_operational_capacity": max(0, total_seats - next_occupied - reset_hold_seats),
                 "unmet_demand": unmet,
-                "capacity": occupancy.total_seats,
+                "capacity": total_seats,
                 "dining_minutes": dining_minutes,
                 "reset_minutes": reset_minutes,
             }
         )
-        if departures:
-            occupancy = OccupancyState(
-                occupied_covers=occupied,
-                occupied_tables=max(0, occupancy.occupied_tables - max(0, departures // 2)),
-                cleaning_tables=occupancy.cleaning_tables + max(0, departures // 2),
-                closed_tables=occupancy.closed_tables,
-                available_tables=available_tables,
-                available_seats=max(0, occupancy.total_seats - occupied),
-                total_tables=occupancy.total_tables,
-                total_seats=occupancy.total_seats,
-            )
-            cleaning_covers_blocked = occupancy.cleaning_tables
+
+        # Advance cleaning decay: oldest cleaning batch finishes reset, newly departing tables enter.
+        _finished_cleaning = cleaning_queue.popleft()
+        departing_tables = min(occ_tables, math.ceil(effective_departures / avg_seats_per_table)) if effective_departures > 0 else 0
+        seated_tables = math.ceil(newly_seated / avg_seats_per_table) if newly_seated > 0 else 0
+        occ_tables = max(0, min(total_tables - closed_tables, occ_tables - departing_tables + seated_tables))
+        cleaning_queue.append(departing_tables)
+        occupied = next_occupied
     return buckets

@@ -128,7 +128,7 @@ export default function HostFloorPage() {
   const partyKind = selectedParty?.kind;
   const partyId = selectedParty?.item.id;
   const revision = snapshot?.revision;
-  const adviceKey = JSON.stringify([outletId, revision, partyKind, partyId, offsetMin, snapshot?.as_of_utc, refreshTick]);
+  const adviceKey = JSON.stringify([outletId, revision, partyKind, partyId, offsetMin, snapshot?.as_of_utc]);
   const recExpired =
     Boolean(advice?.data.valid_until) &&
     new Date(advice!.data.valid_until as string).getTime() <= Date.now();
@@ -176,14 +176,10 @@ export default function HostFloorPage() {
     const poll = window.setInterval(() => {
       void loadFloor();
     }, 10000);
-    const decisionTick = window.setInterval(() => {
-      setRefreshTick((t) => t + 1);
-    }, 5000);
     return () => {
       transportOpen.current = false;
       if (es) es.close();
       window.clearInterval(poll);
-      window.clearInterval(decisionTick);
     };
   }, [outletId, loadFloor, authRequired]);
 
@@ -316,7 +312,14 @@ export default function HostFloorPage() {
 
   const selectedTable = snapshot?.tables.find((t) => t.id === selectedTableId) || null;
   const selectTable = (tableId: string) => {
-    setSelectedPartyRef(null);
+    const keepWaitingQueue =
+      selectedParty?.kind === "queue" && selectedParty.item.state === "WAITING";
+    const clickedTable = snapshot?.tables.find((t) => t.id === tableId);
+    const isTargetable =
+      clickedTable?.physical_state === "READY" && !clickedTable.session;
+    if (!(keepWaitingQueue && isTargetable)) {
+      setSelectedPartyRef(null);
+    }
     setSelectedTableId(tableId);
     if (typeof window !== "undefined" && window.innerWidth < 1280) {
       setMobileDrawerOpen(true);
