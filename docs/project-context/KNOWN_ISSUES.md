@@ -1,6 +1,6 @@
 # TablePilot AI — Known Issues & Audit Findings
 
-Consolidated ledger combining **audit defects discovered during takeover**, **Phase 1 fixes applied (2026-12-27)**, and open `qa/r7/REMAINING_ISSUES.md` items.
+Consolidated ledger combining **audit defects discovered during takeover**, **Phase 1 fixes applied (2026-12-27)**, **R7.3 pilot-readiness fixes (2026-12-28)**, and remaining open items.
 
 ## Fixed in Phase 1 (Correctness, Security & Migration 010)
 
@@ -23,7 +23,19 @@ Consolidated ledger combining **audit defects discovered during takeover**, **Ph
 | **R7-O01** | `adapters/sse.py`, `adapters/db.py`, `core/config.py`, `services/{tx,operations_service,actions_service,r4_actions}.py`, `worker/runner.py`, `api/v1/operations.py`, `apps/web/.../floor/page.tsx` | **FIXED (Phase 2):** Pooled `pg_notify` publisher, single-round-trip `set_tenant_context()`, cached `get_settings()`, batched `combination_members`, bounded `services` window, removed hot-path `to_regclass`, deduplicated `get_floor_snapshot()`, coalesced post-commit `schedule_wait_recompute(flag_overruns=False)`, added lightweight `GET /v1/outlets/{id}/context`, removed 5s idle `decisionTick`. Full 15m open-loop load test: **Read p95 `256.82ms` (< 500ms), Write p95 `321.25ms` (< 1,000ms), `18,000/4,500` exact (`0` missed, `0` dropped, `0` timeouts, `0` 5xx)**. |
 | **AUD-L01 (partial)** | `apps/api/app/core/config.py` | **FIXED (Phase 2 — `get_settings` caching):** Added `@lru_cache(maxsize=8)` keyed by env overrides with `cache_clear()` hook. *(In-memory rate limiter remains per process.)* |
 | **AUD-L02** | `tests/load/pilot_acceptance.py`, `tests/load/multi_instance_sse.py` | **FIXED (Phase 2):** Fixed-deadline open-loop scheduling (`0` missed ticks, exact `18,000/4,500`), raised `httpx.Limits(200/100)`, removed hardcoded `guest_sessions=100`, non-blocking queue reconcile, fixed `"AVAILABLE"` → `"READY"`, separated `pg_notify_arrival_ms` (`270.27ms`) vs `second_client_floor_fetch_ms` (`31.85ms`). |
-| **AUD-L03 (partial)** | `apps/web/src/app/staff/[outletId]/floor/page.tsx` | **FIXED (Phase 2 — idle `decisionTick`):** Removed the 5-second idle `decisionTick` polling loop (relies on SSE + 10s fallback). *(Browser sync clock, 8-KPI 6-col wrap, and `/owner` pre-filled demo CSV remain open.)* |
+| **AUD-L03 (partial)** | `apps/web/src/app/staff/[outletId]/floor/page.tsx` | **FIXED (Phase 2 — idle `decisionTick`):** Removed the 5-second idle `decisionTick` polling loop (relies on SSE + 10s fallback). *(8-KPI 6-col wrap and `/owner` pre-filled demo CSV remain open. Sync clock moved to server `as_of_utc` in R7.3.)* |
+
+## Fixed in R7.3 (Pilot Readiness, 2026-12-28)
+
+| ID | File / Function | Resolution & Evidence |
+| --- | --- | --- |
+| **CI** | `.github/workflows/ci.yml` | GitHub Actions runs API ruff/mypy/pytest against PostgreSQL 16 + `btree_gist` and web lint/typecheck/build. `main` SHA `a4ce6dd` CI run `52231808766` succeeded (backend + frontend). |
+| **R7-O04 (mobile host)** | `apps/web/src/app/staff/[outletId]/floor/page.tsx` | Host workspace now uses Floor / Queue / Alerts tabs below 768px. Playwright `e2e/r73_pilot_readiness.spec.ts` asserts no horizontal overflow at 390×844. |
+| **R7-O04 (100-table host)** | `e2e/r73_pilot_readiness.spec.ts` | Manager publishes a 100-table layout and the host canvas renders 100 non-overlapping table nodes, then reset restores the 40-table BLR-03 fixture. |
+| **R7-O11 / AUD-L03 sync clock** | `floor/page.tsx`, `server/page.tsx`, `ConnectionStatus.tsx` | Last sync uses snapshot `as_of_utc` rather than the browser wall clock. Recommendation expiry also compares against server `as_of_utc`. |
+| **Gemini health** | `apps/api/app/adapters/gemini_probe.py`, `staff_admin.py` | Gemini is `CONNECTED` only after a live `models.list()` probe. Production integrations health returned Gemini `CONNECTED` / `live-verified` and WhatsApp `SIMULATED` / `fake`. |
+| **Production login 404** | `apps/web/src/app/staff/login/page.tsx` | Production login no longer calls `/auth/demo-outlets` when `demo_features_enabled=false`. Live `/staff/login` fetched `/health` 200 and made no demo-outlets request. |
+| **Offer T3 race** | `floor/page.tsx`, `e2e/reference_demo.spec.ts` | A waiting party stays selected if the host clicks a table that is still `CLEANING` while reset completes; the reference demo waits for `Completed: reset table` before offering T3. |
 
 ## Open High Severity
 
@@ -35,12 +47,14 @@ Consolidated ledger combining **audit defects discovered during takeover**, **Ph
 | --- | --- | --- |
 | **R7-O02** | `tests/benchmarks/r7_forecast_validation.py` | **Forecast accuracy UNVERIFIED:** Cold start (`observations=1`); no field MAE/WAPE/calibration data. |
 | **R7-O03** | `services/integrity_service.py` | **Repair path is dry-run only:** `GET /integrity-repair` never mutates. |
-| **R7-O04..O08** | `qa/r7/REMAINING_ISSUES.md` | Stacked mobile host view; 100-table live host floor not captured; non-dinner simulation profiles unverified; physical devices & live IdP/partner sandboxes blocked. |
+| **R7-O05..O08** | `qa/r7/REMAINING_ISSUES.md` | Independent full onboarding activation audit, non-dinner simulation profiles, physical devices, and live IdP/partner sandboxes remain unverified or blocked. |
+| **PROD-BOOK-01** | `apps/web/src/app/book/[slug]/page.tsx`, production `services` | With `DEMO_CLOCK_ENABLED=false`, guest booking defaults to the calendar date. Production BLR fixtures currently have dinner services on `2027-01-09`, so `2026-12-28` returns `CLOSED_FOR_DATE`. API availability for `2027-01-09` returned 15 slots. |
 
 ## Open Low Severity
 
 | ID | File / Issue | Summary |
 | --- | --- | --- |
 | **AUD-L01 (remaining)** | `core/rate_limit.py` | Rate limiter is in-memory per process (`get_settings()` caching fixed in Phase 2). |
-| **AUD-L03 (remaining)** | `floor/page.tsx`, `owner/page.tsx` | Sync clock uses browser wall clock; 8 KPI cards wrap in 6-col grid; `/owner` pre-fills demo CSV (5s idle `decisionTick` fixed in Phase 2). |
-| **R7-O09..O12** | `auth.py:249`, `qa/r7/REMAINING_ISSUES.md` | `/auth/demo-outlets` lists leftover `NEW-*` onboarding outlets (including `NEW-8279 · E2E Bistro my62swar` created by `e2e/r7_onboarding.spec.ts` in dev DB); dinner-end leaves unclosed waiting/late entries; no automated axe scan beyond A10 360px guest check. |
+| **AUD-L03 (remaining)** | `floor/page.tsx`, `owner/page.tsx` | 8 KPI cards wrap in 6-col grid; `/owner` pre-fills demo CSV. |
+| **R7-O09..O12** | `auth.py:249`, `qa/r7/REMAINING_ISSUES.md` | Local `/auth/demo-outlets` can still list leftover `NEW-*` onboarding outlets in the dev DB; dinner-end leaves unclosed waiting/late entries; no automated axe scan beyond A10 360px guest check. |
+| **WORKER-LOG-01** | `apps/api/app/worker/__main__.py` | Production worker ticks about every 10s and refreshes BLR-03 waiting estimates, but logs a tick only when holds expire, wait values change, or outbox work is processed. Startup currently logs only `Starting TablePilot worker loop`. |
