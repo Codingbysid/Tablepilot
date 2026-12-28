@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, ShieldCheck } from "lucide-react";
+import { Building2, ChevronDown, ShieldCheck } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api";
 import { defaultRouteForRole, type MemberOutlet, type StaffRole } from "@/lib/workspaceTypes";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -25,6 +25,24 @@ const FALLBACK_OUTLETS: MemberOutlet[] = [
   { id: "blr02", code: "BLR-02", slug: "blr-02", name: "Kaveri Veranda (Koramangala)" },
   { id: "blr03", code: "BLR-03", slug: "blr-03", name: "The Garden Social" },
 ];
+
+function missingCredentialMessage(staffId: string, password: string): string | null {
+  if (!staffId && !password) return "Enter your staff ID and password.";
+  if (!staffId) return "Enter your staff ID.";
+  if (!password) return "Enter your password.";
+  if (staffId.length < 2) return "Staff ID must be at least 2 characters.";
+  if (password.length < 8) return "Password must be at least 8 characters.";
+  return null;
+}
+
+function signInErrorMessage(err: unknown, outletCode: string): string {
+  if (!(err instanceof ApiError)) return "Sign-in failed. Check your connection and try again.";
+  if (err.code === "INVALID_CREDENTIALS") {
+    return `Staff ID or password is incorrect for ${outletCode}.`;
+  }
+  if (err.status === 422) return "Check your staff ID and password, then try again.";
+  return err.message;
+}
 
 export default function StaffLoginPage() {
   const router = useRouter();
@@ -62,13 +80,19 @@ export default function StaffLoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const staffId = userId.trim();
+    const missing = usePassword ? missingCredentialMessage(staffId, password) : null;
+    if (missing) {
+      setErrorMsg(missing);
+      return;
+    }
     setLoading(true);
     setErrorMsg(null);
     try {
       const res = usePassword
         ? await apiFetch<LoginResponse>("/auth/login", {
             method: "POST",
-            body: JSON.stringify({ outlet_code: outletCode, user_id: userId, password }),
+            body: JSON.stringify({ outlet_code: outletCode, user_id: staffId, password }),
           })
         : await apiFetch<LoginResponse>("/auth/demo-login", {
             method: "POST",
@@ -84,7 +108,7 @@ export default function StaffLoginPage() {
       }
       router.push(defaultRouteForRole(me.data.role, me.data.outlet_id));
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Sign-in failed.");
+      setErrorMsg(signInErrorMessage(err, outletCode));
     } finally {
       setLoading(false);
     }
@@ -143,7 +167,7 @@ export default function StaffLoginPage() {
                   id="outlet-code"
                   value={outletCode}
                   onChange={(e) => setOutletCode(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-tp-border bg-white pl-9 pr-3 text-sm text-tp-ink"
+                  className="min-h-[44px] w-full appearance-none rounded-lg border border-tp-border bg-white pl-9 pr-9 text-sm text-tp-ink"
                 >
                   {outlets.map((o) => (
                     <option key={o.code} value={o.code}>
@@ -151,6 +175,10 @@ export default function StaffLoginPage() {
                     </option>
                   ))}
                 </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted"
+                  aria-hidden="true"
+                />
               </div>
             </div>
 
