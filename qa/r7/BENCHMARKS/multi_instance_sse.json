@@ -1,0 +1,11 @@
+{
+  "seat_status": 201,
+  "commit_ms": 241.89,
+  "second_client_visible_ms": 57.45,
+  "sse_event_ms": 0.0,
+  "sse_revision": 1,
+  "before_revision": 0,
+  "after_revision": 1,
+  "cross_outlet_status": 403,
+  "note": "Visibility measured by polling the second instance floor after the first instance committed."
+}

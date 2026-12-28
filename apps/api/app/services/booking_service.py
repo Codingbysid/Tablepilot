@@ -94,7 +94,7 @@ async def verify_staff_membership(
         await session.execute(
             text(
                 """
-                SELECT id, user_id, display_name, role, section_scope, active
+                SELECT id, user_id, display_name, role, section_scope, active, session_version
                 FROM memberships
                 WHERE outlet_id = :oid AND user_id = :uid AND active = true
                 """
@@ -104,6 +104,8 @@ async def verify_staff_membership(
     ).mappings().first()
     if row is None:
         raise AppError(403, "FORBIDDEN", "No active membership for this outlet.")
+    if actor.session_version is not None and int(row["session_version"] or 1) != int(actor.session_version):
+        raise AppError(401, "SESSION_REVOKED", "This staff session is no longer valid. Sign in again.")
     if ROLE_RANK.get(row["role"], 0) < ROLE_RANK.get(min_role, 0):
         raise AppError(403, "FORBIDDEN", f"Requires role {min_role} or higher.")
     return dict(row)
@@ -113,7 +115,7 @@ async def get_public_availability(
     session: AsyncSession,
     *,
     slug: str,
-    service_date: date,
+    service_date: date | None,
     party_size: int,
     required_features: list[str],
     optional_preferences: list[str],
@@ -130,12 +132,17 @@ async def get_public_availability(
             )
         ).mappings().one()
         now_utc = effective_now_utc(state["demo_clock_utc"], override=clock_override)
+        resolved_date = (
+            service_date
+            if service_date is not None
+            else now_utc.astimezone(ZoneInfo(outlet["timezone"])).date()
+        )
         snapshot = await load_outlet_snapshot(
-            session, oid, now_utc=now_utc, service_dates=[service_date]
+            session, oid, now_utc=now_utc, service_dates=[resolved_date]
         )
     result = list_candidate_slots(
         snapshot,
-        service_date=service_date,
+        service_date=resolved_date,
         party_size=party_size,
         required_features=required_features,
         optional_preferences=optional_preferences,
@@ -219,6 +226,9 @@ async def create_guest_hold(
                 "SALES_PAUSED",
                 "Online bookings are temporarily paused for this outlet. Please contact staff.",
             )
+        from app.services.onboarding_service import require_live_reservations
+
+        await require_live_reservations(session, oid)
         local_date = start_utc.astimezone(ZoneInfo(tz_name)).date()
         snapshot = await load_outlet_snapshot(
             session, oid, now_utc=ctx.now_utc, service_dates=[local_date]

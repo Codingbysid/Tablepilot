@@ -30,7 +30,7 @@ async def outlet_events_stream(
     async with factory() as db:
         async with db.begin():
             await set_tenant_context(db, outlet_id)
-            await verify_staff_membership(db, actor, outlet_id, min_role="server")
+            await verify_staff_membership(db, actor, outlet_id, min_role="cleaner")
             rev = int(
                 await db.scalar(
                     text("SELECT revision FROM outlet_state WHERE outlet_id = :oid"),
@@ -42,6 +42,8 @@ async def outlet_events_stream(
     queue = broker.subscribe(outlet_id)
 
     async def _gen() -> AsyncGenerator[str, None]:
+        loop = asyncio.get_running_loop()
+        last_check = loop.time()
         try:
             yield f"data: {json.dumps({'type': 'connected', 'revision': rev})}\n\n"
             while True:
@@ -52,6 +54,16 @@ async def outlet_events_stream(
                     yield f"data: {msg}\n\n"
                 except TimeoutError:
                     yield ": keepalive\n\n"
+                if loop.time() - last_check >= 30.0:
+                    last_check = loop.time()
+                    try:
+                        async with factory() as check_db:
+                            async with check_db.begin():
+                                await set_tenant_context(check_db, outlet_id)
+                                await verify_staff_membership(check_db, actor, outlet_id, min_role="cleaner")
+                    except AppError:
+                        yield f"event: revoked\ndata: {json.dumps({'reason': 'session_revoked'})}\n\n"
+                        break
         finally:
             broker.unsubscribe(outlet_id, queue)
 

@@ -5,6 +5,11 @@ export const metadata: Metadata = {
   title: "TablePilot AI — Restaurant Floor & Reservations",
   description:
     "Capacity-protected dining room reservations, live floor protection, QR waitlist, and operations intelligence.",
+  manifest: "/manifest.json",
+};
+
+export const viewport = {
+  themeColor: "#0F766E",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -23,6 +23,18 @@ from app.domain.planner import (
     evaluate_candidates,
 )
 from app.services.booking_service import verify_staff_membership
+from app.services.r4_actions import (
+    handle_cancel_staff_booking,
+    handle_modify_staff_booking,
+    handle_queue_acknowledge,
+    handle_queue_escalate,
+    handle_queue_update,
+    handle_reopen_closure,
+    handle_seat_combination,
+    handle_staff_join_queue,
+    withdraw_offer,
+)
+from app.services.r6_coordination import create_service_task_in_tx
 from app.services.tx import (
     Actor,
     CommandContext,
@@ -31,11 +43,26 @@ from app.services.tx import (
     load_outlet_snapshot,
     record_event,
 )
-from app.worker.runner import recompute_outlet_wait_estimates
+from app.worker.runner import schedule_wait_recompute
 
 SERVER_ALLOWED_ACTIONS = {"update_meal_stage", "mark_departed", "reset_table", "acknowledge_notes"}
-MANAGER_REQUIRED_ACTIONS = {"emergency_closure", "resolve_exception"}
-VALID_MEAL_STAGES = {"NEWLY_SEATED", "ORDERING", "DINING", "DESSERT", "PAYMENT", "FINISHING", "CLEANING"}
+CLEANER_ALLOWED_ACTIONS = {"reset_table"}
+MANAGER_REQUIRED_ACTIONS = {"emergency_closure", "reopen_closure", "resolve_exception"}
+VALID_MEAL_STAGES = {
+    "NEWLY_SEATED",
+    "MENU_PROVIDED",
+    "ORDERING",
+    "ORDER_TAKEN",
+    "STARTERS_SERVED",
+    "DINING",
+    "MAIN_SERVED",
+    "DESSERT",
+    "DESSERT_SERVED",
+    "BILL_REQUESTED",
+    "PAYMENT",
+    "PAYMENT_COMPLETED",
+    "FINISHING",
+}
 
 @dataclass(slots=True)
 class _ActionState:
@@ -79,7 +106,12 @@ async def _handle_staff_booking(state: _ActionState) -> CommandOutcome:
     now = state.now
     rev = state.rev
     ctx = state.ctx
-    start_utc = datetime.fromisoformat(str(payload["start_utc"])).astimezone(UTC)
+    if not payload.get("start_utc"):
+        raise AppError(422, "VALIDATION_ERROR", "Reservation start time is required.")
+    try:
+        start_utc = datetime.fromisoformat(str(payload["start_utc"])).astimezone(UTC)
+    except ValueError as exc:
+        raise AppError(422, "VALIDATION_ERROR", "Reservation start time must be an ISO timestamp.") from exc
     party_size = int(payload["party_size"])
     req = list(payload.get("required_features") or [])
     prefs = list(payload.get("optional_preferences") or [])
@@ -289,9 +321,6 @@ async def _handle_staff_booking(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"party_size": party_size, "labels": list(best.labels)},
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(
         status_code=201,
         body={
@@ -447,9 +476,6 @@ async def _handle_mark_no_show(state: _ActionState) -> CommandOutcome:
         reason=reason,
         occurred_at=now,
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(status_code=200, body={"id": str(bid), "status": "NO_SHOW"}, new_revision=rev)
 
 
@@ -582,6 +608,19 @@ async def _handle_issue_offer(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"offer_id": str(offer_id), "table_label": tbl.label},
     )
+    from app.services.queue_fairness import record_eligible_skips
+
+    rev, _ = await record_eligible_skips(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        seated_queue_id=qid,
+        table_ids=(table_id,),
+        table_labels=(tbl.label,),
+    )
     return CommandOutcome(
         status_code=201,
         body={
@@ -616,6 +655,9 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
     if b["status"] not in {"CHECKED_IN", "CONFIRMED"}:
         raise AppError(409, "INVALID_STATE", f"Cannot seat booking in status {b['status']}.")
+
+    if now < b["scheduled_start_utc"] - timedelta(minutes=snapshot.policy.early_checkin_minutes):
+        raise AppError(409, "TOO_EARLY_FOR_CHECKIN", "The check-in window has not opened yet.")
 
     requested_tid = _resolve_table(payload["table_id"]) if payload.get("table_id") else None
     seat_window = TimeInterval(
@@ -789,9 +831,6 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"table_label": primary_tbl.label, "delay_minutes": delay_min},
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(
         status_code=200,
         body={
@@ -829,6 +868,8 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
     if q["state"] in {"SEATED", "COMPLETED"}:
         raise AppError(409, "ALREADY_SEATED", "This party is already seated; offer cannot be reused.")
 
+    if q["state"] not in {"WAITING", "OFFERED"}:
+        raise AppError(409, "INVALID_QUEUE_STATE", "Refresh the waitlist before seating.")
     exclude_ids: frozenset[UUID] = frozenset()
     offer_row = None
     if q["active_offer_id"] is not None:
@@ -841,6 +882,13 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
         if offer_row is not None and offer_row["status"] in {"ACTIVE", "ACKNOWLEDGED"}:
             exclude_ids = frozenset({offer_row["allocation_id"]})
 
+    if q["state"] == "OFFERED" and (
+        not offer_row or not exclude_ids or offer_row["expires_at"] <= now
+        or offer_row["queue_entry_id"] != qid
+    ):
+        raise AppError(409, "OFFER_CHANGED", "This offer is no longer valid. Refresh the waitlist.")
+    if q["state"] == "WAITING" and q["active_offer_id"] is not None:
+        raise AppError(409, "OFFER_CHANGED", "Review the previous offer before seating.")
     target_tid = (
         _resolve_table(payload["table_id"])
         if payload.get("table_id")
@@ -850,6 +898,8 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
             else None
         )
     )
+    if offer_row and [str(target_tid)] != list(offer_row["table_ids"]):
+        raise AppError(409, "OFFER_CHANGED", "Confirm the offered table or withdraw the offer.")
     seat_window = TimeInterval(
         start_utc=now,
         end_utc=now + timedelta(minutes=snapshot.policy.dining_minutes + snapshot.policy.reset_minutes),
@@ -1005,8 +1055,18 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
         occurred_at=now,
         metadata={"table_label": primary_tbl.label, "wait_minutes": wait_min},
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
+    from app.services.queue_fairness import record_eligible_skips
+
+    rev, _ = await record_eligible_skips(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        seated_queue_id=qid,
+        table_ids=tuple(chosen.table_ids),
+        table_labels=tuple(chosen.labels),
     )
     return CommandOutcome(
         status_code=200,
@@ -1130,6 +1190,21 @@ async def _handle_seat_walkin(state: _ActionState) -> CommandOutcome:
             "e": seat_window.end_utc,
         },
     )
+    await create_service_task_in_tx(
+        session,
+        outlet_id=outlet_id,
+        section_code=tbl.section_code,
+        table_id=table_id,
+        session_id=session_id,
+        visit_id=visit_id,
+        task_type="NEW_GUESTS_SEATED",
+        title=f"Greet new guests at {tbl.label} ({party_size}p)",
+        notes=payload.get("service_notes"),
+        priority="HIGH",
+        created_by=actor.user_id,
+        dedup_key=f"seated:{session_id}",
+        due_at_utc=now + timedelta(minutes=3),
+    )
     rev += 1
     await record_event(
         session,
@@ -1142,6 +1217,19 @@ async def _handle_seat_walkin(state: _ActionState) -> CommandOutcome:
         entity_id=session_id,
         reason=None,
         occurred_at=now,
+    )
+    from app.services.queue_fairness import record_eligible_skips
+
+    rev, _ = await record_eligible_skips(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        seated_queue_id=None,
+        table_ids=(table_id,),
+        table_labels=(tbl.label,),
     )
     return CommandOutcome(
         status_code=201,
@@ -1160,6 +1248,12 @@ async def _handle_update_meal_stage(state: _ActionState) -> CommandOutcome:
     expected_version = state.expected_version
     sid = UUID(str(payload["session_id"]))
     stage = str(payload["meal_stage"]).upper()
+    if stage == "CLEANING":
+        raise AppError(
+            422,
+            "DEPARTURE_REQUIRED",
+            "Use mark_departed to move a table into cleaning after guests leave.",
+        )
     if stage not in VALID_MEAL_STAGES:
         raise AppError(422, "INVALID_MEAL_STAGE", f"Unknown meal stage '{stage}'.")
     sess = (
@@ -1170,18 +1264,41 @@ async def _handle_update_meal_stage(state: _ActionState) -> CommandOutcome:
     ).mappings().first()
     if sess is None:
         raise AppError(404, "SESSION_NOT_FOUND", "Active table session not found.")
+    if sess["departed_at"] is not None or sess["meal_stage"] == "CLEANING":
+        raise AppError(409, "TABLE_CLEANING", "Cannot change meal stage while table is cleaning.")
     if expected_version is not None and int(sess["version"]) != expected_version:
         raise AppError(409, "VERSION_CONFLICT", "Table session was updated elsewhere.")
+
+    prev_stage = str(sess["meal_stage"])
+    correction_reason = str(payload.get("correction_reason") or "").strip() or None
     await session.execute(
         text(
             """
             UPDATE table_sessions
-            SET meal_stage = :stage, version = version + 1, updated_at = :now
+            SET meal_stage = :stage,
+                stage_updated_at = :now,
+                version = version + 1,
+                updated_at = :now
             WHERE outlet_id = :oid AND id = :sid
             """
         ),
         {"oid": outlet_id, "sid": sid, "stage": stage, "now": now},
     )
+    if stage == "BILL_REQUESTED":
+        await create_service_task_in_tx(
+            session,
+            outlet_id=outlet_id,
+            section_code=str(sess["section_code"]),
+            table_id=sess["table_id"],
+            session_id=sid,
+            visit_id=sess["visit_id"],
+            task_type="BILL_REQUESTED",
+            title=f"Bill requested ({sess['party_size']}p)",
+            priority="HIGH",
+            created_by=actor.user_id,
+            dedup_key=f"bill:{sid}",
+            due_at_utc=now + timedelta(minutes=5),
+        )
     rev += 1
     await record_event(
         session,
@@ -1192,12 +1309,20 @@ async def _handle_update_meal_stage(state: _ActionState) -> CommandOutcome:
         action="MEAL_STAGE_UPDATED",
         entity_type="TABLE_SESSION",
         entity_id=sid,
-        reason=stage,
+        reason=correction_reason or stage,
         occurred_at=now,
+        metadata={"previous_stage": prev_stage, "new_stage": stage},
     )
     return CommandOutcome(
         status_code=200,
-        body={"session_id": str(sid), "meal_stage": stage, "reset_at": None, "table_ready": False},
+        body={
+            "session_id": str(sid),
+            "meal_stage": stage,
+            "previous_stage": prev_stage,
+            "stage_updated_at": now.isoformat(),
+            "reset_at": None,
+            "table_ready": False,
+        },
         new_revision=rev,
     )
 
@@ -1336,6 +1461,25 @@ async def _handle_mark_departed(state: _ActionState) -> CommandOutcome:
             ),
             {"oid": outlet_id, "bid": sess["booking_id"], "now": now},
         )
+    tlabel = await session.scalar(
+        text("SELECT label FROM physical_tables WHERE outlet_id = :oid AND id = :pid"),
+        {"oid": outlet_id, "pid": sess["table_id"]},
+    )
+    await create_service_task_in_tx(
+        session,
+        outlet_id=outlet_id,
+        section_code=str(sess["section_code"]),
+        table_id=sess["table_id"],
+        session_id=sid,
+        visit_id=sess["visit_id"],
+        task_type="TABLE_CLEANING",
+        title=f"Clean and reset {tlabel or 'table'}",
+        notes="Guests departed; clean and confirm ready.",
+        priority="HIGH",
+        created_by=actor.user_id,
+        dedup_key=f"clean:{sid}",
+        due_at_utc=now + timedelta(minutes=snapshot.policy.reset_minutes),
+    )
     rev += 1
     await record_event(
         session,
@@ -1348,9 +1492,6 @@ async def _handle_mark_departed(state: _ActionState) -> CommandOutcome:
         entity_id=sid,
         reason="Table moved to CLEANING",
         occurred_at=now,
-    )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(
         status_code=200,
@@ -1443,6 +1584,19 @@ async def _handle_reset_table(state: _ActionState) -> CommandOutcome:
                     ),
                     {"oid": outlet_id, "vid": sess["visit_id"], "now": now},
                 )
+    if await session.scalar(text("SELECT to_regclass('public.service_tasks') IS NOT NULL")):
+        await session.execute(
+            text(
+                """
+                UPDATE service_tasks
+                SET status = 'COMPLETED', completed_at_utc = :now, completed_by = :by,
+                    version = version + 1, updated_at = :now
+                WHERE outlet_id = :oid AND table_id = :tid AND task_type = 'TABLE_CLEANING'
+                  AND status IN ('OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'ESCALATED')
+                """
+            ),
+            {"oid": outlet_id, "tid": sess["table_id"], "now": now, "by": actor.user_id},
+        )
     rev += 1
     await record_event(
         session,
@@ -1455,9 +1609,6 @@ async def _handle_reset_table(state: _ActionState) -> CommandOutcome:
         entity_id=sid,
         reason="Table cleaned and ready",
         occurred_at=now,
-    )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
     )
     return CommandOutcome(
         status_code=200,
@@ -1681,17 +1832,21 @@ async def _handle_queue_requeue(state: _ActionState) -> CommandOutcome:
     now = state.now
     rev = state.rev
     qid = UUID(str(payload["queue_entry_id"]))
-    await session.execute(
+    changed = await session.scalar(
         text(
             """
             UPDATE queue_entries
             SET state = 'WAITING', review_reason = NULL, active_offer_id = NULL,
                 version = version + 1, updated_at = :now
             WHERE outlet_id = :oid AND id = :qid AND state = 'REVIEW'
+            RETURNING id
             """
         ),
         {"oid": outlet_id, "qid": qid, "now": now},
     )
+    if changed is None:
+        raise AppError(409, "INVALID_QUEUE_STATE", "This party has changed. Refresh the waitlist.")
+    await withdraw_offer(state, qid)
     rev += 1
     await record_event(
         session,
@@ -1705,9 +1860,6 @@ async def _handle_queue_requeue(state: _ActionState) -> CommandOutcome:
         reason="Requeued with original join timestamp",
         occurred_at=now,
     )
-    rev, _ = await recompute_outlet_wait_estimates(
-        session, outlet_id=outlet_id, now_utc=now, current_revision=rev
-    )
     return CommandOutcome(status_code=200, body={"queue_entry_id": str(qid), "state": "WAITING"}, new_revision=rev)
 
 
@@ -1719,17 +1871,21 @@ async def _handle_queue_close_left(state: _ActionState) -> CommandOutcome:
     now = state.now
     rev = state.rev
     qid = UUID(str(payload["queue_entry_id"]))
-    await session.execute(
+    changed = await session.scalar(
         text(
             """
             UPDATE queue_entries
             SET state = 'LEFT', left_at = :now, active_offer_id = NULL,
                 version = version + 1, updated_at = :now
             WHERE outlet_id = :oid AND id = :qid AND state IN ('WAITING', 'REVIEW', 'OFFERED')
+            RETURNING id
             """
         ),
         {"oid": outlet_id, "qid": qid, "now": now},
     )
+    if changed is None:
+        raise AppError(409, "INVALID_QUEUE_STATE", "This party has changed. Refresh the waitlist.")
+    await withdraw_offer(state, qid)
     rev += 1
     await record_event(
         session,
@@ -1917,7 +2073,15 @@ _ACTION_HANDLERS: dict[str, ActionHandler] = {
     "queue_requeue": _handle_queue_requeue,
     "queue_close_left": _handle_queue_close_left,
     "emergency_closure": _handle_emergency_closure,
+    "reopen_closure": handle_reopen_closure,
     "resolve_exception": _handle_resolve_exception,
+    "staff_join_queue": handle_staff_join_queue,
+    "queue_update": handle_queue_update,
+    "queue_acknowledge": handle_queue_acknowledge,
+    "queue_escalate": handle_queue_escalate,
+    "seat_combination": handle_seat_combination,
+    "modify_staff_booking": handle_modify_staff_booking,
+    "cancel_staff_booking": handle_cancel_staff_booking,
 }
 
 
@@ -1938,14 +2102,21 @@ async def execute_team_action(
     re-checking role and server section scope inside the transaction prevents stale-grant writes.
     """
     min_role = (
-        "server"
-        if action in SERVER_ALLOWED_ACTIONS
-        else ("manager" if action in MANAGER_REQUIRED_ACTIONS else "host")
+        "cleaner"
+        if action in CLEANER_ALLOWED_ACTIONS
+        else (
+            "server"
+            if action in SERVER_ALLOWED_ACTIONS
+            else ("manager" if action in MANAGER_REQUIRED_ACTIONS else "host")
+        )
     )
 
     async def _recheck(s: AsyncSession, a: Actor, o: UUID) -> None:
         member = await verify_staff_membership(s, a, o, min_role=min_role)
-        # Re-check section scope for servers
+        # Rank alone is not enough if cleaner/server ever share a rank; cleaners may only reset.
+        if member["role"] == "cleaner" and action not in CLEANER_ALLOWED_ACTIONS:
+            raise AppError(403, "FORBIDDEN", "Cleaning staff can only confirm table resets.")
+        # Re-check section scope for servers (cleaner can reset any cleaning table in outlet)
         if member["role"] == "server" and member["section_scope"]:
             target_session_id = payload.get("session_id")
             if target_session_id:
@@ -1960,6 +2131,10 @@ async def execute_team_action(
         handler = _ACTION_HANDLERS.get(action)
         if handler is None:
             raise AppError(422, "UNKNOWN_ACTION", f"Unsupported action '{action}'.")
+        from app.services.onboarding_service import require_live_reservations
+
+        if action in {"staff_booking", "staff_join_queue"}:
+            await require_live_reservations(session, outlet_id)
         snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=ctx.now_utc)
         state = _ActionState(
             session=session,
@@ -1976,7 +2151,7 @@ async def execute_team_action(
         )
         return await handler(state)
 
-    return await execute_capacity_command(
+    outcome = await execute_capacity_command(
         session,
         outlet_id=outlet_id,
         actor=actor,
@@ -1990,3 +2165,31 @@ async def execute_team_action(
         recheck_auth=_recheck,
         on_commit_notify=notify_outlet_revision,
     )
+    if (
+        not outcome.replayed
+        and outcome.status_code < 400
+        and (
+            action
+            in {
+                "staff_booking",
+                "mark_no_show",
+                "seat_booking",
+                "seat_queue",
+                "seat_walkin",
+                "seat_combination",
+                "mark_departed",
+                "reset_table",
+                "queue_requeue",
+                "queue_close_left",
+                "queue_escalate",
+                "staff_join_queue",
+            }
+            or (
+                action == "update_meal_stage"
+                and str(payload.get("meal_stage") or "").upper()
+                in {"PAYMENT", "PAYMENT_COMPLETED", "FINISHING"}
+            )
+        )
+    ):
+        schedule_wait_recompute(outlet_id)
+    return outcome

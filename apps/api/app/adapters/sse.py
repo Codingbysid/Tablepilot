@@ -6,7 +6,13 @@ import logging
 from collections import defaultdict
 from uuid import UUID
 
+import asyncpg
+
+from app.core.config import get_settings
+
 logger = logging.getLogger("tablepilot.sse")
+
+NOTIFY_CHANNEL = "tablepilot_revisions"
 
 
 class OutletEventBroker:
@@ -46,7 +52,160 @@ class OutletEventBroker:
 
 
 broker = OutletEventBroker()
+_listener_task: asyncio.Task[None] | None = None
+_listener_conn: asyncpg.Connection | None = None
+
+_notify_pool: asyncpg.Pool | None = None
+_notify_pool_loop: asyncio.AbstractEventLoop | None = None
+_notify_pool_dsn: str | None = None
+_notify_pool_lock: asyncio.Lock | None = None
+_notify_pool_lock_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _asyncpg_dsn() -> str:
+    url = get_settings().DATABASE_URL
+    return url.replace("postgresql+asyncpg://", "postgresql://")
+
+
+def _get_pool_lock() -> asyncio.Lock:
+    global _notify_pool_lock, _notify_pool_lock_loop
+    loop = asyncio.get_running_loop()
+    if _notify_pool_lock is None or _notify_pool_lock_loop is not loop:
+        _notify_pool_lock = asyncio.Lock()
+        _notify_pool_lock_loop = loop
+    return _notify_pool_lock
+
+
+async def _get_notify_pool() -> asyncpg.Pool:
+    global _notify_pool, _notify_pool_loop, _notify_pool_dsn
+    loop = asyncio.get_running_loop()
+    dsn = _asyncpg_dsn()
+    if (
+        _notify_pool is not None
+        and _notify_pool_loop is loop
+        and _notify_pool_dsn == dsn
+        and not _notify_pool._closed  # noqa: SLF001
+    ):
+        return _notify_pool
+
+    async with _get_pool_lock():
+        if (
+            _notify_pool is not None
+            and _notify_pool_loop is loop
+            and _notify_pool_dsn == dsn
+            and not _notify_pool._closed  # noqa: SLF001
+        ):
+            return _notify_pool
+        if _notify_pool is not None and _notify_pool_loop is loop:
+            try:
+                await _notify_pool.close()
+            except Exception:
+                pass
+        _notify_pool = await asyncpg.create_pool(dsn, min_size=1, max_size=4)
+        _notify_pool_loop = loop
+        _notify_pool_dsn = dsn
+        return _notify_pool
+
+
+async def close_notify_pool() -> None:
+    global _notify_pool, _notify_pool_loop, _notify_pool_dsn
+    pool = _notify_pool
+    pool_loop = _notify_pool_loop
+    _notify_pool = None
+    _notify_pool_loop = None
+    _notify_pool_dsn = None
+    if pool is None:
+        return
+    try:
+        current = asyncio.get_running_loop()
+        if pool_loop is current:
+            await pool.close()
+    except Exception:
+        pass
+
+
+async def _reset_notify_pool() -> None:
+    global _notify_pool, _notify_pool_loop, _notify_pool_dsn
+    async with _get_pool_lock():
+        pool = _notify_pool
+        pool_loop = _notify_pool_loop
+        _notify_pool = None
+        _notify_pool_loop = None
+        _notify_pool_dsn = None
+    if pool is not None:
+        try:
+            current = asyncio.get_running_loop()
+            if pool_loop is current:
+                await pool.close()
+        except Exception:
+            pass
 
 
 async def notify_outlet_revision(outlet_id: UUID, revision: int) -> None:
     await broker.publish_revision(outlet_id, revision)
+    payload = json.dumps({"outlet_id": str(outlet_id), "revision": revision})
+    for attempt in range(2):
+        try:
+            pool = await _get_notify_pool()
+            async with pool.acquire() as conn:
+                await conn.execute("SELECT pg_notify($1, $2)", NOTIFY_CHANNEL, payload)
+            return
+        except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as exc:
+            await _reset_notify_pool()
+            if attempt == 0:
+                logger.warning("Retrying cross-instance revision notify after reconnect: %s", exc)
+                continue
+            logger.exception("Failed to publish cross-instance revision notification")
+        except Exception:
+            logger.exception("Failed to publish cross-instance revision notification")
+            return
+
+
+async def _listen_loop() -> None:
+    global _listener_conn
+    while True:
+        try:
+            _listener_conn = await asyncpg.connect(_asyncpg_dsn())
+
+            def _on_notify(
+                _conn: asyncpg.Connection, _pid: int, _channel: str, payload: str
+            ) -> None:
+                try:
+                    data = json.loads(payload)
+                    outlet_id = data["outlet_id"]
+                    revision = int(data["revision"])
+                except Exception:
+                    return
+                asyncio.create_task(broker.publish_revision(outlet_id, revision))
+
+            await _listener_conn.add_listener(NOTIFY_CHANNEL, _on_notify)
+            while True:
+                await asyncio.sleep(30)
+                await _listener_conn.execute("SELECT 1")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Revision listener disconnected; retrying")
+            await asyncio.sleep(1)
+        finally:
+            if _listener_conn is not None:
+                await _listener_conn.close()
+                _listener_conn = None
+
+
+async def start_revision_listener() -> None:
+    global _listener_task
+    if _listener_task is None or _listener_task.done():
+        _listener_task = asyncio.create_task(_listen_loop())
+
+
+async def stop_revision_listener() -> None:
+    global _listener_task
+    if _listener_task is not None:
+        _listener_task.cancel()
+        try:
+            await _listener_task
+        except asyncio.CancelledError:
+            pass
+        _listener_task = None
+    await close_notify_pool()

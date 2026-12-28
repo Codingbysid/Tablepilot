@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_engine, set_system_bypass
 from app.core.config import get_settings
+from app.scripts.seed_blr03 import BLR03_ID, seed_blr03_outlet
 
 IST = ZoneInfo("Asia/Kolkata")
 SERVICE_DATE = date(2027, 1, 9)
@@ -102,6 +103,8 @@ async def seed_outlet(
     if reset_operational:
         # Clean operational rows for this outlet only
         for tbl in [
+            "queue_priority_overrides",
+            "service_tasks",
             "external_commitments",
             "aggregator_configs",
             "model_evaluations",
@@ -132,6 +135,64 @@ async def seed_outlet(
             exists = await session.scalar(text(f"SELECT to_regclass('public.{tbl}') IS NOT NULL"))
             if exists:
                 await session.execute(text(f"DELETE FROM {tbl} WHERE outlet_id = :oid"), {"oid": outlet_id})
+        # Demo reset restores the published floor; leftover drafts otherwise keep shifted tables.
+        if await session.scalar(text("SELECT to_regclass('public.floor_versions') IS NOT NULL")):
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM combination_members
+                    WHERE outlet_id = :oid
+                      AND combination_id IN (
+                        SELECT id FROM combinations
+                        WHERE outlet_id = :oid
+                          AND floor_version_id IN (
+                            SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                          )
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM combinations
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM tables
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM sections
+                    WHERE outlet_id = :oid
+                      AND floor_version_id IN (
+                        SELECT id FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'
+                      )
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            await session.execute(
+                text("DELETE FROM floor_versions WHERE outlet_id = :oid AND status = 'DRAFT'"),
+                {"oid": outlet_id},
+            )
         await session.execute(
             text(
                 """
@@ -204,6 +265,8 @@ async def seed_outlet(
         ("manager", f"{staff_prefix}-manager", f"{code} Manager", None),
         ("host", f"{staff_prefix}-host", f"{code} Host", None),
         ("server", f"{staff_prefix}-server", f"{code} Server (Main)", "MAIN"),
+        ("cleaner", f"{staff_prefix}-cleaner", f"{code} Cleaner", None),
+        ("captain", f"{staff_prefix}-captain", f"{code} Captain", "MAIN"),
     ]
     for idx, (role, uid, dname, sec_scope) in enumerate(roles, start=1):
         mid = UUID(f"28000000-0000-0000-{code[-1]}000-{idx:012d}")
@@ -345,7 +408,12 @@ async def seed_outlet(
         )
 
 
-async def seed_demo_data(session: AsyncSession, *, reset: bool = False) -> None:
+async def seed_demo_data(
+    session: AsyncSession,
+    *,
+    reset: bool = False,
+    target_outlet_id: UUID | None = None,
+) -> None:
     policy_snapshot = json.dumps(
         {
             "version": 1,
@@ -370,33 +438,42 @@ async def seed_demo_data(session: AsyncSession, *, reset: bool = False) -> None:
             {"id": ORG_ID},
         )
 
-        await seed_outlet(
-            session,
-            outlet_id=BLR01_ID,
-            slug="blr-01",
-            code="BLR-01",
-            name="Banyan Courtyard (Indiranagar)",
-            policy_id=BLR01_POLICY_ID,
-            floor_id=BLR01_FLOOR_ID,
-            sections=BLR01_SECTIONS,
-            tables=BLR01_TABLES,
-            staff_prefix="blr01",
-            reset_operational=reset,
-        )
+        reset_01 = reset and (target_outlet_id is None or target_outlet_id == BLR01_ID)
+        reset_02 = reset and (target_outlet_id is None or target_outlet_id == BLR02_ID)
+        reset_03 = reset and (target_outlet_id is None or target_outlet_id == BLR03_ID)
 
-        await seed_outlet(
-            session,
-            outlet_id=BLR02_ID,
-            slug="blr-02",
-            code="BLR-02",
-            name="Kaveri Veranda (Koramangala)",
-            policy_id=BLR02_POLICY_ID,
-            floor_id=BLR02_FLOOR_ID,
-            sections=BLR02_SECTIONS,
-            tables=BLR02_TABLES,
-            staff_prefix="blr02",
-            reset_operational=reset,
-        )
+        if target_outlet_id is None or target_outlet_id == BLR01_ID:
+            await seed_outlet(
+                session,
+                outlet_id=BLR01_ID,
+                slug="blr-01",
+                code="BLR-01",
+                name="Banyan Courtyard (Indiranagar)",
+                policy_id=BLR01_POLICY_ID,
+                floor_id=BLR01_FLOOR_ID,
+                sections=BLR01_SECTIONS,
+                tables=BLR01_TABLES,
+                staff_prefix="blr01",
+                reset_operational=reset_01,
+            )
+
+        if target_outlet_id is None or target_outlet_id == BLR02_ID:
+            await seed_outlet(
+                session,
+                outlet_id=BLR02_ID,
+                slug="blr-02",
+                code="BLR-02",
+                name="Kaveri Veranda (Koramangala)",
+                policy_id=BLR02_POLICY_ID,
+                floor_id=BLR02_FLOOR_ID,
+                sections=BLR02_SECTIONS,
+                tables=BLR02_TABLES,
+                staff_prefix="blr02",
+                reset_operational=reset_02,
+            )
+
+        if target_outlet_id is None or target_outlet_id == BLR03_ID:
+            await seed_blr03_outlet(session, reset=reset_03)
 
         # BLR-01 Reference Service commitments (idempotent)
         # T2: Confirmed step-free party of 4 at 20:00 IST ([20:00, 21:25))
@@ -567,12 +644,12 @@ async def seed_demo_data(session: AsyncSession, *, reset: bool = False) -> None:
                     """
                     INSERT INTO table_sessions (
                         id, outlet_id, table_id, visit_id, party_size, section_code,
-                        meal_stage, seated_at,
+                        meal_stage, seated_at, stage_updated_at,
                         expected_ready_low_utc, expected_ready_utc, expected_ready_high_utc,
                         service_notes, version
                     ) VALUES (
                         :sid, :oid, :tid, :vid, 4, 'MAIN',
-                        'DESSERT', :seated,
+                        'DESSERT', :seated, :seated,
                         :low, :exp, :high,
                         'Shellfish allergy (demo note)', 1
                     )
@@ -676,6 +753,12 @@ async def seed_demo_data(session: AsyncSession, *, reset: bool = False) -> None:
                 },
             )
 
+        if await session.scalar(text("SELECT to_regclass('public.staff_credentials') IS NOT NULL")):
+            from app.services.staff_auth_service import seed_demo_credentials
+
+            for oid in (BLR01_ID, BLR02_ID, BLR03_ID):
+                await seed_demo_credentials(session, oid)
+
 
 async def main() -> None:
     settings = get_settings()
@@ -687,7 +770,7 @@ async def main() -> None:
     async with AsyncSession(engine) as session:
         await seed_demo_data(session, reset=False)
     await engine.dispose()
-    print("Seeded BLR-01 and BLR-02 demo fixtures idempotently (2027-01-09 19:30 IST).")
+    print("Seeded BLR-01, BLR-02, and BLR-03 demo fixtures idempotently (2027-01-09 19:30 IST).")
 
 
 if __name__ == "__main__":

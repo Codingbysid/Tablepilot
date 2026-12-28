@@ -85,7 +85,7 @@ export function formatIstTime(iso: string): string {
       hour: "2-digit",
       minute: "2-digit",
       hour12: true,
-    }).format(new Date(iso));
+    }).format(new Date(iso)).replace(/\b(AM|PM)\b/g, (part) => part.toLowerCase());
   } catch {
     return iso;
   }

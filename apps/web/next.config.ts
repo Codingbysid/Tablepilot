@@ -4,6 +4,7 @@ const apiProxyTarget = (process.env.API_PROXY_TARGET || "http://localhost:8000")
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   async rewrites() {
     return [
       {

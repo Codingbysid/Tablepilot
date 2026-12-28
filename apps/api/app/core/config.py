@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -79,5 +81,47 @@ class Settings(BaseSettings):
         return bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY.strip())
 
 
-def get_settings() -> Settings:
+_SETTINGS_ENV_KEYS = (
+    "APP_ENV",
+    "DATABASE_URL",
+    "TEST_DATABASE_URL",
+    "PUBLIC_APP_URL",
+    "NEXT_PUBLIC_API_URL",
+    "SESSION_SECRET",
+    "PROVIDER_MODE",
+    "LOG_LEVEL",
+    "DEMO_CLOCK_ENABLED",
+    "GEMINI_API_KEY",
+    "GEMINI_MODEL",
+    "WHATSAPP_MODE",
+    "WHATSAPP_ACCESS_TOKEN",
+    "WHATSAPP_PHONE_NUMBER_ID",
+    "WHATSAPP_VERIFY_TOKEN",
+    "WHATSAPP_APP_SECRET",
+    "AGGREGATOR_WEBHOOK_SECRET_SWIGGY",
+    "AGGREGATOR_WEBHOOK_SECRET_ZOMATO",
+    "AGGREGATOR_WEBHOOK_SECRET_DISTRICT",
+    "RATE_LIMIT_ENABLED",
+    "RATE_LIMIT_PUBLIC_PER_MINUTE",
+    "RATE_LIMIT_AUTH_PER_MINUTE",
+    "RATE_LIMIT_ASSISTANT_PER_MINUTE",
+    "RATE_LIMIT_WEBHOOK_PER_MINUTE",
+)
+
+
+@lru_cache(maxsize=8)
+def _cached_settings(env_key: tuple[str | None, ...]) -> Settings:
+    del env_key
     return Settings()
+
+
+def get_settings() -> Settings:
+    env_key = tuple(os.environ.get(k) for k in _SETTINGS_ENV_KEYS)
+    return _cached_settings(env_key)
+
+
+def clear_settings_cache() -> None:
+    _cached_settings.cache_clear()
+
+
+get_settings.cache_clear = clear_settings_cache  # type: ignore[attr-defined]

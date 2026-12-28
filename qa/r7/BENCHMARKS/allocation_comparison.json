@@ -1,0 +1,9 @@
+{
+  "seed": 7,
+  "parties": 5,
+  "r61_immediately_feasible": 3,
+  "compatible_fifo_ready": 1,
+  "r7_ready_now": 1,
+  "r7_runtime_ms": 0.475,
+  "note": "Fixture comparison only. Not evidence of live-restaurant improvement."
+}

@@ -1,50 +1,88 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Building2, ShieldCheck } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api";
+import { defaultRouteForRole, type MemberOutlet, type StaffRole } from "@/lib/workspaceTypes";
+import { ActionButton } from "@/components/ui/ActionButton";
 
 interface LoginResponse {
   outlet_id: string;
   outlet_code: string;
-  role: "owner" | "manager" | "host" | "server";
+  role: StaffRole;
   display_name: string;
 }
 
 interface MeResponse {
   outlet_id: string;
-  role: "owner" | "manager" | "host" | "server";
+  role: StaffRole;
 }
+
+const FALLBACK_OUTLETS: MemberOutlet[] = [
+  { id: "blr01", code: "BLR-01", slug: "blr-01", name: "Banyan Courtyard (Indiranagar)" },
+  { id: "blr02", code: "BLR-02", slug: "blr-02", name: "Kaveri Veranda (Koramangala)" },
+  { id: "blr03", code: "BLR-03", slug: "blr-03", name: "The Garden Social" },
+];
 
 export default function StaffLoginPage() {
   const router = useRouter();
-  const [outletCode, setOutletCode] = useState<"BLR-01" | "BLR-02">("BLR-01");
-  const [role, setRole] = useState<"owner" | "manager" | "host" | "server">("host");
+  const [outlets, setOutlets] = useState<MemberOutlet[]>(FALLBACK_OUTLETS);
+  const [outletCode, setOutletCode] = useState<string>("BLR-01");
+  const [role, setRole] = useState<StaffRole>("host");
+  const [userId, setUserId] = useState("");
+  const [password, setPassword] = useState("");
+  const [usePassword, setUsePassword] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ demo_features_enabled?: boolean }>("/health")
+      .then((res) => {
+        const enabled = Boolean(res.data.demo_features_enabled);
+        setDemoEnabled(enabled);
+        if (!enabled) setUsePassword(true);
+      })
+      .catch(() => {
+        setDemoEnabled(false);
+        setUsePassword(true);
+      });
+    apiFetch<{ outlets: MemberOutlet[] }>("/auth/demo-outlets")
+      .then((res) => {
+        if (res.data.outlets?.length) {
+          setOutlets(res.data.outlets);
+        }
+      })
+      .catch(() => {
+        // Keep fallback options if endpoint unavailable
+      });
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await apiFetch<LoginResponse>("/auth/demo-login", {
-        method: "POST",
-        body: JSON.stringify({ outlet_code: outletCode, role }),
-      });
+      const res = usePassword
+        ? await apiFetch<LoginResponse>("/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ outlet_code: outletCode, user_id: userId, password }),
+          })
+        : await apiFetch<LoginResponse>("/auth/demo-login", {
+            method: "POST",
+            body: JSON.stringify({ outlet_code: outletCode, role }),
+          });
       const me = await apiFetch<MeResponse>("/auth/me");
-      if (me.data.outlet_id !== res.data.outlet_id || me.data.role !== role) {
-        throw new ApiError(401, "SESSION_NOT_ESTABLISHED", "Sign-in succeeded but the staff session was not stored.");
+      if (me.data.outlet_id !== res.data.outlet_id || (!usePassword && me.data.role !== role)) {
+        throw new ApiError(
+          401,
+          "SESSION_NOT_ESTABLISHED",
+          "Sign-in succeeded but the staff session could not be verified."
+        );
       }
-      const oid = me.data.outlet_id;
-      if (me.data.role === "server") {
-        router.push(`/staff/${oid}/server`);
-      } else if (me.data.role === "owner") {
-        router.push(`/staff/${oid}/owner`);
-      } else {
-        router.push(`/staff/${oid}/floor`);
-      }
+      router.push(defaultRouteForRole(me.data.role, me.data.outlet_id));
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Sign-in failed.");
     } finally {
@@ -53,71 +91,140 @@ export default function StaffLoginPage() {
   };
 
   return (
-    <main className="mx-auto max-w-md px-4 py-10">
-      <Link href="/" className="text-xs font-medium text-brand-700 hover:underline">
-        ← Home
-      </Link>
-      <div className="mt-4 rounded-xl border border-stone-200 bg-white p-6 shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
-          Non-Production Demo Auth Only
-        </p>
-        <h1 className="mt-1 text-2xl font-bold text-stone-900">Team Sign-In</h1>
-        <p className="mt-1 text-xs text-stone-600">
-          Choose an outlet and role. Disabled automatically when APP_ENV=production.
-        </p>
-
-        {errorMsg && (
-          <div
-            role="alert"
-            className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"
-          >
-            {errorMsg}
+    <main className="flex min-h-screen items-center justify-center bg-tp-bg px-4 py-10">
+      <div className="w-full max-w-md space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-tp-sidebar text-xs font-bold text-white">
+              TP
+            </span>
+            <div>
+              <p className="text-sm font-bold text-tp-ink">TablePilot AI</p>
+              <p className="text-[11px] text-tp-muted">Restaurant Operations</p>
+            </div>
           </div>
-        )}
+          <Link href="/" className="text-xs font-medium text-brand-700 hover:underline">
+            Guest booking
+          </Link>
+        </div>
 
-        <form onSubmit={handleLogin} className="mt-5 space-y-4">
-          <div>
-            <label htmlFor="outlet-code" className="block text-sm font-medium text-stone-800">
-              Outlet
-            </label>
-            <select
-              id="outlet-code"
-              value={outletCode}
-              onChange={(e) => setOutletCode(e.target.value as "BLR-01" | "BLR-02")}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 bg-white px-3 text-sm"
+        <div className="rounded-panel border border-tp-border bg-white p-6 shadow-panel">
+          {demoEnabled && !usePassword && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Demo workspace sign-in</span>
+            </div>
+          )}
+          <h1 className="mt-3 text-xl font-bold text-tp-ink">Team Sign-In</h1>
+          <p className="mt-1 text-xs text-tp-muted">
+            Select your restaurant outlet and staff role to open your shift workspace.
+          </p>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900"
             >
-              <option value="BLR-01">BLR-01 · Banyan Courtyard (Indiranagar)</option>
-              <option value="BLR-02">BLR-02 · Kaveri Veranda (Koramangala)</option>
-            </select>
-          </div>
+              {errorMsg}
+            </div>
+          )}
 
-          <div>
-            <label htmlFor="staff-role" className="block text-sm font-medium text-stone-800">
-              Role
-            </label>
-            <select
-              id="staff-role"
-              value={role}
-              onChange={(e) =>
-                setRole(e.target.value as "owner" | "manager" | "host" | "server")
-              }
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 bg-white px-3 text-sm"
+          <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="outlet-code" className="block text-xs font-semibold text-tp-ink">
+                Outlet
+              </label>
+              <div className="relative mt-1">
+                <Building2
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted"
+                  aria-hidden="true"
+                />
+                <select
+                  id="outlet-code"
+                  value={outletCode}
+                  onChange={(e) => setOutletCode(e.target.value)}
+                  className="min-h-[44px] w-full rounded-lg border border-tp-border bg-white pl-9 pr-3 text-sm text-tp-ink"
+                >
+                  {outlets.map((o) => (
+                    <option key={o.code} value={o.code}>
+                      {o.code} · {o.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {demoEnabled && (
+              <label className="flex items-center gap-2 text-xs text-tp-ink">
+                <input
+                  type="checkbox"
+                  checked={usePassword}
+                  onChange={(e) => setUsePassword(e.target.checked)}
+                />
+                Sign in with staff ID and password
+              </label>
+            )}
+
+            {usePassword ? (
+              <>
+                <div>
+                  <label htmlFor="staff-user" className="block text-xs font-semibold text-tp-ink">
+                    Staff ID
+                  </label>
+                  <input
+                    id="staff-user"
+                    value={userId}
+                    onChange={(e) => setUserId(e.target.value)}
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border px-3 text-sm"
+                    autoComplete="username"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="staff-password" className="block text-xs font-semibold text-tp-ink">
+                    Password
+                  </label>
+                  <input
+                    id="staff-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border px-3 text-sm"
+                    autoComplete="current-password"
+                  />
+                </div>
+              </>
+            ) : (
+            <div>
+              <label htmlFor="staff-role" className="block text-xs font-semibold text-tp-ink">
+                Role
+              </label>
+              <select
+                id="staff-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value as StaffRole)}
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-white px-3 text-sm text-tp-ink"
+              >
+                <option value="host">Host — Live floor, arrivals, waitlist &amp; seating</option>
+                <option value="server">Server — Assigned section &amp; table service</option>
+                <option value="cleaner">Cleaning Staff — Table turnover &amp; cleaning tasks</option>
+                <option value="manager">Manager — Floor layout, staff &amp; operations</option>
+                <option value="captain">Captain — Floor, queue &amp; service coordination</option>
+                <option value="owner">Owner — Analytics, billing &amp; outlet oversight</option>
+              </select>
+            </div>
+            )}
+
+            <ActionButton
+              type="submit"
+              variant="primary"
+              size="touch"
+              loading={loading}
+              className="w-full"
             >
-              <option value="host">Host — Floor, waitlist, check-in, seating</option>
-              <option value="server">Server — Assigned section &amp; meal stages</option>
-              <option value="manager">Manager — Floor editor, closures, operations</option>
-              <option value="owner">Owner — Reports, bills, forecast, staffing</option>
-            </select>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="min-h-[44px] w-full rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
-          >
-            {loading ? "Signing in..." : `Sign in as ${role} (${outletCode})`}
-          </button>
-        </form>
+              {usePassword ? `Sign in (${outletCode})` : `Sign in as ${role} (${outletCode})`}
+            </ActionButton>
+          </form>
+        </div>
       </div>
     </main>
   );

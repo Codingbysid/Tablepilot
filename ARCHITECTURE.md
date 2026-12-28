@@ -1,11 +1,13 @@
 # TablePilot AI · Architecture and engineering contracts
 
-**Draft 0.1 · Proposed system · 26 December 2026**  
+**Draft 0.1 · Proposed system · 26 December 2026 · R7 migration head `009_r7_restaurant_intelligence`**  
 Read the [PRD](PRD.md) for policy and [README](README.md) for implementation order. This design prioritizes one correctness property. Every channel must consult the same committed outlet inventory before making a promise.
 
 ## 1. System boundaries
 
 Use a modular monolith, one shared relational database and a background worker from the same codebase. Keep the pilot runnable locally. Separate tenants logically. Start with managed infrastructure only when deploying.
+
+R7 keeps that architecture. Operational wait and seating decisions are computed by `operational_decisions` / `decision_service` and reused by floor, waitlist, walk-in preview and recommendations. Forecast buckets carry current occupancy forward. Staff password credentials, invitations and onboarding progress live in migration `009`. SSE remains database-backed with LISTEN/NOTIFY; Redis was not added.
 
 ```mermaid
 flowchart TD

@@ -29,10 +29,16 @@ test.describe("M3 Owner Dashboard & A10 Accessibility Checks", () => {
     await page.getByRole("button", { name: /Sign in/i }).click();
     await page.waitForURL(`**/staff/${BLR01_ID}/owner`);
 
-    await expect(page.getByRole("heading", { name: /Banyan Courtyard/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Analytics & Operations/i })).toBeVisible();
+    await expect(page.getByTestId("outlet-switcher")).toHaveValue(BLR01_ID);
     await expect(page.getByText(/Bill coverage/i)).toBeVisible();
 
     await page.getByRole("tab", { name: /Bill Reconciliation/i }).click();
+    await page
+      .getByLabel("CSV bill import text")
+      .fill(
+        "outlet_code,visit_ref,source,bill_id,revision,net_paise,refund_paise,finalized\nBLR-01,BLR01-V-T3,pos,BILL-101,1,100000,0,true"
+      );
     await page.getByRole("button", { name: "Preview CSV" }).click();
     await expect(page.getByText(/PREVIEW:/i)).toBeVisible();
 
@@ -40,7 +46,7 @@ test.describe("M3 Owner Dashboard & A10 Accessibility Checks", () => {
     await expect(page.getByText(/90-Minute Demand Baseline/i)).toBeVisible();
 
     await page.getByRole("tab", { name: /Workload & Staffing/i }).click();
-    await page.getByRole("button", { name: "Accept Recommendation" }).click();
+    await page.getByRole("button", { name: "Record planning decision" }).click();
     await expect(page.getByText(/Staffing decision logged: ACCEPTED/i)).toBeVisible();
   });
 });

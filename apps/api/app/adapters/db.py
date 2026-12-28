@@ -40,6 +40,11 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 async def dispose_engine() -> None:
     global _engine, _session_factory
+    from app.adapters.sse import close_notify_pool
+    from app.worker.runner import cancel_pending_recomputes
+
+    await cancel_pending_recomputes()
+    await close_notify_pool()
     if _engine is not None:
         await _engine.dispose()
         _engine = None
@@ -53,14 +58,23 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def set_tenant_context(session: AsyncSession, outlet_id: UUID | str) -> None:
-    """Apply transaction-local non-superuser role and RLS outlet_id context."""
+    """Apply transaction-local non-superuser role and RLS outlet_id context in one round trip."""
     oid = str(UUID(str(outlet_id)))
-    await session.execute(text("SET LOCAL ROLE tablepilot_runtime"))
-    await session.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
-    await session.execute(text("SELECT set_config('app.current_outlet_id', :oid, true)"), {"oid": oid})
+    await session.execute(
+        text(
+            "SELECT set_config('role', 'tablepilot_runtime', true), "
+            "set_config('app.bypass_rls', 'off', true), "
+            "set_config('app.current_outlet_id', :oid, true)"
+        ),
+        {"oid": oid},
+    )
 
 
 async def set_system_bypass(session: AsyncSession) -> None:
-    """Enable transaction-local RLS bypass for system lookups (slug, auth, seed)."""
-    await session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
-    await session.execute(text("SELECT set_config('app.current_outlet_id', '', true)"))
+    """Enable transaction-local RLS bypass for system lookups (slug, auth, seed) in one round trip."""
+    await session.execute(
+        text(
+            "SELECT set_config('app.bypass_rls', 'on', true), "
+            "set_config('app.current_outlet_id', '', true)"
+        )
+    )

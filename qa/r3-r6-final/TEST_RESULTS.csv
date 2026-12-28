@@ -1,0 +1,25 @@
+category,suite,test_name,status,duration_or_metric,notes
+static_backend,ruff,apps/api ruff check .,PASS,0 errors,official Makefile path
+static_backend,mypy,apps/api mypy app,PASS,53 source files,0 issues
+static_frontend,eslint,apps/web npm run lint --max-warnings=0,PASS,0 warnings,after permission UI fixes
+static_frontend,tsc,apps/web npm run typecheck,PASS,0 errors,after permission UI fixes
+build_frontend,next build,Next.js 15.5.31 production build,PASS,compiled successfully,editor=23.9kB floor=15.6kB
+migration,alembic,fresh DB upgrade 001-008,PASS,008_r6_server_workspace,GiST claims_outlet_id_table_id_window_utc_excl present
+migration,alembic,tablepilot current,PASS,008_r6_server_workspace,dev DB
+migration,alembic,tablepilot_test current,PASS,008_r6_server_workspace,test DB
+seed,seed_demo,double-run after reset,PASS,2 runs,BLR-01/02/03 published floors only
+recovery,pg_dump/pg_restore,tablepilot -> tablepilot_recovery_test,PASS,164471 bytes,0 overlapping claims; GiST intact
+load,tests/load/load_test.py,20 reads/s + 5 writes/s for 15s,PASS,300 reads / 75 writes / 0 errors,read p95=526.7ms write p95=641.63ms capacity_409=59
+worker,app.worker --once,local demo DB,PASS,3 outlets recomputed,expired=0 outbox=0
+pytest,full suite,apps/api pytest -v,PASS,55/55 in 69.89s,includes auth concurrency tenant R6 simulation
+pytest,test_r1_r6_integration_audit.py,BLR-03 dinner 18:00-23:00,PASS,rev=56 events=56,0 overlaps 0 dup sessions 0 stale claims 0 RLS leaks
+pytest,test_r6_server_workspace.py,R6 lifecycle cleaner login default server,PASS,included in 55,cleaner rank and BLR-01/02 cleaner login
+playwright,m3_operations_and_a10.spec.ts,guest 360px + owner dashboard,PASS,2/2,final suite 11/11
+playwright,m5_aggregators.spec.ts,District conflict banner,PASS,1/1,final suite 11/11
+playwright,r1_r6_final_audit.spec.ts,12 screenshots + mobile overflow + recovery,PASS,1/1,final suite 11/11
+playwright,r3_workspace.spec.ts,role nav 40 tables 401/503,PASS,2/2,final suite 11/11
+playwright,r4_operations.spec.ts,walk-in waitlist timeline,PASS,1/1,final suite 11/11
+playwright,r5_floor_builder.spec.ts,builder undo combo 100-table perf,PASS,1/1,avg 0.06ms max 0.2ms after draft reset
+playwright,r6_server_workspace.spec.ts,server mobile coordination,PASS,1/1,stage update 133ms
+playwright,reference_demo.spec.ts,Branch 1 offer/ack and Branch 2 isolation,PASS,2/2,guest acknowledge visible
+browser,manual,BLR-03 host walkthrough and 403 routes,PASS,local Chromium,homepage waitlist join/leave search filters Ask TablePilot

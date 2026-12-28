@@ -63,6 +63,48 @@ export default function HomePage() {
               Open QR waitlist →
             </span>
           </Link>
+
+          <Link
+            href="/book/blr-03"
+            className="flex min-h-[112px] flex-col justify-between rounded-xl border border-stone-200 bg-white p-5 shadow-sm transition hover:border-brand-600"
+          >
+            <div>
+              <span className="inline-block rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-medium text-brand-800">
+                BLR-03 · Reservations
+              </span>
+              <h3 className="mt-2 text-base font-semibold text-stone-900">
+                Book The Garden Social
+              </h3>
+              <p className="mt-1 text-xs text-stone-600">
+                40-table, 150-seat dinner service with live availability across Main,
+                Rooftop, Outdoor Garden, and Private Dining.
+              </p>
+            </div>
+            <span className="mt-3 text-xs font-semibold text-brand-700">
+              Open BLR-03 booking →
+            </span>
+          </Link>
+
+          <Link
+            href="/queue/blr-03"
+            className="flex min-h-[112px] flex-col justify-between rounded-xl border border-stone-200 bg-white p-5 shadow-sm transition hover:border-brand-600"
+          >
+            <div>
+              <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+                BLR-03 · QR Waitlist
+              </span>
+              <h3 className="mt-2 text-base font-semibold text-stone-900">
+                Join Garden Social Waitlist
+              </h3>
+              <p className="mt-1 text-xs text-stone-600">
+                Guest wait ranges, ready-offer acknowledgement, and private status for
+                the 40-table restaurant.
+              </p>
+            </div>
+            <span className="mt-3 text-xs font-semibold text-brand-700">
+              Open BLR-03 waitlist →
+            </span>
+          </Link>
         </div>
       </section>
 
@@ -80,8 +122,8 @@ export default function HomePage() {
                 Demo Staff Sign-In
               </h3>
               <p className="mt-1 text-xs text-stone-600">
-                Switch between BLR-01 (Indiranagar) and isolated BLR-02 (Koramangala)
-                as Host, Server, Manager, or Owner.
+                Switch between BLR-01, isolated BLR-02, and BLR-03 The Garden Social
+                as Host, Server, Cleaner, Manager, or Owner.
               </p>
             </div>
             <span className="mt-3 text-xs font-semibold text-brand-700">

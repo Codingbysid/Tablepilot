@@ -15,10 +15,12 @@ GUEST_COOKIE_NAME = "tp_guest_session"
 
 ROLE_RANK: dict[str, int] = {
     "guest": 0,
-    "server": 1,
-    "host": 2,
-    "manager": 3,
-    "owner": 4,
+    "cleaner": 1,
+    "server": 2,
+    "captain": 3,
+    "host": 3,
+    "manager": 4,
+    "owner": 5,
 }
 
 

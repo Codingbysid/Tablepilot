@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -14,6 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db import set_tenant_context
 from app.core.clock import effective_now_utc, format_local_iso
 from app.core.errors import AppError
+from app.domain.forecast_engine import (
+    OccupancyState,
+    build_horizon_buckets,
+    choose_forecast_mode,
+    duration_estimates,
+    remaining_dining_minutes,
+)
 from app.domain.forecasting import (
     SectionStaffState,
     compute_staffing_recommendations,
@@ -583,12 +590,12 @@ async def get_demand_and_staffing_forecast(
                 await session.execute(
                     text(
                         """
-                        SELECT s.code, s.name, s.min_coverage, COALESCE(SUM(t.seats), 0) AS seats
+                        SELECT s.code, s.name, s.min_coverage, s.unavailable, COALESCE(SUM(t.seats), 0) AS seats
                         FROM sections s
                         LEFT JOIN tables t ON t.outlet_id = s.outlet_id AND t.section_id = s.id AND t.active = true
                         WHERE s.outlet_id = :oid AND s.floor_version_id = :fid
-                        GROUP BY s.code, s.name, s.min_coverage, s.sort_order
-                        ORDER BY s.sort_order, s.code
+                        GROUP BY s.code, s.name, s.min_coverage, s.unavailable
+                        ORDER BY s.code
                         """
                     ),
                     {"oid": outlet_id, "fid": floor["id"]},
@@ -651,11 +658,13 @@ async def get_demand_and_staffing_forecast(
             )
         ).mappings().all()
 
-        # Build 6 x 15-minute buckets for next 90 minutes
+        # Build 6 x 15-minute buckets for next 90 minutes, carrying occupancy forward.
         buckets: list[dict[str, Any]] = []
         mode_overall = "booked-only"
         obs_count = len(hist_dates_rows)
-        for i in range(6):
+        booked_by_bucket: list[int] = []
+        walkin_by_bucket: list[float] = []
+        for i in range(12):
             b_start = now_utc + timedelta(minutes=i * 15)
             b_end = b_start + timedelta(minutes=15)
             booked_covers = sum(
@@ -667,61 +676,255 @@ async def get_demand_and_staffing_forecast(
             for sc in cap_by_section:
                 med, mode, _ = compute_walkin_baseline(hist_walkin_totals[sc])
                 if med is not None:
-                    # Spread historical shift walk-ins evenly across 20 15-min dinner buckets
+                    # Historical shift median remains the cold-start walk-in baseline.
+                    # Occupancy is carried separately so seated covers are not reset each bucket.
                     est_walkins += round(med / 20.0, 2)
                     mode_overall = mode
-            total_cap = sum(cap_by_section.values())
-            pred_demand = round(booked_covers + est_walkins, 2)
-            proj_seated = min(pred_demand, float(total_cap))
-            unmet = round(max(0.0, pred_demand - float(total_cap)), 2)
+            booked_by_bucket.append(booked_covers)
+            walkin_by_bucket.append(est_walkins)
+
+        live_occ = (
+            await session.execute(
+                text(
+                    """
+                    SELECT ts.visit_id, ts.section_code, ts.meal_stage, ts.departed_at,
+                           ts.seated_at, ts.expected_ready_utc, v.party_size
+                    FROM table_sessions ts
+                    LEFT JOIN visits v ON v.outlet_id = ts.outlet_id AND v.id = ts.visit_id
+                    WHERE ts.outlet_id = :oid AND ts.reset_at IS NULL
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().all()
+        seen_occ: set[str] = set()
+        occupied_covers = 0
+        occupied_tables = 0
+        cleaning_tables = 0
+        active_visit_starts: list[tuple[int, datetime | None, datetime | None]] = []
+        section_occupied_covers: dict[str, int] = {code: 0 for code in cap_by_section}
+        section_seen: dict[str, set[str]] = {code: set() for code in cap_by_section}
+        for sr in live_occ:
+            if sr["meal_stage"] == "CLEANING" or sr["departed_at"] is not None:
+                cleaning_tables += 1
+                continue
+            occupied_tables += 1
+            vkey = str(sr["visit_id"] or "")
+            section_code = str(sr["section_code"] or "")
+            if vkey and vkey in seen_occ:
+                continue
+            if vkey:
+                seen_occ.add(vkey)
+            covers = int(sr["party_size"] or 0)
+            occupied_covers += covers
+            if section_code in section_occupied_covers and (not vkey or vkey not in section_seen[section_code]):
+                if vkey:
+                    section_seen[section_code].add(vkey)
+                section_occupied_covers[section_code] += covers
+            active_visit_starts.append((covers, sr["seated_at"], sr.get("expected_ready_utc")))
+
+        # Sample turn durations ONLY from completed visits (never open-session elapsed times).
+        completed_dur_rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT EXTRACT(EPOCH FROM (departed_at - seated_at)) / 60.0 AS minutes
+                    FROM visits
+                    WHERE outlet_id = :oid
+                      AND seated_at IS NOT NULL
+                      AND departed_at IS NOT NULL
+                      AND departed_at > seated_at
+                    ORDER BY departed_at DESC
+                    LIMIT 200
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).scalars().all()
+        duration_samples = [max(1, int(round(float(m)))) for m in completed_dur_rows if m is not None]
+
+        closed_tables = int(
+            await session.scalar(
+                text(
+                    """
+                    SELECT COUNT(DISTINCT table_id) FROM closures
+                    WHERE outlet_id = :oid AND active = true
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            or 0
+        )
+        total_tables = sum(1 for _ in cap_by_section) and int(
+            await session.scalar(
+                text(
+                    """
+                    SELECT COUNT(*) FROM tables t
+                    JOIN floor_versions f ON f.outlet_id = t.outlet_id AND f.id = t.floor_version_id
+                    WHERE t.outlet_id = :oid AND f.status = 'PUBLISHED' AND t.active = true
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+            or 0
+        )
+        total_cap = sum(cap_by_section.values())
+        duration = duration_estimates(duration_samples, policy_dining=75)
+        median_dining = int(duration["median_minutes"])
+        raw_departures = [0] * 12
+        for covers, seated_at, expected_ready_utc in active_visit_starts:
+            if expected_ready_utc is not None:
+                rem = max(0, int((expected_ready_utc.astimezone(UTC) - now_utc).total_seconds() // 60))
+            elif seated_at is not None:
+                elapsed = int((now_utc - seated_at.astimezone(UTC)).total_seconds() // 60)
+                rem = remaining_dining_minutes(elapsed_minutes=elapsed, expected_total=median_dining)
+            else:
+                rem = median_dining
+            # Conservative: keep currently seated covers in bucket 0; earliest projected departure is bucket 1.
+            bucket_idx = max(1, rem // 15)
+            if 0 <= bucket_idx < 12:
+                raw_departures[bucket_idx] += covers
+        expected_departures: list[int] = []
+        remaining_occ = occupied_covers
+        for raw_dep in raw_departures:
+            dep = min(remaining_occ, raw_dep)
+            expected_departures.append(dep)
+            remaining_occ -= dep
+        occupancy = OccupancyState(
+            occupied_covers=occupied_covers,
+            occupied_tables=occupied_tables,
+            cleaning_tables=cleaning_tables,
+            closed_tables=closed_tables,
+            available_tables=max(0, total_tables - occupied_tables - cleaning_tables - closed_tables),
+            available_seats=max(0, total_cap - occupied_covers),
+            total_tables=total_tables,
+            total_seats=total_cap,
+        )
+        carried = build_horizon_buckets(
+            now_utc=now_utc,
+            horizon_minutes=180,
+            interval_minutes=15,
+            booked_by_bucket=booked_by_bucket,
+            walkin_by_bucket=walkin_by_bucket,
+            occupancy=occupancy,
+            expected_departures_by_bucket=expected_departures,
+            dining_minutes=int(duration["median_minutes"]),
+            reset_minutes=10,
+        )
+        for i, bucket in enumerate(carried):
+            b_start = now_utc + timedelta(minutes=i * 15)
             buckets.append(
                 {
-                    "bucket_start_utc": b_start.isoformat(),
+                    **bucket,
                     "local_label": format_local_iso(b_start, tz_name)[11:16],
-                    "booked_covers": booked_covers,
-                    "expected_walkin_covers": round(est_walkins, 2),
-                    "predicted_demand": pred_demand,
-                    "projected_seated_covers": proj_seated,
-                    "unmet_demand": unmet,
-                    "capacity": total_cap,
+                    "predicted_demand": round(
+                        bucket["booked_covers"] + bucket["expected_walkin_covers"], 2
+                    ),
                 }
             )
+        forecast_mode = choose_forecast_mode(
+            historical_observations=obs_count, has_intraday_history=False
+        )
 
-        # Compute current workload points per section from active sessions + arriving bookings
+        # Compute current workload points per section from active sessions + actual allocated bookings
+        # (section-order independent; combined-table visits counted once!)
         stage_point_map = {
             "NEWLY_SEATED": int(wp.get("newly_seated", 3)),
+            "MENU_PROVIDED": int(wp.get("ordering", 2)),
             "ORDERING": int(wp.get("ordering", 2)),
+            "ORDER_TAKEN": int(wp.get("ordering", 2)),
+            "STARTERS_SERVED": int(wp.get("dining", 1)),
             "DINING": int(wp.get("dining", 1)),
+            "MAIN_SERVED": int(wp.get("dining", 1)),
             "DESSERT": int(wp.get("finishing", 1)),
-            "PAYMENT": int(wp.get("finishing", 1)),
+            "DESSERT_SERVED": int(wp.get("finishing", 1)),
+            "BILL_REQUESTED": int(wp.get("ordering", 2)),
+            "PAYMENT": int(wp.get("ordering", 2)),
+            "PAYMENT_COMPLETED": int(wp.get("ordering", 2)),
             "FINISHING": int(wp.get("finishing", 1)),
             "CLEANING": int(wp.get("resetting", 1)),
         }
         load_by_section: dict[str, int] = {s["code"]: 0 for s in sections}
         live_sess = (
             await session.execute(
-                text("SELECT section_code, meal_stage FROM table_sessions WHERE outlet_id = :oid AND reset_at IS NULL"),
+                text(
+                    """
+                    SELECT id, visit_id, section_code, meal_stage, departed_at
+                    FROM table_sessions
+                    WHERE outlet_id = :oid AND reset_at IS NULL
+                    ORDER BY section_code, id
+                    """
+                ),
                 {"oid": outlet_id},
             )
         ).mappings().all()
+        seen_visits: set[str] = set()
         for sr in live_sess:
             sc = sr["section_code"]
-            if sc in load_by_section:
-                load_by_section[sc] += stage_point_map.get(sr["meal_stage"], 1)
+            if sc not in load_by_section:
+                continue
+            if sr["meal_stage"] == "CLEANING" or sr["departed_at"] is not None:
+                load_by_section[sc] += stage_point_map["CLEANING"]
+                continue
+            vkey = str(sr["visit_id"] or sr["id"])
+            if vkey in seen_visits:
+                continue
+            seen_visits.add(vkey)
+            load_by_section[sc] += stage_point_map.get(sr["meal_stage"], 1)
 
-        # Add arriving booking points within next 30m to primary section
-        if sections:
-            first_sec = sections[0]["code"]
-            for b in upcoming_bookings:
-                if now_utc <= b["scheduled_start_utc"].astimezone(UTC) < now_utc + timedelta(minutes=30):
-                    load_by_section[first_sec] += int(wp.get("arriving", 3))
+        # Attribute upcoming confirmed/checked-in bookings (next 30m) using REAL active claims
+        unassigned_future_demand = 0
+        if floor is not None:
+            alloc_rows = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT b.id,
+                               (
+                                   SELECT s.code
+                                   FROM claims c
+                                   JOIN tables t ON t.outlet_id = c.outlet_id
+                                       AND t.floor_version_id = :fid
+                                       AND t.physical_table_id = c.table_id
+                                   JOIN sections s ON s.outlet_id = t.outlet_id AND s.id = t.section_id
+                                   WHERE c.outlet_id = b.outlet_id
+                                     AND c.owner_type = 'BOOKING'
+                                     AND c.owner_id = b.id
+                                     AND c.active = true
+                                   ORDER BY s.code, t.label
+                                   LIMIT 1
+                               ) AS primary_section
+                        FROM bookings b
+                        WHERE b.outlet_id = :oid
+                          AND b.service_date = :sdate
+                          AND b.status IN ('CONFIRMED', 'CHECKED_IN')
+                          AND b.scheduled_start_utc >= :wstart
+                          AND b.scheduled_start_utc < :wend
+                        ORDER BY b.id
+                        """
+                    ),
+                    {
+                        "oid": outlet_id,
+                        "fid": floor["id"],
+                        "sdate": target_date,
+                        "wstart": now_utc,
+                        "wend": now_utc + timedelta(minutes=30),
+                    },
+                )
+            ).mappings().all()
+            for ar in alloc_rows:
+                psec = ar["primary_section"]
+                if psec and psec in load_by_section:
+                    load_by_section[psec] += int(wp.get("arriving", 3))
+                else:
+                    unassigned_future_demand += 1
 
-        # Load roster
+        # Load roster (only active on-shift server/captain staff)
         roster_rows = (
             await session.execute(
                 text(
                     """
-                    SELECT section_code, eligible_donor
+                    SELECT section_code, eligible_donor, role, status, reassigned_from_section
                     FROM roster
                     WHERE outlet_id = :oid AND service_date = :sdate AND active = true
                     """
@@ -733,10 +936,19 @@ async def get_demand_and_staffing_forecast(
         donors_by_sec: dict[str, int] = {s["code"]: 0 for s in sections}
         for rr in roster_rows:
             sc = rr["section_code"]
-            if sc in assigned_by_sec:
-                assigned_by_sec[sc] += 1
-                if rr["eligible_donor"]:
-                    donors_by_sec[sc] += 1
+            if sc not in assigned_by_sec:
+                continue
+            if str(rr.get("role") or "server") not in {"server", "captain"}:
+                continue
+            if str(rr.get("status") or "ON_SHIFT") not in {"ON_SHIFT", "TEMPORARY_SUPPORT"}:
+                continue
+            assigned_by_sec[sc] += 1
+            if (
+                rr["eligible_donor"]
+                and not rr.get("reassigned_from_section")
+                and str(rr.get("status") or "ON_SHIFT") == "ON_SHIFT"
+            ):
+                donors_by_sec[sc] += 1
 
         staff_states = [
             SectionStaffState(
@@ -745,10 +957,12 @@ async def get_demand_and_staffing_forecast(
                 assigned_servers=assigned_by_sec.get(s["code"], 0),
                 eligible_donors=donors_by_sec.get(s["code"], 0),
                 min_coverage=int(s["min_coverage"]),
+                active=not bool(s.get("unavailable")),
             )
             for s in sections
         ]
         staffing = compute_staffing_recommendations(staff_states, points_per_server=pts_per_server)
+        staffing["unassigned_future_demand"] = unassigned_future_demand
 
         # Recent staffing decisions
         dec_rows = (
@@ -770,8 +984,69 @@ async def get_demand_and_staffing_forecast(
         "service_date": target_date.isoformat(),
         "as_of_utc": now_utc.isoformat(),
         "mode": mode_overall,
+        "forecast_mode": forecast_mode,
+        "confidence": "LOW" if forecast_mode in {"BOOKED_ONLY", "POLICY_BASELINE"} else "MEDIUM",
+        "duration_model": duration,
+        "current_occupancy": {
+            "occupied_covers": occupied_covers,
+            "occupied_tables": occupied_tables,
+            "cleaning_tables": cleaning_tables,
+            "closed_tables": closed_tables,
+            "available_tables": occupancy.available_tables,
+        },
         "historical_observations": obs_count,
-        "buckets_90m": buckets,
+        "buckets_90m": buckets[:6],
+        "buckets_180m": buckets,
+        "horizons": {
+            "30": buckets[:2],
+            "60": buckets[:4],
+            "90": buckets[:6],
+            "180": buckets[:12],
+        },
+        "heatmap": {
+            "interval_minutes": 15,
+            "rows": [
+                {
+                    "section_code": s["code"],
+                    "capacity": cap_by_section.get(s["code"], 0),
+                    "cells": [
+                        {
+                            "local_label": b["local_label"],
+                            "projected_occupied_covers": (
+                                round(
+                                    section_occupied_covers.get(s["code"], 0)
+                                    * (b["occupied_covers"] / occupied_covers),
+                                    2,
+                                )
+                                if occupied_covers
+                                else 0
+                            ),
+                            "expected_arrivals": b["expected_arrivals"],
+                            "available_tables": b["available_physical_tables"],
+                            "utilisation": round(
+                                (
+                                    (
+                                        section_occupied_covers.get(s["code"], 0)
+                                        * (b["occupied_covers"] / occupied_covers)
+                                    )
+                                    / cap_by_section.get(s["code"], 1)
+                                )
+                                if occupied_covers and cap_by_section.get(s["code"])
+                                else 0,
+                                3,
+                            ),
+                            "actual_occupied_covers": section_occupied_covers.get(s["code"], 0),
+                            "confidence": "LOW"
+                            if forecast_mode in {"BOOKED_ONLY", "POLICY_BASELINE"}
+                            else "MEDIUM",
+                        }
+                        for b in buckets[:12]
+                    ],
+                }
+                for s in sections
+            ],
+            "actual_occupied_covers": occupied_covers,
+        },
         "next_shift_preview": {
             "service_date": (target_date + timedelta(days=1)).isoformat(),
             "mode": mode_overall,

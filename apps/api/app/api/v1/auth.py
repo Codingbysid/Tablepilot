@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_db, set_system_bypass, set_tenant_context
-from app.api.v1.schemas import DemoLoginRequest, GuestExchangeRequest
+from app.api.v1.schemas import DemoLoginRequest, GuestExchangeRequest, StaffPasswordLoginRequest
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import rate_limit_dependency
@@ -18,6 +18,7 @@ from app.core.security import (
     verify_session,
 )
 from app.services.booking_service import resolve_guest_grant
+from app.services.staff_auth_service import authenticate_staff_password
 from app.services.tx import Actor
 
 router = APIRouter(tags=["auth"])
@@ -66,6 +67,7 @@ def get_optional_staff_actor(request: Request) -> Actor | None:
         role=str(data["role"]),
         outlet_id=UUID(str(data["outlet_id"])),
         section_scope=data.get("section_scope"),
+        session_version=int(data["session_version"]) if data.get("session_version") is not None else None,
     )
 
 
@@ -140,20 +142,35 @@ async def demo_login(
         if outlet is None:
             raise AppError(404, "OUTLET_NOT_FOUND", "Outlet not found.")
 
-        membership = (
-            await db.execute(
-                text(
-                    """
-                    SELECT user_id, display_name, role, section_scope
-                    FROM memberships
-                    WHERE outlet_id = :oid AND role = :role AND active = true
-                    ORDER BY created_at
-                    LIMIT 1
-                    """
-                ),
-                {"oid": outlet["id"], "role": body.role},
-            )
-        ).mappings().first()
+        if body.user_id:
+            membership = (
+                await db.execute(
+                    text(
+                        """
+                        SELECT user_id, display_name, role, section_scope
+                        FROM memberships
+                        WHERE outlet_id = :oid AND user_id = :uid AND role = :role AND active = true
+                        LIMIT 1
+                        """
+                    ),
+                    {"oid": outlet["id"], "uid": body.user_id, "role": body.role},
+                )
+            ).mappings().first()
+        else:
+            membership = (
+                await db.execute(
+                    text(
+                        """
+                        SELECT user_id, display_name, role, section_scope
+                        FROM memberships
+                        WHERE outlet_id = :oid AND role = :role AND active = true
+                        ORDER BY created_at, user_id
+                        LIMIT 1
+                        """
+                    ),
+                    {"oid": outlet["id"], "role": body.role},
+                )
+            ).mappings().first()
         if membership is None:
             raise AppError(404, "MEMBERSHIP_NOT_FOUND", "No seeded staff account for this role.")
 
@@ -182,6 +199,46 @@ async def demo_login(
     }
 
 
+@router.post("/auth/login", dependencies=[Depends(_auth_rl)])
+async def staff_password_login(
+    body: StaffPasswordLoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    async with db.begin():
+        membership = await authenticate_staff_password(
+            db,
+            outlet_code=body.outlet_code,
+            user_id=body.user_id,
+            password=body.password,
+        )
+    if membership.get("__invalid_credentials__"):
+        raise AppError(401, "INVALID_CREDENTIALS", "Staff sign-in failed.")
+    payload = {
+        "kind": "staff",
+        "user_id": membership["user_id"],
+        "role": membership["role"],
+        "outlet_id": str(membership["outlet_id"]),
+        "outlet_code": membership["outlet_code"],
+        "outlet_slug": membership["outlet_slug"],
+        "section_scope": membership["section_scope"],
+        "session_version": membership["session_version"],
+    }
+    signed = sign_session(payload)
+    _set_cookie(response, STAFF_COOKIE_NAME, signed)
+    return {
+        "user_id": membership["user_id"],
+        "display_name": membership["display_name"],
+        "role": membership["role"],
+        "outlet_id": str(membership["outlet_id"]),
+        "outlet_code": membership["outlet_code"],
+        "outlet_slug": membership["outlet_slug"],
+        "outlet_name": membership["outlet_name"],
+        "section_scope": membership["section_scope"],
+        "session_token": f"staff.{signed}",
+    }
+
+
 @router.post("/auth/logout")
 async def logout(response: Response) -> dict[str, str]:
     _clear_cookie(response, STAFF_COOKIE_NAME)
@@ -189,21 +246,57 @@ async def logout(response: Response) -> dict[str, str]:
     return {"status": "signed_out"}
 
 
+@router.get("/auth/demo-outlets")
+async def list_demo_outlets(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+    settings = get_settings()
+    if settings.is_production or not settings.demo_features_enabled:
+        raise AppError(404, "NOT_FOUND", "Demo outlet directory is disabled in production.")
+    async with db.begin():
+        await set_system_bypass(db)
+        rows = (
+            await db.execute(
+                text(
+                    """
+                    SELECT id, code, slug, name, timezone
+                    FROM outlets
+                    WHERE active = true
+                    ORDER BY code
+                    """
+                )
+            )
+        ).mappings().all()
+    return {
+        "outlets": [
+            {
+                "id": str(r["id"]),
+                "code": r["code"],
+                "slug": r["slug"],
+                "name": r["name"],
+                "timezone": r["timezone"],
+            }
+            for r in rows
+        ]
+    }
+
+
 @router.get("/auth/me")
 async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, object]:
     actor = get_optional_staff_actor(request)
     if actor is None or actor.outlet_id is None:
         raise AppError(401, "UNAUTHORIZED", "Not signed in.")
+    settings = get_settings()
     async with db.begin():
         await set_tenant_context(db, actor.outlet_id)
         row = (
             await db.execute(
                 text(
                     """
-                    SELECT m.user_id, m.display_name, m.role, m.section_scope,
-                           o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug, o.name AS outlet_name
+                    SELECT m.user_id, m.display_name, m.role, m.section_scope, m.session_version,
+                           o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug,
+                           o.name AS outlet_name, org.name AS organization_name
                     FROM memberships m
                     JOIN outlets o ON o.id = m.outlet_id
+                    JOIN organizations org ON org.id = o.organization_id
                     WHERE m.outlet_id = :oid AND m.user_id = :uid AND m.active = true
                     """
                 ),
@@ -212,6 +305,17 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
         ).mappings().first()
     if row is None:
         raise AppError(403, "MEMBERSHIP_REVOKED", "Your outlet access has been revoked.")
+    if actor.session_version is not None and int(row["session_version"] or 1) != int(actor.session_version):
+        raise AppError(401, "SESSION_REVOKED", "Your session has been revoked. Please sign in again.")
+    member_outlets = [
+        {
+            "id": str(row["outlet_id"]),
+            "code": row["outlet_code"],
+            "slug": row["outlet_slug"],
+            "name": row["outlet_name"],
+            "role": row["role"],
+        }
+    ]
     return {
         "user_id": row["user_id"],
         "display_name": row["display_name"],
@@ -221,6 +325,9 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
         "outlet_code": row["outlet_code"],
         "outlet_slug": row["outlet_slug"],
         "outlet_name": row["outlet_name"],
+        "organization_name": row["organization_name"],
+        "demo_features_enabled": settings.demo_features_enabled,
+        "member_outlets": member_outlets,
     }
 
 
