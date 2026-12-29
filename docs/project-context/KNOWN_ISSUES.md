@@ -1,6 +1,6 @@
 # TablePilot AI — Known Issues & Audit Findings
 
-Consolidated ledger combining **audit defects discovered during takeover**, **Phase 1 fixes applied (2026-12-27)**, **R7.3 pilot-readiness fixes (2026-12-28)**, and remaining open items.
+Consolidated ledger combining **audit defects discovered during takeover**, **Phase 1 fixes applied (2026-12-27)**, **R7.3 pilot-readiness fixes (2026-12-28)**, **R7.6 queue enforcement & R7.7 analytics attribution (2026-12-29)**, and remaining open items.
 
 ## Fixed in Phase 1 (Correctness, Security & Migration 010)
 
@@ -36,6 +36,18 @@ Consolidated ledger combining **audit defects discovered during takeover**, **Ph
 | **Gemini health** | `apps/api/app/adapters/gemini_probe.py`, `staff_admin.py` | Gemini is `CONNECTED` only after a live `models.list()` probe. Production integrations health returned Gemini `CONNECTED` / `live-verified` and WhatsApp `SIMULATED` / `fake`. |
 | **Production login 404** | `apps/web/src/app/staff/login/page.tsx` | Production login no longer calls `/auth/demo-outlets` when `demo_features_enabled=false`. Live `/staff/login` fetched `/health` 200 and made no demo-outlets request. |
 | **Offer T3 race** | `floor/page.tsx`, `e2e/reference_demo.spec.ts` | A waiting party stays selected if the host clicks a table that is still `CLEANING` while reset completes; the reference demo waits for `Completed: reset table` before offering T3. |
+
+## Fixed in R7.6 & R7.7 (Queue Enforcement, Override Modal & Analytics Attribution, 2026-12-29)
+
+| ID | File / Function | Resolution & Evidence |
+| --- | --- | --- |
+| **R7.6 (queue jump prevention)** | `services/queue_enforcement.py`, `actions_service.py`, `r4_actions.py` | Authoritative Compatible-FIFO enforcement inside `outlet_state FOR UPDATE` across `issue_offer`, `seat_queue`, `seat_walkin`, and `seat_combination`. Blocks displacement with `409 QUEUE_PRIORITY_VIOLATION` (`displaced_parties`, `override_required: true`), restricts override to `manager`/`owner`/`captain` with required reason, and logs `QUEUE_PRIORITY_OVERRIDE`. Hard constraints run first. Verified by `tests/test_r7_6_queue_enforcement.py`. |
+| **R7.6 (override modal UI)** | `floor/page.tsx`, `ContextPanel.tsx`, `QuickEntryModals.tsx`, `ConfirmationDialog.tsx` | Structured `runAction` error propagation surfaces `priority-override-dialog` for managers/owners/captains (showing target table(s), displaced parties, required reason input) and inline `priority-blocked-alert` without override button for hosts. Verified by Playwright `e2e/r7_6_priority_override.spec.ts`. |
+| **R7.7 (migration 011)** | `apps/api/migrations/versions/011_r7_7_analytics_attribution.py` | Made `visits.arrived_at` nullable, widened `visits.status` CHECK with `ARRIVED_LEFT` and `UNABLE_TO_HONOUR`, added nullable attribution columns (`arrival_observed`, `guest_lateness_minutes`, `post_arrival_wait_minutes`, `schedule_lateness_minutes`, `disposition`). No fabricated historical timestamps. Round-trip verified on `tablepilot_test`. |
+| **R7.7 (timestamp & outcome attribution)** | `actions_service.py`, `r4_actions.py`, `intelligence_service.py`, `reporting.py`, `owner/page.tsx` | No-shows and unknown-arrival direct seats record `arrived_at = NULL`, `arrival_observed = false`, never fabricating `0`-min delay. Arrived-then-cancelled and new `mark_arrived_left` record `ARRIVED_LEFT` failures with `on_time_seated = false` when eligible. `on_time_seating_pct` uses observed-arrival eligible denominator only (`value = None`, `completeness = "UNAVAILABLE"` when denominator is 0). Owner dashboard separates measured restaurant delay (median/p90/p95), schedule lateness, coverage denominators, and explicit outcome counts. Verified by `tests/test_r7_7_analytics_and_contract.py` (9/9). |
+| **Hardcoded 10m grace UI** | `reservations/page.tsx`, `ContextPanel.tsx`, `operations_service.py`, `r4_queries.py` | Exposed `policy.late_grace_minutes` on `/floor`, `/context`, and `/reservations`; replaced hardcoded `>= 10` late thresholds with policy grace. |
+| **Flaky screenshot specs** | `e2e/r7_screenshots.spec.ts`, `e2e/r7_screenshots_remaining.spec.ts` | Scoped `Recommended table: M7` locator, reset BLR-03 fixture cleanly, departed/reset occupied `M8` before `M8 + M9` combo assertion, handled R7.6 override dialog, and separated automatic offline→online recovery from manual `Retry sync` click via `page.route`. |
+| **Test DB hygiene** | `tests/test_outlet_switch.py` | Added `try ... finally` cleanup for temporary `blr01-host` memberships/credentials inserted into `BLR-02`/`BLR-03`. |
 
 ## Open High Severity
 

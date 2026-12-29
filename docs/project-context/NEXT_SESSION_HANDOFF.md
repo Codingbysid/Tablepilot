@@ -4,11 +4,17 @@ Quick-start context for the next engineering session. Read this plus [PROJECT_CO
 
 ## Current State
 - **Worktree:** `/Users/siddharthgupta/Downloads/Documents/Tablepilot`
-- **Branch:** `main`; deployed code is `bd98805ea3b21ce1a756a9c9d0d618f82003bd9e`
-- **Migration head:** `010_r7_integrity_constraints`
-- **Status:** **`R7.3_PILOT_READY`** for the executed CI, local, and production smoke checks. Forecast calibration and live partner sandboxes remain open.
+- **Branch:** `main` (R7.6 queue enforcement UI + R7.7 analytics attribution prepared for deploy)
+- **Migration head:** `011_r7_7_analytics_attribution`
+- **Status:** **`R7.7_VERIFIED_LOCALLY`** (`ruff`, `mypy` 64 files, `pytest` 140/140, `eslint`, `tsc`, `next build`, Playwright Chromium 22/22 pass). Forecast calibration and live partner sandboxes remain open.
 - **Production:** API `tablepilot-api-00010-hz8` and worker `tablepilot-worker-00008-5bh`, both on image `main-bd98805`; web alias `https://tablepilot-web.vercel.app` on deployment `dpl_7UG4Z7aT3yPGQvSCbkopVUcTCQos`.
 - **Runtime flags:** `APP_ENV=production`, `PROVIDER_MODE=fake`, `WHATSAPP_MODE=fake`, `DEMO_CLOCK_ENABLED=false`, Gemini configured and live-probed.
+
+## What R7.6 / R7.7 Closed
+1. Authoritative Compatible-FIFO queue enforcement across `issue_offer`, `seat_queue`, `seat_walkin`, and `seat_combination` (`409 QUEUE_PRIORITY_VIOLATION`) plus manager/owner/captain override confirmation modal and host inline block.
+2. Migration `011_r7_7_analytics_attribution` separating observed arrival, promised time, seating, and departure timestamps; eliminating fabricated `arrived_at` and fake `0`-min restaurant delays.
+3. Corrected Owner Dashboard metrics (`on_time_seating_pct` denominator/UNAVAILABLE, measured restaurant delay vs schedule lateness, explicit outcome counts).
+4. Policy-driven `late_grace_minutes` in Reservations and Context Panel UI; all 22 Chromium E2E specs passing (including screenshot specs).
 
 ## What R7.4 / R7.5 Closed
 1. Reservation commands reject a stale booking version with `409 RESERVATION_VERSION_CONFLICT`.
