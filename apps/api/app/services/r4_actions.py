@@ -16,6 +16,7 @@ from app.domain.planner import (
     evaluate_candidates,
 )
 from app.domain.wait_estimator import estimate_wait_for_party
+from app.services.queue_enforcement import enforce_queue_priority
 from app.services.tx import CommandOutcome, assert_booking_version, record_event
 
 if TYPE_CHECKING:
@@ -565,6 +566,23 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
             {"reasons": [r.reason_code for r in plan.rejections]},
         )
 
+    if offer_row is None:
+        rev = await enforce_queue_priority(
+            session,
+            snapshot=snapshot,
+            outlet_id=outlet_id,
+            actor=state.actor,
+            now=now,
+            revision=rev,
+            window=seat_win,
+            chosen_table_ids=tuple(combo.member_table_ids),
+            chosen_labels=tuple(chosen.labels),
+            target_queue_id=qid,
+            target_joined_at=queue_row["joined_at"] if queue_row is not None else None,
+            payload=payload,
+            exclude_allocation_ids=exclude_ids,
+        )
+
     if offer_row is not None:
         await session.execute(
             text(
@@ -595,10 +613,10 @@ async def handle_seat_combination(state: _ActionState) -> CommandOutcome:
             """
             INSERT INTO visits (
                 id, outlet_id, visit_ref, source, queue_entry_id, party_size, service_date,
-                section_code, arrived_at, seated_at, status, wait_minutes
+                section_code, arrived_at, seated_at, arrival_observed, status, disposition, wait_minutes
             ) VALUES (
                 :vid, :oid, :vref, :src, :qid, :psize, :sdate,
-                :sec, :arr, :now, 'SEATED', :wait
+                :sec, :arr, :now, true, 'SEATED', 'SEATED', :wait
             )
             """
         ),
@@ -925,6 +943,167 @@ async def handle_modify_staff_booking(state: _ActionState) -> CommandOutcome:
     )
 
 
+async def _insert_arrived_left_visit(
+    session: Any,
+    *,
+    outlet_id: UUID,
+    b: Any,
+    snapshot: Any,
+    now: datetime,
+) -> None:
+    """Record an ARRIVED_LEFT visit row preserving observed check-in timestamp."""
+    section_code = "MAIN"
+    if b["active_allocation_id"] is not None:
+        sec = await session.scalar(
+            text(
+                """
+                SELECT s.code
+                FROM claims c
+                JOIN tables t ON t.outlet_id = c.outlet_id AND t.physical_table_id = c.table_id
+                JOIN sections s ON s.outlet_id = t.outlet_id AND s.id = t.section_id
+                JOIN floor_versions f ON f.outlet_id = t.outlet_id AND f.id = t.floor_version_id AND f.status = 'PUBLISHED'
+                WHERE c.outlet_id = :oid AND c.allocation_id = :aid
+                LIMIT 1
+                """
+            ),
+            {"oid": outlet_id, "aid": b["active_allocation_id"]},
+        )
+        if sec:
+            section_code = str(sec)
+
+    sched = b["scheduled_start_utc"].astimezone(UTC)
+    arr: datetime | None = b["checked_in_at"].astimezone(UTC) if b["checked_in_at"] is not None else None
+    has_arr = arr is not None
+    guest_lateness = max(0, int((arr - sched).total_seconds() // 60)) if arr is not None else None
+    on_time_elig = bool(
+        arr is not None and arr <= sched + timedelta(minutes=snapshot.policy.late_grace_minutes)
+    )
+    on_time_ok: bool | None = False if on_time_elig else None
+
+    await session.execute(
+        text(
+            """
+            INSERT INTO visits (
+                id, outlet_id, visit_ref, source, booking_id, party_size, service_date,
+                section_code, promised_at_utc, arrived_at, checked_in_at, seated_at,
+                arrival_observed, guest_lateness_minutes, status, disposition,
+                on_time_eligible, on_time_seated
+            ) VALUES (
+                :vid, :oid, :vref, :src, :bid, :psize, :sdate,
+                :sec, :prom, :arr, :ci, NULL,
+                :obs, :glate, 'ARRIVED_LEFT', 'ARRIVED_LEFT',
+                :elig, :ok
+            )
+            """
+        ),
+        {
+            "vid": uuid4(),
+            "oid": outlet_id,
+            "vref": f"AL-{b['reference_code']}",
+            "src": b["source"],
+            "bid": b["id"],
+            "psize": b["party_size"],
+            "sdate": b["service_date"],
+            "sec": section_code,
+            "prom": sched,
+            "arr": arr,
+            "ci": arr,
+            "obs": has_arr,
+            "glate": guest_lateness,
+            "elig": on_time_elig,
+            "ok": on_time_ok,
+        },
+    )
+
+
+async def handle_mark_arrived_left(state: _ActionState) -> CommandOutcome:
+    """Explicitly record a checked-in guest who left without being seated."""
+    session = state.session
+    outlet_id = state.outlet_id
+    now = state.now
+    rev = state.rev
+    bid = UUID(str(state.payload["booking_id"]))
+    reason = str(state.payload.get("reason") or "Arrived guest left unseated").strip()
+
+    b = (
+        await session.execute(
+            text("SELECT * FROM bookings WHERE outlet_id = :oid AND id = :bid"),
+            {"oid": outlet_id, "bid": bid},
+        )
+    ).mappings().first()
+    if b is None:
+        raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found.")
+    assert_booking_version(b, state.expected_version, payload=state.payload)
+    if b["status"] == "LEFT_UNSEATED":
+        return CommandOutcome(
+            status_code=200,
+            body={
+                "id": str(bid),
+                "status": "LEFT_UNSEATED",
+                "disposition": "ARRIVED_LEFT",
+                "already_recorded": True,
+            },
+            new_revision=rev,
+        )
+    if b["status"] != "CHECKED_IN":
+        raise AppError(
+            409,
+            "INVALID_STATE",
+            f"Only CHECKED_IN bookings can be marked arrived-left (current: {b['status']}).",
+        )
+
+    await _insert_arrived_left_visit(
+        session,
+        outlet_id=outlet_id,
+        b=b,
+        snapshot=state.snapshot,
+        now=now,
+    )
+    if b["active_allocation_id"] is not None:
+        await session.execute(
+            text(
+                """
+                UPDATE claims SET active = false, released_at = :now
+                WHERE outlet_id = :oid AND allocation_id = :aid AND active = true
+                """
+            ),
+            {"oid": outlet_id, "aid": b["active_allocation_id"], "now": now},
+        )
+    await session.execute(
+        text(
+            """
+            UPDATE bookings
+            SET status = 'LEFT_UNSEATED',
+                cancelled_at = :now,
+                cancellation_reason = :reason,
+                active_allocation_id = NULL,
+                version = version + 1,
+                updated_at = :now
+            WHERE outlet_id = :oid AND id = :bid
+            """
+        ),
+        {"oid": outlet_id, "bid": bid, "now": now, "reason": reason},
+    )
+    rev += 1
+    await record_event(
+        session,
+        outlet_id=outlet_id,
+        revision=rev,
+        actor=state.actor,
+        source="host",
+        action="BOOKING_ARRIVED_LEFT",
+        entity_type="BOOKING",
+        entity_id=bid,
+        reason=reason,
+        occurred_at=now,
+    )
+    return CommandOutcome(
+        status_code=200,
+        body={"id": str(bid), "status": "LEFT_UNSEATED", "disposition": "ARRIVED_LEFT"},
+        new_revision=rev,
+    )
+
+
 async def handle_cancel_staff_booking(state: _ActionState) -> CommandOutcome:
     """Idempotently cancel a booking and release its protected claims."""
     session = state.session
@@ -949,11 +1128,21 @@ async def handle_cancel_staff_booking(state: _ActionState) -> CommandOutcome:
             body={"id": str(bid), "status": "CANCELLED", "already_cancelled": True},
             new_revision=rev,
         )
-    if b["status"] in {"SEATED", "COMPLETED", "NO_SHOW", "EXPIRED"}:
+    if b["status"] in {"SEATED", "COMPLETED", "NO_SHOW", "EXPIRED", "LEFT_UNSEATED"}:
         raise AppError(
             409,
             "INVALID_STATE",
             f"Cannot cancel a booking in status {b['status']}.",
+        )
+
+    arrived_left = b["status"] == "CHECKED_IN"
+    if arrived_left:
+        await _insert_arrived_left_visit(
+            session,
+            outlet_id=outlet_id,
+            b=b,
+            snapshot=state.snapshot,
+            now=now,
         )
 
     if b["active_allocation_id"] is not None:
@@ -970,12 +1159,12 @@ async def handle_cancel_staff_booking(state: _ActionState) -> CommandOutcome:
         text(
             """
             UPDATE bookings
-            SET status = 'CANCELLED', cancelled_at = :now, active_allocation_id = NULL,
-                version = version + 1, updated_at = :now
+            SET status = 'CANCELLED', cancelled_at = :now, cancellation_reason = :reason,
+                active_allocation_id = NULL, version = version + 1, updated_at = :now
             WHERE outlet_id = :oid AND id = :bid
             """
         ),
-        {"oid": outlet_id, "bid": bid, "now": now},
+        {"oid": outlet_id, "bid": bid, "now": now, "reason": reason},
     )
     rev += 1
     await record_event(
@@ -989,10 +1178,11 @@ async def handle_cancel_staff_booking(state: _ActionState) -> CommandOutcome:
         entity_id=bid,
         reason=reason,
         occurred_at=now,
+        metadata={"arrived_left": arrived_left},
     )
     return CommandOutcome(
         status_code=200,
-        body={"id": str(bid), "status": "CANCELLED", "already_cancelled": False},
+        body={"id": str(bid), "status": "CANCELLED", "already_cancelled": False, "arrived_left": arrived_left},
         new_revision=rev,
     )
 

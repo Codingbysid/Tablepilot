@@ -415,12 +415,28 @@ async def test_later_compatible_offer_records_eligible_skip(client: AsyncClient)
         json={"action": "staff_join_queue", "payload": {"party_size": 2, "guest_display_name": "Party B"}},
     )
     assert first.status_code == 201 and second.status_code == 201
-    offer = await client.post(
+    offer_denied = await client.post(
         f"/v1/outlets/{BLR01_ID}/actions",
-        headers={**host, "Idempotency-Key": f"r7-offb-{uuid4()}"},
+        headers={**host, "Idempotency-Key": f"r7-offb-deny-{uuid4()}"},
         json={
             "action": "issue_offer",
             "payload": {"queue_entry_id": second.json()["id"], "table_id": str(__import__("app.scripts.seed_demo", fromlist=["BLR01_TABLES"]).BLR01_TABLES["T1"])},
+        },
+    )
+    assert offer_denied.status_code == 409, offer_denied.text
+    assert offer_denied.json()["error"]["code"] == "QUEUE_PRIORITY_VIOLATION"
+    mgr = await _login(client, "BLR-01", "manager")
+    offer = await client.post(
+        f"/v1/outlets/{BLR01_ID}/actions",
+        headers={**mgr, "Idempotency-Key": f"r7-offb-{uuid4()}"},
+        json={
+            "action": "issue_offer",
+            "payload": {
+                "queue_entry_id": second.json()["id"],
+                "table_id": str(__import__("app.scripts.seed_demo", fromlist=["BLR01_TABLES"]).BLR01_TABLES["T1"]),
+                "override_priority": True,
+                "override_reason": "Party A stepped away briefly",
+            },
         },
     )
     assert offer.status_code == 201, offer.text
@@ -491,12 +507,22 @@ async def test_recommendation_invalid_after_table_taken(client: AsyncClient) -> 
     )
     table_id = (rec.json().get("candidate_table_ids") or rec.json().get("compatible_table_ids") or [None])[0]
     assert table_id
+    mgr = await _login(client, "BLR-01", "manager")
     seated = await client.post(
         f"/v1/outlets/{BLR01_ID}/actions",
-        headers={**host_a, "Idempotency-Key": f"r7-seat-{uuid4()}"},
-        json={"action": "seat_walkin", "payload": {"table_id": table_id, "party_size": 2, "guest_display_name": "Walk-in first"}},
+        headers={**mgr, "Idempotency-Key": f"r7-seat-{uuid4()}"},
+        json={
+            "action": "seat_walkin",
+            "payload": {
+                "table_id": table_id,
+                "party_size": 2,
+                "guest_display_name": "Walk-in first",
+                "override_priority": True,
+                "override_reason": "Immediate priority walk-in",
+            },
+        },
     )
-    assert seated.status_code in (200, 201), seated.text
+    assert seated.status_code == 201, seated.text
     stale = await client.post(
         f"/v1/outlets/{BLR01_ID}/actions",
         headers={**host_a, "Idempotency-Key": f"r7-stale-seat-{uuid4()}"},

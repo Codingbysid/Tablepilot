@@ -10,6 +10,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import type { ApiError } from "@/lib/api";
 import {
   deriveTableVisualState,
   formatFeatureLabel,
@@ -18,6 +19,7 @@ import {
   type FloorAlert,
   type FloorCombination,
   type FloorTable,
+  type PriorityViolationState,
   type Recommendation,
   type SelectedParty,
   type StaffRole,
@@ -45,6 +47,8 @@ export function ContextPanel({
   role,
   writesDisabled,
   busy,
+  lateGraceMinutes = 10,
+  priorityBlocked,
   onClearSelection,
   onSelectTable,
   onRunAction,
@@ -58,13 +62,15 @@ export function ContextPanel({
   role: StaffRole;
   writesDisabled: boolean;
   busy: boolean;
+  lateGraceMinutes?: number;
+  priorityBlocked?: PriorityViolationState | null;
   onClearSelection: () => void;
   onSelectTable: (tableId: string) => void;
   onRunAction: (
     action: string,
     payload: Record<string, unknown>,
     ifMatch?: number
-  ) => Promise<boolean>;
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
 }) {
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [closeReason, setCloseReason] = useState("Spill / maintenance");
@@ -76,7 +82,7 @@ export function ContextPanel({
   if (selectedParty) {
     if (selectedParty.kind === "booking") {
       const b = selectedParty.item;
-      const isLate = b.status === "CONFIRMED" && b.late_minutes >= 10;
+      const isLate = b.status === "CONFIRMED" && b.late_minutes >= lateGraceMinutes;
       return (
         <div className="flex h-full flex-col gap-4" data-testid="context-panel-booking">
           <div className="flex items-start justify-between gap-2 border-b border-tp-border pb-3">
@@ -195,7 +201,7 @@ export function ContextPanel({
             tone="danger"
             loading={busy}
             onConfirm={async () => {
-              const ok = await onRunAction(
+              const res = await onRunAction(
                 "mark_no_show",
                 {
                   booking_id: b.id,
@@ -203,7 +209,7 @@ export function ContextPanel({
                 },
                 b.version
               );
-              if (ok) setConfirmNoShowOpen(false);
+              if (res.ok) setConfirmNoShowOpen(false);
             }}
             onCancel={() => setConfirmNoShowOpen(false)}
           />
@@ -330,6 +336,25 @@ export function ContextPanel({
         )}
 
         <div className="mt-auto space-y-2 border-t border-tp-border pt-3">
+          {priorityBlocked && (
+            <div
+              role="alert"
+              data-testid="priority-blocked-alert"
+              className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+            >
+              <p className="font-semibold">Earlier waiting party has priority</p>
+              <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                {priorityBlocked.displacedParties.map((p) => (
+                  <li key={p.queue_entry_id}>
+                    <strong>{p.guest_display_name}</strong> ({p.party_size}p, {p.reference_code})
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1.5">
+                Seat the earlier party first or request a manager or captain override.
+              </p>
+            </div>
+          )}
           {isOffered && (
             <ActionButton
               variant="primary"
@@ -590,12 +615,12 @@ export function ContextPanel({
                     disabled={writesDisabled || !moveDestId}
                     loading={busy}
                     onClick={async () => {
-                      const ok = await onRunAction(
+                      const res = await onRunAction(
                         "move_party",
                         { session_id: s.id, destination_table_id: moveDestId },
                         s.version
                       );
-                      if (ok) setMoveDestId("");
+                      if (res.ok) setMoveDestId("");
                     }}
                   >
                     Move
@@ -678,11 +703,11 @@ export function ContextPanel({
           tone="danger"
           loading={busy}
           onConfirm={async () => {
-            const ok = await onRunAction("emergency_closure", {
+            const res = await onRunAction("emergency_closure", {
               table_id: selectedTable.id,
               reason: closeReason.trim() || "Maintenance",
             });
-            if (ok) setConfirmCloseOpen(false);
+            if (res.ok) setConfirmCloseOpen(false);
           }}
           onCancel={() => setConfirmCloseOpen(false)}
         >

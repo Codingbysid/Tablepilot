@@ -39,51 +39,77 @@ async def test_staff_id_lists_only_its_own_outlet_until_granted_another(
 async def test_shared_staff_id_switches_restaurant_and_opens_that_floor(
     client: AsyncClient, test_engine: AsyncEngine
 ) -> None:
-    async with test_engine.begin() as conn:
-        password_hash = (
-            await conn.execute(
-                text(
-                    """
-                    SELECT password_hash FROM staff_credentials
-                    WHERE outlet_id = :oid AND user_id = 'blr01-host'
-                    """
-                ),
-                {"oid": BLR01_ID},
-            )
-        ).scalar_one()
-        for outlet_id in (BLR02_ID, BLR03_ID):
-            await conn.execute(
-                text(
-                    """
-                    INSERT INTO memberships (id, outlet_id, user_id, display_name, role, active, session_version)
-                    VALUES (:id, :oid, 'blr01-host', 'BLR-01 Host', 'host', true, 1)
-                    """
-                ),
-                {"id": uuid4(), "oid": outlet_id},
-            )
-            await conn.execute(
-                text(
-                    """
-                    INSERT INTO staff_credentials (id, outlet_id, user_id, password_hash)
-                    VALUES (:id, :oid, 'blr01-host', :ph)
-                    """
-                ),
-                {"id": uuid4(), "oid": outlet_id, "ph": password_hash},
-            )
+    try:
+        async with test_engine.begin() as conn:
+            password_hash = (
+                await conn.execute(
+                    text(
+                        """
+                        SELECT password_hash FROM staff_credentials
+                        WHERE outlet_id = :oid AND user_id = 'blr01-host'
+                        """
+                    ),
+                    {"oid": BLR01_ID},
+                )
+            ).scalar_one()
+            for outlet_id in (BLR02_ID, BLR03_ID):
+                await conn.execute(
+                    text(
+                        """
+                        INSERT INTO memberships (id, outlet_id, user_id, display_name, role, active, session_version)
+                        VALUES (:id, :oid, 'blr01-host', 'BLR-01 Host', 'host', true, 1)
+                        """
+                    ),
+                    {"id": uuid4(), "oid": outlet_id},
+                )
+                await conn.execute(
+                    text(
+                        """
+                        INSERT INTO staff_credentials (id, outlet_id, user_id, password_hash)
+                        VALUES (:id, :oid, 'blr01-host', :ph)
+                        """
+                    ),
+                    {"id": uuid4(), "oid": outlet_id, "ph": password_hash},
+                )
 
-    await _password_login(client, "BLR-01", "blr01-host")
-    me = await client.get("/v1/auth/me")
-    assert [item["code"] for item in me.json()["member_outlets"]] == ["BLR-01", "BLR-02", "BLR-03"]
+        await _password_login(client, "BLR-01", "blr01-host")
+        me = await client.get("/v1/auth/me")
+        assert [item["code"] for item in me.json()["member_outlets"]] == [
+            "BLR-01",
+            "BLR-02",
+            "BLR-03",
+        ]
 
-    switched = await client.post("/v1/auth/switch-outlet", json={"outlet_id": str(BLR02_ID)})
-    assert switched.status_code == 200, switched.text
-    assert switched.json()["outlet_code"] == "BLR-02"
-    assert switched.json()["role"] == "host"
+        switched = await client.post("/v1/auth/switch-outlet", json={"outlet_id": str(BLR02_ID)})
+        assert switched.status_code == 200, switched.text
+        assert switched.json()["outlet_code"] == "BLR-02"
+        assert switched.json()["role"] == "host"
 
-    me_after = await client.get("/v1/auth/me")
-    assert me_after.status_code == 200, me_after.text
-    assert me_after.json()["outlet_code"] == "BLR-02"
+        me_after = await client.get("/v1/auth/me")
+        assert me_after.status_code == 200, me_after.text
+        assert me_after.json()["outlet_code"] == "BLR-02"
 
-    floor = await client.get(f"/v1/outlets/{BLR02_ID}/floor")
-    assert floor.status_code == 200, floor.text
-    assert floor.json()["outlet"]["code"] == "BLR-02"
+        floor = await client.get(f"/v1/outlets/{BLR02_ID}/floor")
+        assert floor.status_code == 200, floor.text
+        assert floor.json()["outlet"]["code"] == "BLR-02"
+    finally:
+        async with test_engine.begin() as conn:
+            for outlet_id in (BLR02_ID, BLR03_ID):
+                await conn.execute(
+                    text(
+                        """
+                        DELETE FROM staff_credentials
+                        WHERE outlet_id = :oid AND user_id = 'blr01-host'
+                        """
+                    ),
+                    {"oid": outlet_id},
+                )
+                await conn.execute(
+                    text(
+                        """
+                        DELETE FROM memberships
+                        WHERE outlet_id = :oid AND user_id = 'blr01-host'
+                        """
+                    ),
+                    {"oid": outlet_id},
+                )

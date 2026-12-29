@@ -16,10 +16,27 @@ interface MetricBox {
   numerator: number | null;
   denominator: number | null;
   count: number;
+  included_count?: number;
+  excluded_count?: number;
   status: "COMPLETE" | "PARTIAL" | "UNAVAILABLE";
+  completeness?: "COMPLETE" | "PARTIAL" | "UNAVAILABLE";
   unit: string;
   period_local: string;
+  service_period?: string;
+  timezone?: string | null;
   as_of_utc: string;
+}
+
+interface ReservationOutcomes {
+  confirmed_reservations: number;
+  actual_arrivals: number;
+  on_time_arrivals: number;
+  late_arrivals: number;
+  no_shows: number;
+  guest_cancellations: number;
+  arrived_but_left: number;
+  unable_to_honour: number;
+  unknown_arrival_seats: number;
 }
 
 interface ReportResponse {
@@ -27,7 +44,10 @@ interface ReportResponse {
   service_date: string;
   shift: string;
   period_local: string;
+  service_period?: string;
+  timezone?: string;
   as_of_utc: string;
+  reservation_outcomes?: ReservationOutcomes;
   metrics: Record<string, MetricBox>;
   channel_breakdown?: Record<
     string,
@@ -230,17 +250,23 @@ export default function OwnerDashboardPage() {
     ["booked_covers", "Booked covers"],
     ["walkin_covers", "Walk-in covers"],
     ["on_time_seating_pct", "On-time seating %"],
+    ["reservation_delay_median_min", "Restaurant delay (median)"],
+    ["reservation_delay_p90_min", "Restaurant delay (p90)"],
+    ["reservation_delay_p95_min", "Restaurant delay (p95)"],
+    ["schedule_lateness_median_min", "Schedule lateness (median)"],
+    ["schedule_lateness_p90_min", "Schedule lateness (p90)"],
     ["walkin_wait_median_min", "Walk-in wait (median)"],
     ["walkin_wait_p90_min", "Walk-in wait (p90)"],
-    ["reservation_delay_median_min", "Reservation delay (median)"],
     ["seat_utilization", "Seat utilization"],
     ["bill_coverage_pct", "Bill coverage"],
     ["net_sales_paise", "Net sales (matched)"],
     ["avg_per_matched_cover_paise", "Avg per matched cover"],
     ["sales_per_available_seat_hour_paise", "Sales / avail. seat-hr"],
     ["abandoned_waits", "Abandoned waits"],
-    ["cancellations", "Cancellations"],
+    ["guest_cancellations", "Guest cancellations"],
     ["no_shows", "No-shows"],
+    ["arrived_but_left", "Arrived but left"],
+    ["unknown_arrival_seats", "Unknown-arrival seats"],
   ];
 
   return (
@@ -357,14 +383,50 @@ export default function OwnerDashboardPage() {
                         {formatMetricValue(key, m)}
                       </p>
                       <p className="mt-1 text-[11px] text-tp-muted">
-                        Count: {m.count}
-                        {m.denominator !== null ? ` · Denom: ${m.denominator}` : ""}
-                        {m.numerator !== null ? ` · Num: ${m.numerator}` : ""}
+                        Included: {m.included_count ?? m.count}
+                        {m.excluded_count ? ` · Excluded: ${m.excluded_count}` : ""}
+                        {m.numerator !== null && m.denominator !== null
+                          ? ` · ${m.numerator} / ${m.denominator}`
+                          : m.denominator !== null
+                            ? ` · Denom: ${m.denominator}`
+                            : m.numerator !== null
+                              ? ` · Num: ${m.numerator}`
+                              : ""}
                       </p>
                     </article>
                   );
                 })}
               </div>
+
+              {report.reservation_outcomes && (
+                <section
+                  data-testid="reservation-outcomes-section"
+                  className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle"
+                >
+                  <h2 className="text-sm font-semibold text-tp-ink">Reservation Outcomes &amp; Coverage</h2>
+                  <p className="mt-0.5 text-[11px] text-tp-muted">
+                    Restaurant delay and on-time % include only observed check-in arrivals. Unknown-arrival direct seats are tracked separately.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3 lg:grid-cols-5">
+                    {[
+                      ["Confirmed", report.reservation_outcomes.confirmed_reservations],
+                      ["Actual arrivals", report.reservation_outcomes.actual_arrivals],
+                      ["On-time arrivals", report.reservation_outcomes.on_time_arrivals],
+                      ["Late arrivals", report.reservation_outcomes.late_arrivals],
+                      ["No-shows", report.reservation_outcomes.no_shows],
+                      ["Guest cancels", report.reservation_outcomes.guest_cancellations],
+                      ["Arrived but left", report.reservation_outcomes.arrived_but_left],
+                      ["Unable to honour", report.reservation_outcomes.unable_to_honour],
+                      ["Unknown arrival seats", report.reservation_outcomes.unknown_arrival_seats],
+                    ].map(([lbl, val]) => (
+                      <div key={String(lbl)} className="rounded-lg border border-tp-border bg-tp-subtle/40 p-2.5">
+                        <p className="text-[11px] text-tp-muted">{lbl}</p>
+                        <p className="mt-1 tabular-nums text-lg font-bold text-tp-ink">{val}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle">
                 <h2 className="text-sm font-semibold text-tp-ink">Channel Breakdown</h2>

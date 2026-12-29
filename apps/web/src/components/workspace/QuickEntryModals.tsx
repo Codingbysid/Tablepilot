@@ -3,7 +3,13 @@
 import React, { useEffect, useState } from "react";
 import { Accessibility, CheckCircle2, Clock } from "lucide-react";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
-import type { FloorSection } from "@/lib/workspaceTypes";
+import {
+  canOverrideQueuePriority,
+  type DisplacedParty,
+  type FloorSection,
+  type PriorityViolationState,
+  type StaffRole,
+} from "@/lib/workspaceTypes";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -45,6 +51,8 @@ export function AddWalkInSheet({
   onClose,
   outletId,
   sections = [],
+  role,
+  onPriorityViolation,
   onCreated,
 }: {
   open: boolean;
@@ -52,6 +60,8 @@ export function AddWalkInSheet({
   outletId: string;
   outletSlug?: string;
   sections?: FloorSection[];
+  role?: StaffRole;
+  onPriorityViolation?: (violation: PriorityViolationState) => void;
   onCreated: () => void;
 }) {
   const { pushToast } = useToast();
@@ -67,6 +77,7 @@ export function AddWalkInSheet({
   const [selectedChoice, setSelectedChoice] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [priorityBlocked, setPriorityBlocked] = useState<DisplacedParty[] | null>(null);
   const [seatIdemKey, setSeatIdemKey] = useState(() => newIdempotencyKey("walkin-seat"));
   const [waitlistIdemKey, setWaitlistIdemKey] = useState(() => newIdempotencyKey("walkin-wl"));
 
@@ -120,6 +131,7 @@ export function AddWalkInSheet({
     setHighChair(false);
     setPreferredSection("");
     setErrMsg(null);
+    setPriorityBlocked(null);
     setSeatIdemKey(newIdempotencyKey("walkin-seat"));
     setWaitlistIdemKey(newIdempotencyKey("walkin-wl"));
   };
@@ -128,53 +140,70 @@ export function AddWalkInSheet({
     if (!preview?.can_seat_now || !selectedChoice) return;
     setBusy(true);
     setErrMsg(null);
+    setPriorityBlocked(null);
     const displayName = name.trim() || `Walk-in · Party of ${partySize}`;
+    const req: string[] = [];
+    if (stepFree) req.push("step_free");
+    if (highChair) req.push("high_chair");
+    const prefs: string[] = [];
+    const isCombo = selectedChoice.startsWith("combo:");
+    const action = isCombo ? "seat_combination" : "seat_walkin";
+    const payload: Record<string, unknown> = isCombo
+      ? {
+          combination_id: selectedChoice.replace("combo:", ""),
+          party_size: partySize,
+          guest_display_name: displayName,
+          required_features: req,
+          optional_preferences: prefs,
+          service_notes: notes.trim() || undefined,
+          source: "WALK_IN",
+        }
+      : {
+          table_id: selectedChoice.replace("table:", ""),
+          party_size: partySize,
+          guest_display_name: displayName,
+          required_features: req,
+          optional_preferences: prefs,
+          service_notes: notes.trim() || undefined,
+        };
     try {
-      const req: string[] = [];
-      if (stepFree) req.push("step_free");
-      if (highChair) req.push("high_chair");
-      const prefs: string[] = [];
-      if (selectedChoice.startsWith("combo:")) {
-        const comboId = selectedChoice.replace("combo:", "");
-        await apiFetch(`/outlets/${outletId}/actions`, {
-          method: "POST",
-          idempotencyKey: seatIdemKey,
-          body: JSON.stringify({
-            action: "seat_combination",
-            payload: {
-              combination_id: comboId,
-              party_size: partySize,
-              guest_display_name: displayName,
-              required_features: req,
-              optional_preferences: prefs,
-              service_notes: notes.trim() || undefined,
-              source: "WALK_IN",
-            },
-          }),
-        });
-      } else {
-        const tableId = selectedChoice.replace("table:", "");
-        await apiFetch(`/outlets/${outletId}/actions`, {
-          method: "POST",
-          idempotencyKey: seatIdemKey,
-          body: JSON.stringify({
-            action: "seat_walkin",
-            payload: {
-              table_id: tableId,
-              party_size: partySize,
-              guest_display_name: displayName,
-              required_features: req,
-              optional_preferences: prefs,
-              service_notes: notes.trim() || undefined,
-            },
-          }),
-        });
-      }
+      await apiFetch(`/outlets/${outletId}/actions`, {
+        method: "POST",
+        idempotencyKey: seatIdemKey,
+        body: JSON.stringify({ action, payload }),
+      });
       pushToast("success", "Party seated", `${displayName} · party of ${partySize}`);
       resetForm();
       onCreated();
       onClose();
     } catch (err) {
+      if (err instanceof ApiError && err.code === "QUEUE_PRIORITY_VIOLATION") {
+        const displaced = Array.isArray(err.details?.displaced_parties)
+          ? (err.details.displaced_parties as DisplacedParty[])
+          : [];
+        const tableLabels = Array.isArray(err.details?.table_labels)
+          ? (err.details.table_labels as string[])
+          : [];
+        if (canOverrideQueuePriority(role) && onPriorityViolation) {
+          onPriorityViolation({
+            action,
+            payload,
+            tableLabels,
+            displacedParties: displaced,
+            message: err.message,
+            onSuccess: () => {
+              pushToast("success", "Party seated", `${displayName} · party of ${partySize}`);
+              resetForm();
+              onCreated();
+              onClose();
+            },
+          });
+          return;
+        }
+        setPriorityBlocked(displaced);
+        setErrMsg(null);
+        return;
+      }
       setErrMsg(err instanceof ApiError ? err.message : "Could not seat party.");
     } finally {
       setBusy(false);
@@ -228,6 +257,25 @@ export function AddWalkInSheet({
         {errMsg && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
             {errMsg}
+          </div>
+        )}
+        {priorityBlocked && (
+          <div
+            role="alert"
+            data-testid="priority-blocked-alert"
+            className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+          >
+            <p className="font-semibold">Earlier waiting party has priority</p>
+            <ul className="mt-1 list-disc pl-4 space-y-0.5">
+              {priorityBlocked.map((p) => (
+                <li key={p.queue_entry_id}>
+                  <strong>{p.guest_display_name}</strong> ({p.party_size}p, {p.reference_code})
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1.5">
+              Seat the earlier party first or request a manager or captain override.
+            </p>
           </div>
         )}
 

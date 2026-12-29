@@ -270,6 +270,18 @@ async def get_reservations_and_timeline(
         tz = ZoneInfo(tz_name)
         now_utc = effective_now_utc(outlet["demo_clock_utc"], override=clock_override)
         target_date = service_date or now_utc.astimezone(tz).date()
+        late_grace_raw = await session.scalar(
+            text(
+                """
+                SELECT late_grace_minutes FROM policies
+                WHERE outlet_id = :oid
+                ORDER BY version DESC
+                LIMIT 1
+                """
+            ),
+            {"oid": outlet_id},
+        )
+        late_grace_minutes = int(late_grace_raw) if late_grace_raw is not None else 10
 
         svc = (
             await session.execute(
@@ -502,6 +514,7 @@ async def get_reservations_and_timeline(
         "outlet_code": str(outlet["code"]),
         "service_date": target_date.isoformat(),
         "shift_name": shift_name,
+        "late_grace_minutes": late_grace_minutes,
         "window_start_utc": win_start.isoformat(),
         "window_end_utc": win_end.isoformat(),
         "now_utc": now_utc.isoformat(),

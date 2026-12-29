@@ -197,6 +197,28 @@ export interface ShiftInfo {
   is_open: boolean;
 }
 
+export interface DisplacedParty {
+  queue_entry_id: string;
+  reference_code: string;
+  guest_display_name: string;
+  party_size: number;
+  joined_at: string;
+}
+
+export interface PriorityViolationState {
+  action: string;
+  payload: Record<string, unknown>;
+  ifMatch?: number;
+  tableLabels: string[];
+  displacedParties: DisplacedParty[];
+  message: string;
+  onSuccess?: () => void;
+}
+
+export function canOverrideQueuePriority(role?: StaffRole): boolean {
+  return role === "manager" || role === "owner" || role === "captain";
+}
+
 export interface FloorSnapshot {
   outlet: {
     id: string;
@@ -205,6 +227,10 @@ export interface FloorSnapshot {
     name: string;
     timezone: string;
     sales_paused: boolean;
+  };
+  policy?: {
+    late_grace_minutes: number;
+    early_checkin_minutes?: number;
   };
   organization_name?: string;
   demo_features_enabled?: boolean;

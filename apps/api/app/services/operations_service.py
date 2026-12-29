@@ -598,6 +598,24 @@ async def get_floor_snapshot(
             ),
         }
 
+        pol_row = (
+            await session.execute(
+                text(
+                    """
+                    SELECT * FROM policies
+                    WHERE outlet_id = :oid
+                    ORDER BY version DESC
+                    LIMIT 1
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().first()
+        policy_summary = {
+            "late_grace_minutes": int(pol_row["late_grace_minutes"]) if pol_row else 10,
+            "early_checkin_minutes": int(pol_row["early_checkin_minutes"]) if pol_row else 15,
+        }
+
         floor = (
             await session.execute(
                 text(
@@ -1225,20 +1243,7 @@ async def get_floor_snapshot(
                     }
                 )
 
-            if queue_list and at_offset_minutes == 0:
-                pol_row = (
-                    await session.execute(
-                        text(
-                            """
-                            SELECT * FROM policies
-                            WHERE outlet_id = :oid
-                            ORDER BY version DESC
-                            LIMIT 1
-                            """
-                        ),
-                        {"oid": outlet_id},
-                    )
-                ).mappings().one()
+            if queue_list and at_offset_minutes == 0 and pol_row is not None:
                 svc_rows = (
                     await session.execute(
                         text(
@@ -1378,6 +1383,7 @@ async def get_floor_snapshot(
             "timezone": tz_name,
             "sales_paused": bool(outlet["sales_paused"]),
         },
+        "policy": policy_summary,
         "organization_name": str(outlet["organization_name"]),
         "demo_features_enabled": settings.demo_features_enabled,
         "current_shift": current_shift,
@@ -1726,6 +1732,25 @@ async def get_outlet_context(
             ),
         }
 
+        ctx_pol_row = (
+            await session.execute(
+                text(
+                    """
+                    SELECT late_grace_minutes, early_checkin_minutes
+                    FROM policies
+                    WHERE outlet_id = :oid
+                    ORDER BY version DESC
+                    LIMIT 1
+                    """
+                ),
+                {"oid": outlet_id},
+            )
+        ).mappings().first()
+        ctx_policy = {
+            "late_grace_minutes": int(ctx_pol_row["late_grace_minutes"]) if ctx_pol_row else 10,
+            "early_checkin_minutes": int(ctx_pol_row["early_checkin_minutes"]) if ctx_pol_row else 15,
+        }
+
         floor_id = await session.scalar(
             text(
                 """
@@ -1953,6 +1978,7 @@ async def get_outlet_context(
             "timezone": tz_name,
             "sales_paused": bool(outlet["sales_paused"]),
         },
+        "policy": ctx_policy,
         "organization_name": str(outlet["organization_name"]),
         "demo_features_enabled": settings.demo_features_enabled,
         "current_shift": current_shift,

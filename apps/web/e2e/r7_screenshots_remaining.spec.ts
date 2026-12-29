@@ -12,8 +12,21 @@ async function signIn(page: import("@playwright/test").Page, role: string) {
   await page.waitForURL(/\/staff\/[0-9a-f-]{36}\//);
 }
 
-test("capture remaining R7 operational screenshots", async ({ page, context }) => {
+async function resetBlr03(request: import("@playwright/test").APIRequestContext) {
+  const login = await request.post("/api/v1/auth/demo-login", {
+    data: { outlet_code: "BLR-03", role: "manager" },
+  });
+  expect(login.ok()).toBeTruthy();
+  const { session_token } = (await login.json()) as { session_token: string };
+  const rst = await request.post(`/api/v1/outlets/${BLR03}/demo-reset`, {
+    headers: { Authorization: `Bearer ${session_token}` },
+  });
+  expect(rst.ok()).toBeTruthy();
+}
+
+test("capture remaining R7 operational screenshots", async ({ page, context, request }) => {
   test.setTimeout(180000);
+  await resetBlr03(request);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, "host");
   await page.goto(`/staff/${BLR03}/reservations`);
@@ -29,14 +42,24 @@ test("capture remaining R7 operational screenshots", async ({ page, context }) =
 
   await page.goto(`/staff/${BLR03}/floor`);
   await expect(page.getByTestId("floor-canvas-svg")).toBeVisible();
+  // 1. Automatic offline -> online recovery
   await context.setOffline(true);
   await expect(page.getByText("Offline or stale sync")).toBeVisible({ timeout: 15000 });
   await page.screenshot({ path: path.join(SHOTS, "27-offline-state.png"), fullPage: true });
   await context.setOffline(false);
-  await page.getByRole("button", { name: /Retry sync/i }).click();
   await expect(page.getByText("Offline or stale sync")).toHaveCount(0, { timeout: 20000 });
   await expect(page.getByText("14 / 40")).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, "28-reconnection.png"), fullPage: true });
+
+  // 2. Manual Retry sync recovery with deterministic network abort
+  const floorPattern = `**/api/v1/outlets/${BLR03}/floor*`;
+  await page.route(floorPattern, (route) => route.abort("failed"));
+  await page.goto(`/staff/${BLR03}/floor`);
+  await expect(page.getByText("Offline or stale sync")).toBeVisible({ timeout: 15000 });
+  await page.unroute(floorPattern);
+  await page.getByRole("button", { name: /Retry sync/i }).click();
+  await expect(page.getByText("Offline or stale sync")).toHaveCount(0, { timeout: 20000 });
+  await expect(page.getByTestId("floor-canvas-svg")).toBeVisible();
 
   await context.clearCookies();
   await page.goto(`/staff/${BLR03}/floor`);

@@ -46,6 +46,7 @@ interface ReservationsResponse {
   outlet_code: string;
   service_date: string;
   shift_name: string;
+  late_grace_minutes?: number;
   window_start_utc: string;
   window_end_utc: string;
   now_utc: string;
@@ -202,6 +203,7 @@ export default function ReservationsPage() {
   }, [outletId, load, authRequired]);
 
   const writesDisabled = busy || syncState === "stale" || authRequired;
+  const lateGraceMinutes = data?.late_grace_minutes ?? snapshot?.policy?.late_grace_minutes ?? 10;
 
   const latestEditing = useMemo(
     () => (editing && data ? data.reservations.find((r) => r.id === editing.id) ?? null : null),
@@ -528,12 +530,12 @@ export default function ReservationsPage() {
                                 ? "WARNING"
                                 : b.status === "CANCELLED" || b.status === "NO_SHOW"
                                   ? "NEUTRAL"
-                                  : b.late_minutes >= 10 && b.status === "CONFIRMED"
+                                  : b.late_minutes >= lateGraceMinutes && b.status === "CONFIRMED"
                                     ? "DANGER"
                                     : "PURPLE"
                           }
                           label={
-                            b.late_minutes >= 10 && b.status === "CONFIRMED"
+                            b.late_minutes >= lateGraceMinutes && b.status === "CONFIRMED"
                               ? `Late (${b.late_minutes}m)`
                               : b.status.replaceAll("_", " ")
                           }
@@ -566,7 +568,7 @@ export default function ReservationsPage() {
                               Seat
                             </ActionButton>
                           )}
-                          {b.status === "CONFIRMED" && b.late_minutes >= 10 && (
+                          {b.status === "CONFIRMED" && b.late_minutes >= lateGraceMinutes && (
                             <ActionButton
                               size="sm"
                               variant="danger"

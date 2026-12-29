@@ -17,8 +17,21 @@ async function waitForFloor(page: import("@playwright/test").Page) {
   await expect(page.getByText(/14 \/ 40|Occupied/i).first()).toBeVisible();
 }
 
-test("capture R7 restaurant operations screenshots", async ({ page, context }) => {
+async function resetBlr03(request: import("@playwright/test").APIRequestContext) {
+  const login = await request.post("/api/v1/auth/demo-login", {
+    data: { outlet_code: "BLR-03", role: "manager" },
+  });
+  expect(login.ok()).toBeTruthy();
+  const { session_token } = (await login.json()) as { session_token: string };
+  const rst = await request.post(`/api/v1/outlets/${BLR03}/demo-reset`, {
+    headers: { Authorization: `Bearer ${session_token}` },
+  });
+  expect(rst.ok()).toBeTruthy();
+}
+
+test("capture R7 restaurant operations screenshots", async ({ page, context, request }) => {
   test.setTimeout(300000);
+  await resetBlr03(request);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/staff/login");
   await expect(page.getByRole("heading", { name: /Team Sign-In/i })).toBeVisible();
@@ -37,7 +50,9 @@ test("capture R7 restaurant operations screenshots", async ({ page, context }) =
   await page.getByRole("tab", { name: /Waiting/i }).click();
   await page.getByTestId("party-card-Q03-MKR4").click();
   await expect(page.getByTestId("context-panel-queue")).toBeVisible();
-  await expect(page.getByText(/Recommended table: M7/i)).toBeVisible();
+  await expect(
+    page.getByTestId("context-panel-queue").getByText(/Recommended table: M7/i)
+  ).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, "05-host-selected-party.png"), fullPage: true });
   await page.screenshot({ path: path.join(SHOTS, "06-host-recommendation-explanation.png"), fullPage: true });
 
@@ -78,26 +93,45 @@ test("capture R7 restaurant operations screenshots", async ({ page, context }) =
   await page.screenshot({ path: path.join(SHOTS, "14-reservation-conflict.png"), fullPage: true });
   await page.keyboard.press("Escape");
 
-  await signIn(page, "BLR-03", "host");
+  await signIn(page, "BLR-03", "manager");
   await page.goto(`/staff/${BLR03}/floor`);
   await waitForFloor(page);
+  // BLR-03 starts with M8 occupied; depart and reset M8 so the M8+M9 combination is genuinely free.
+  await page.getByTestId("floor-table-M8").click();
+  const guestsLeftM8 = page.getByRole("button", { name: /Guests left \(M8\)/i });
+  if (await guestsLeftM8.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await guestsLeftM8.click();
+    await expect(page.getByTestId("context-panel-table")).toContainText(/Cleaning/i, { timeout: 15000 });
+  }
+  const tableReadyM8 = page.getByRole("button", { name: /Table ready \(M8\)/i });
+  if (await tableReadyM8.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await tableReadyM8.click();
+    await expect(page.getByTestId("context-panel-table")).toContainText(/Available/i, { timeout: 15000 });
+  }
+  await page.getByRole("button", { name: /Clear selection/i }).click().catch(() => undefined);
   await page.getByRole("button", { name: /Add Walk-in/i }).click();
   await page.getByRole("button", { name: /^6$/ }).click();
   const comboChoice = page.locator("#walkin-table-choice");
   await expect(comboChoice).toBeVisible({ timeout: 15000 });
-  const comboOption = comboChoice.locator("option").filter({ hasText: /M8\+M9|combination/i }).first();
-  if (await comboOption.count()) {
-    const value = await comboOption.getAttribute("value");
-    if (value) await comboChoice.selectOption(value);
-    const seatBtn = page.getByRole("button", { name: /Seat now|Seat walk-in|Confirm seating/i }).first();
-    if (await seatBtn.count()) {
-      await seatBtn.click();
-    }
+  const comboOption = comboChoice.locator("option").filter({ hasText: /M8\s*\+\s*M9/i }).first();
+  await expect(comboOption).toHaveCount(1, { timeout: 15000 });
+  const value = await comboOption.getAttribute("value");
+  expect(value).toBeTruthy();
+  await comboChoice.selectOption(value!);
+  const seatBtn = page.getByRole("button", { name: /Seat now|Seat walk-in|Confirm seating/i }).first();
+  await expect(seatBtn).toBeVisible({ timeout: 15000 });
+  await seatBtn.click();
+  const overrideDialog = page.getByTestId("priority-override-dialog");
+  if (await overrideDialog.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await page.getByTestId("priority-override-reason").fill("Screenshot combination seating verification");
+    await overrideDialog.getByRole("button", { name: /Confirm override/i }).click();
+    await expect(overrideDialog).toHaveCount(0);
   }
   await page.keyboard.press("Escape").catch(() => undefined);
   await page.getByTestId("floor-table-M8").click();
   await expect(page.getByTestId("combination-seating-label")).toContainText(/M8\+M9|M8/);
   await page.screenshot({ path: path.join(SHOTS, "16-combination-seating.png"), fullPage: true });
+  await resetBlr03(request);
 
   await signIn(page, "BLR-03", "manager");
   await page.goto(`/staff/${BLR03}/editor`);
@@ -166,15 +200,25 @@ test("capture R7 restaurant operations screenshots", async ({ page, context }) =
   await waitForFloor(page);
   await page.screenshot({ path: path.join(SHOTS, "33-large-floor-performance.png"), fullPage: true });
 
+  // 1. Automatic offline -> online recovery
   await context.setOffline(true);
   await expect(page.getByText("Offline or stale sync")).toBeVisible({ timeout: 15000 });
   await page.screenshot({ path: path.join(SHOTS, "27-offline-state.png"), fullPage: true });
   await context.setOffline(false);
-  await page.getByRole("button", { name: /Retry sync/i }).click();
   await expect(page.getByText("Offline or stale sync")).toHaveCount(0, { timeout: 20000 });
   await expect(page.getByTestId("floor-canvas-svg")).toBeVisible();
   await expect(page.getByText(/14 \/ 40/)).toBeVisible({ timeout: 20000 });
   await page.screenshot({ path: path.join(SHOTS, "28-reconnection.png"), fullPage: true });
+
+  // 2. Manual Retry sync recovery with deterministic network abort
+  const floorPattern = `**/api/v1/outlets/${BLR03}/floor*`;
+  await page.route(floorPattern, (route) => route.abort("failed"));
+  await page.goto(`/staff/${BLR03}/floor`);
+  await expect(page.getByText("Offline or stale sync")).toBeVisible({ timeout: 15000 });
+  await page.unroute(floorPattern);
+  await page.getByRole("button", { name: /Retry sync/i }).click();
+  await expect(page.getByText("Offline or stale sync")).toHaveCount(0, { timeout: 20000 });
+  await expect(page.getByTestId("floor-canvas-svg")).toBeVisible();
 
   await context.clearCookies();
   await page.goto(`/staff/${BLR03}/floor`);

@@ -125,21 +125,31 @@ async def get_shift_report(
             v_params["sec"] = section_code
         visits = [dict(r) for r in (await session.execute(text(v_sql), v_params)).mappings().all()]
 
-        # Bookings cancellations / no-shows
-        cancellations = int(
-            await session.scalar(
-                text("SELECT count(*) FROM bookings WHERE outlet_id = :oid AND service_date = :sdate AND status = 'CANCELLED'"),
+        # Bookings outcome counts for service date
+        booking_counts = (
+            await session.execute(
+                text(
+                    """
+                    SELECT
+                        count(*) FILTER (
+                            WHERE status IN ('CONFIRMED', 'CHECKED_IN', 'SEATED', 'COMPLETED', 'NO_SHOW', 'CANCELLED', 'LEFT_UNSEATED')
+                        ) AS confirmed_reservations,
+                        count(*) FILTER (WHERE status = 'CANCELLED') AS total_cancellations,
+                        count(*) FILTER (WHERE status = 'CANCELLED' AND checked_in_at IS NULL) AS guest_cancellations,
+                        count(*) FILTER (WHERE status = 'NO_SHOW') AS no_shows,
+                        count(*) FILTER (WHERE status = 'CHECKED_IN') AS currently_checked_in
+                    FROM bookings
+                    WHERE outlet_id = :oid AND service_date = :sdate
+                    """
+                ),
                 {"oid": outlet_id, "sdate": service_date},
             )
-            or 0
-        )
-        no_shows = int(
-            await session.scalar(
-                text("SELECT count(*) FROM bookings WHERE outlet_id = :oid AND service_date = :sdate AND status = 'NO_SHOW'"),
-                {"oid": outlet_id, "sdate": service_date},
-            )
-            or 0
-        )
+        ).mappings().one()
+        confirmed_reservations = int(booking_counts["confirmed_reservations"] or 0)
+        cancellations = int(booking_counts["total_cancellations"] or 0)
+        guest_cancellations = int(booking_counts["guest_cancellations"] or 0)
+        no_shows = int(booking_counts["no_shows"] or 0)
+        currently_checked_in = int(booking_counts["currently_checked_in"] or 0)
         abandoned_waits = int(
             await session.scalar(
                 text("SELECT count(*) FROM queue_entries WHERE outlet_id = :oid AND service_date = :sdate AND state = 'LEFT'"),
@@ -157,20 +167,59 @@ async def get_shift_report(
 
         BOOKED_SOURCES = {"WEB", "PHONE", "EXTERNAL", "WHATSAPP", "SWIGGY_DINEOUT", "ZOMATO", "DISTRICT"}
         seated_visits = [v for v in visits if v["status"] in {"SEATED", "COMPLETED"}]
-        booked_covers = sum(int(v["party_size"]) for v in seated_visits if v["source"] in BOOKED_SOURCES)
+        booked_visits = [v for v in visits if v["source"] in BOOKED_SOURCES]
+        booked_seated = [v for v in seated_visits if v["source"] in BOOKED_SOURCES]
+
+        booked_covers = sum(int(v["party_size"]) for v in booked_seated)
         walkin_covers = sum(int(v["party_size"]) for v in seated_visits if v["source"] == "WALK_IN")
         total_covers = booked_covers + walkin_covers
 
         # Walk-in wait distribution
         walkin_waits = [float(v["wait_minutes"]) for v in seated_visits if v["source"] == "WALK_IN" and v["wait_minutes"] is not None]
-        # Reservation delay & on-time seating
+
+        # Explicit reservation attribution separating observed arrival from unknown-arrival seats
+        observed_arrival_visits = [v for v in booked_visits if v.get("arrival_observed") is True]
+        actual_arrivals = len(observed_arrival_visits) + currently_checked_in
+        on_time_arrivals = sum(1 for v in observed_arrival_visits if v["on_time_eligible"] is True)
+        late_arrivals = sum(1 for v in observed_arrival_visits if v["on_time_eligible"] is False)
+        arrived_but_left = sum(
+            1 for v in booked_visits if v["status"] == "ARRIVED_LEFT" or v.get("disposition") == "ARRIVED_LEFT"
+        )
+        unable_to_honour = sum(
+            1 for v in booked_visits if v["status"] == "UNABLE_TO_HONOUR" or v.get("disposition") == "UNABLE_TO_HONOUR"
+        )
+        unknown_arrival_seats = sum(1 for v in booked_seated if v.get("arrival_observed") is False)
+
+        # Restaurant delay strictly over seated visits with observed arrival
         res_delays = [
             float(v["reservation_delay_minutes"])
-            for v in seated_visits
-            if v["source"] in BOOKED_SOURCES and v["reservation_delay_minutes"] is not None
+            for v in booked_seated
+            if v.get("arrival_observed") is True and v["reservation_delay_minutes"] is not None
         ]
-        on_time_eligible = [v for v in visits if v["on_time_eligible"] or v["status"] == "NO_SHOW"]
-        on_time_ok = [v for v in on_time_eligible if v["on_time_seated"] is True]
+        # Schedule lateness over seated booked visits (includes unknown-arrival direct seats)
+        sched_lateness = [
+            float(v["schedule_lateness_minutes"])
+            for v in booked_seated
+            if v.get("schedule_lateness_minutes") is not None
+        ]
+
+        # On-time seating denominator: observed-arrival eligible reservations ONLY
+        # (includes eligible ARRIVED_LEFT failures; excludes NO_SHOW, pre-arrival cancels, late arrivals, unknown arrivals).
+        on_time_elig_rows = [
+            v for v in booked_visits if v.get("arrival_observed") is True and v["on_time_eligible"] is True
+        ]
+        on_time_ok_rows = [v for v in on_time_elig_rows if v["on_time_seated"] is True]
+        on_time_excluded = len(booked_visits) - len(on_time_elig_rows)
+        on_time_status = (
+            "UNAVAILABLE"
+            if not on_time_elig_rows
+            else ("PARTIAL" if unknown_arrival_seats > 0 else "COMPLETE")
+        )
+        res_delay_status = (
+            "UNAVAILABLE"
+            if not res_delays
+            else ("PARTIAL" if unknown_arrival_seats > 0 else "COMPLETE")
+        )
 
         # Seat utilization: occupied guest-hours (excluding cleaning) / available seat-hours
         sess_rows = (
@@ -188,6 +237,14 @@ async def get_shift_report(
 
         occupied_guest_hours = 0.0
         missing_events: list[dict[str, str]] = []
+        for v in booked_seated:
+            if v.get("arrival_observed") is False:
+                missing_events.append(
+                    {
+                        "type": "MISSING_ARRIVAL_TIMESTAMP",
+                        "detail": f"Visit {v['visit_ref']} was seated without a recorded check-in timestamp",
+                    }
+                )
         shift_start = svc["opens_at_utc"].astimezone(UTC) if svc else None
         shift_end = svc["closes_at_utc"].astimezone(UTC) if svc else None
 
@@ -289,23 +346,48 @@ async def get_shift_report(
             "shift": shift_name,
             "section_filter": section_code,
             "period_local": period_local,
+            "service_period": period_local,
+            "timezone": tz_name,
             "as_of_utc": as_of_iso,
+            "reservation_outcomes": {
+                "confirmed_reservations": confirmed_reservations,
+                "actual_arrivals": actual_arrivals,
+                "on_time_arrivals": on_time_arrivals,
+                "late_arrivals": late_arrivals,
+                "no_shows": no_shows,
+                "guest_cancellations": guest_cancellations,
+                "arrived_but_left": arrived_but_left,
+                "unable_to_honour": unable_to_honour,
+                "unknown_arrival_seats": unknown_arrival_seats,
+            },
             "metrics": {
-                "booked_covers": metric_box(value=booked_covers, numerator=booked_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
-                "walkin_covers": metric_box(value=walkin_covers, numerator=walkin_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers"),
-                "cancellations": metric_box(value=cancellations, numerator=cancellations, denominator=None, count=cancellations, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
-                "no_shows": metric_box(value=no_shows, numerator=no_shows, denominator=None, count=no_shows, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings"),
-                "abandoned_waits": metric_box(value=abandoned_waits, numerator=abandoned_waits, denominator=joined_waits or None, count=joined_waits, status="COMPLETE" if joined_waits > 0 else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="parties"),
-                "seat_utilization": metric_box(value=utilization, numerator=round(occupied_guest_hours, 2), denominator=available_seat_hours, count=total_seats, status=util_status, period_local=period_local, as_of_utc=as_of_iso, unit="ratio"),
-                "walkin_wait_median_min": metric_box(value=percentile(walkin_waits, 0.5), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-                "walkin_wait_p90_min": metric_box(value=percentile(walkin_waits, 0.9), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-                "reservation_delay_median_min": metric_box(value=percentile(res_delays, 0.5), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-                "reservation_delay_p90_min": metric_box(value=percentile(res_delays, 0.9), numerator=None, denominator=len(res_delays) or None, count=len(res_delays), status="COMPLETE" if res_delays else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min"),
-                "on_time_seating_pct": metric_box(value=round((len(on_time_ok) / len(on_time_eligible)) * 100.0, 2) if on_time_eligible else None, numerator=len(on_time_ok), denominator=len(on_time_eligible) or None, count=len(on_time_eligible), status="COMPLETE" if on_time_eligible else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="%"),
-                "bill_coverage_pct": metric_box(value=coverage_pct, numerator=matched_visits, denominator=total_visits_count or None, count=total_visits_count, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="%"),
-                "net_sales_paise": metric_box(value=reported_sales, numerator=reported_sales, denominator=matched_visits if bill_status != "UNAVAILABLE" else None, count=matched_visits, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
-                "avg_per_matched_cover_paise": metric_box(value=avg_per_cover, numerator=reported_sales, denominator=matched_covers or None, count=matched_covers, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise"),
-                "sales_per_available_seat_hour_paise": metric_box(value=sales_per_seat_hr, numerator=reported_sales, denominator=available_seat_hours, count=total_seats, status=bill_status if available_seat_hours else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="paise/seat-hr"),
+                "booked_covers": metric_box(value=booked_covers, numerator=booked_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers", timezone=tz_name),
+                "walkin_covers": metric_box(value=walkin_covers, numerator=walkin_covers, denominator=total_covers or None, count=len(seated_visits), status="COMPLETE" if seated_visits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="covers", timezone=tz_name),
+                "confirmed_reservations": metric_box(value=confirmed_reservations, numerator=confirmed_reservations, denominator=None, count=confirmed_reservations, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings", timezone=tz_name),
+                "actual_arrivals": metric_box(value=actual_arrivals, numerator=actual_arrivals, denominator=confirmed_reservations or None, count=actual_arrivals, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="parties", timezone=tz_name),
+                "on_time_arrivals": metric_box(value=on_time_arrivals, numerator=on_time_arrivals, denominator=actual_arrivals or None, count=on_time_arrivals, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="parties", timezone=tz_name),
+                "late_arrivals": metric_box(value=late_arrivals, numerator=late_arrivals, denominator=actual_arrivals or None, count=late_arrivals, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="parties", timezone=tz_name),
+                "guest_cancellations": metric_box(value=guest_cancellations, numerator=guest_cancellations, denominator=None, count=guest_cancellations, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings", timezone=tz_name),
+                "cancellations": metric_box(value=cancellations, numerator=cancellations, denominator=None, count=cancellations, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings", timezone=tz_name),
+                "no_shows": metric_box(value=no_shows, numerator=no_shows, denominator=None, count=no_shows, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="bookings", timezone=tz_name),
+                "arrived_but_left": metric_box(value=arrived_but_left, numerator=arrived_but_left, denominator=None, count=arrived_but_left, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="parties", timezone=tz_name),
+                "unable_to_honour": metric_box(value=unable_to_honour, numerator=unable_to_honour, denominator=None, count=unable_to_honour, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="parties", timezone=tz_name),
+                "unknown_arrival_seats": metric_box(value=unknown_arrival_seats, numerator=unknown_arrival_seats, denominator=len(booked_seated) or None, count=unknown_arrival_seats, status="COMPLETE", period_local=period_local, as_of_utc=as_of_iso, unit="parties", timezone=tz_name),
+                "abandoned_waits": metric_box(value=abandoned_waits, numerator=abandoned_waits, denominator=joined_waits or None, count=joined_waits, status="COMPLETE" if joined_waits > 0 else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="parties", timezone=tz_name),
+                "seat_utilization": metric_box(value=utilization, numerator=round(occupied_guest_hours, 2), denominator=available_seat_hours, count=total_seats, status=util_status, period_local=period_local, as_of_utc=as_of_iso, unit="ratio", timezone=tz_name),
+                "walkin_wait_median_min": metric_box(value=percentile(walkin_waits, 0.5), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "walkin_wait_p90_min": metric_box(value=percentile(walkin_waits, 0.9), numerator=None, denominator=len(walkin_waits) or None, count=len(walkin_waits), status="COMPLETE" if walkin_waits else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "reservation_delay_median_min": metric_box(value=percentile(res_delays, 0.5), numerator=None, denominator=len(res_delays), count=len(res_delays), included_count=len(res_delays), excluded_count=unknown_arrival_seats, status=res_delay_status, period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "reservation_delay_p90_min": metric_box(value=percentile(res_delays, 0.9), numerator=None, denominator=len(res_delays), count=len(res_delays), included_count=len(res_delays), excluded_count=unknown_arrival_seats, status=res_delay_status, period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "reservation_delay_p95_min": metric_box(value=percentile(res_delays, 0.95), numerator=None, denominator=len(res_delays), count=len(res_delays), included_count=len(res_delays), excluded_count=unknown_arrival_seats, status=res_delay_status, period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "schedule_lateness_median_min": metric_box(value=percentile(sched_lateness, 0.5), numerator=None, denominator=len(sched_lateness), count=len(sched_lateness), included_count=len(sched_lateness), excluded_count=len(booked_seated) - len(sched_lateness), status="COMPLETE" if sched_lateness else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "schedule_lateness_p90_min": metric_box(value=percentile(sched_lateness, 0.9), numerator=None, denominator=len(sched_lateness), count=len(sched_lateness), included_count=len(sched_lateness), excluded_count=len(booked_seated) - len(sched_lateness), status="COMPLETE" if sched_lateness else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "schedule_lateness_p95_min": metric_box(value=percentile(sched_lateness, 0.95), numerator=None, denominator=len(sched_lateness), count=len(sched_lateness), included_count=len(sched_lateness), excluded_count=len(booked_seated) - len(sched_lateness), status="COMPLETE" if sched_lateness else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="min", timezone=tz_name),
+                "on_time_seating_pct": metric_box(value=round((len(on_time_ok_rows) / len(on_time_elig_rows)) * 100.0, 2) if on_time_elig_rows else None, numerator=len(on_time_ok_rows), denominator=len(on_time_elig_rows), count=len(on_time_elig_rows), included_count=len(on_time_elig_rows), excluded_count=on_time_excluded, status=on_time_status, period_local=period_local, as_of_utc=as_of_iso, unit="%", timezone=tz_name),
+                "bill_coverage_pct": metric_box(value=coverage_pct, numerator=matched_visits, denominator=total_visits_count or None, count=total_visits_count, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="%", timezone=tz_name),
+                "net_sales_paise": metric_box(value=reported_sales, numerator=reported_sales, denominator=matched_visits if bill_status != "UNAVAILABLE" else None, count=matched_visits, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise", timezone=tz_name),
+                "avg_per_matched_cover_paise": metric_box(value=avg_per_cover, numerator=reported_sales, denominator=matched_covers or None, count=matched_covers, status=bill_status, period_local=period_local, as_of_utc=as_of_iso, unit="paise", timezone=tz_name),
+                "sales_per_available_seat_hour_paise": metric_box(value=sales_per_seat_hr, numerator=reported_sales, denominator=available_seat_hours, count=total_seats, status=bill_status if available_seat_hours else "UNAVAILABLE", period_local=period_local, as_of_utc=as_of_iso, unit="paise/seat-hr", timezone=tz_name),
             },
             "channel_breakdown": channel_breakdown,
             "missing_events": missing_events,

@@ -23,8 +23,10 @@ from app.domain.planner import (
     evaluate_candidates,
 )
 from app.services.booking_service import verify_staff_membership
+from app.services.queue_enforcement import enforce_queue_priority
 from app.services.r4_actions import (
     handle_cancel_staff_booking,
+    handle_mark_arrived_left,
     handle_modify_staff_booking,
     handle_queue_acknowledge,
     handle_queue_escalate,
@@ -454,11 +456,13 @@ async def _handle_mark_no_show(state: _ActionState) -> CommandOutcome:
             """
             INSERT INTO visits (
                 id, outlet_id, visit_ref, source, booking_id, party_size, service_date,
-                section_code, promised_at_utc, arrived_at, status,
+                section_code, promised_at_utc, arrived_at, checked_in_at, seated_at,
+                arrival_observed, status, disposition,
                 on_time_eligible, on_time_seated
             ) VALUES (
                 :vid, :oid, :vref, :src, :bid, :psize, :sdate,
-                'MAIN', :prom, :prom, 'NO_SHOW', false, false
+                'MAIN', :prom, NULL, NULL, NULL,
+                false, 'NO_SHOW', 'NO_SHOW', false, NULL
             )
             """
         ),
@@ -538,6 +542,21 @@ async def _handle_issue_offer(state: _ActionState) -> CommandOutcome:
             f"Cannot offer {tbl.label}: protected, occupied, cleaning, or incompatible.",
             {"reasons": reasons or [r.reason_code for r in plan.rejections]},
         )
+
+    rev = await enforce_queue_priority(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        window=offer_window,
+        chosen_table_ids=(table_id,),
+        chosen_labels=(tbl.label,),
+        target_queue_id=qid,
+        target_joined_at=q["joined_at"],
+        payload=payload,
+    )
 
     offer_id = uuid4()
     alloc_id = uuid4()
@@ -711,14 +730,28 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
             {"oid": outlet_id, "aid": b["active_allocation_id"], "now": now},
         )
 
-    # Calculate reservation delay relative to max(scheduled_start, checked_in_at)
-    checked_in = b["checked_in_at"].astimezone(UTC) if b["checked_in_at"] else now
+    # Separate observed arrival from promised time; never fabricate check-in or 0-min delay.
     sched = b["scheduled_start_utc"].astimezone(UTC)
     grace_end = sched + timedelta(minutes=snapshot.policy.late_grace_minutes)
-    ref_time = max(sched, checked_in)
-    delay_min = max(0, int((now - ref_time).total_seconds() // 60))
-    on_time_elig = checked_in <= grace_end
-    on_time_ok = (delay_min <= 10) if on_time_elig else None
+    has_observed_arrival = b["checked_in_at"] is not None
+    schedule_lateness = max(0, int((now - sched).total_seconds() // 60))
+
+    arrived_val: datetime | None = (
+        b["checked_in_at"].astimezone(UTC) if has_observed_arrival else None
+    )
+    guest_lateness: int | None = None
+    post_arrival_wait: int | None = None
+    delay_min: int | None = None
+    on_time_elig = False
+    on_time_ok: bool | None = None
+
+    if arrived_val is not None:
+        guest_lateness = max(0, int((arrived_val - sched).total_seconds() // 60))
+        post_arrival_wait = max(0, int((now - arrived_val).total_seconds() // 60))
+        ref_time = max(sched, arrived_val)
+        delay_min = max(0, int((now - ref_time).total_seconds() // 60))
+        on_time_elig = arrived_val <= grace_end
+        on_time_ok = (delay_min <= 10) if on_time_elig else None
 
     primary_tid = chosen.table_ids[0]
     primary_tbl = tbl_by_id[primary_tid]
@@ -732,11 +765,15 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
             INSERT INTO visits (
                 id, outlet_id, visit_ref, source, booking_id, party_size, service_date,
                 section_code, promised_at_utc, arrived_at, checked_in_at, seated_at,
-                status, reservation_delay_minutes, on_time_eligible, on_time_seated
+                arrival_observed, guest_lateness_minutes, post_arrival_wait_minutes,
+                schedule_lateness_minutes, status, disposition,
+                reservation_delay_minutes, on_time_eligible, on_time_seated
             ) VALUES (
                 :vid, :oid, :vref, :src, :bid, :psize, :sdate,
                 :sec, :prom, :arr, :ci, :now,
-                'SEATED', :delay, :elig, :ok
+                :obs, :glate, :pwait,
+                :slate, 'SEATED', 'SEATED',
+                :delay, :elig, :ok
             )
             """
         ),
@@ -750,9 +787,13 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
             "sdate": b["service_date"],
             "sec": primary_tbl.section_code,
             "prom": sched,
-            "arr": checked_in,
-            "ci": checked_in,
+            "arr": arrived_val,
+            "ci": arrived_val,
             "now": now,
+            "obs": has_observed_arrival,
+            "glate": guest_lateness,
+            "pwait": post_arrival_wait,
+            "slate": schedule_lateness,
             "delay": delay_min,
             "elig": on_time_elig,
             "ok": on_time_ok,
@@ -819,7 +860,6 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
             UPDATE bookings
             SET status = 'SEATED',
                 active_allocation_id = :aid,
-                checked_in_at = COALESCE(checked_in_at, :now),
                 seated_at = :now,
                 version = version + 1,
                 updated_at = :now
@@ -840,7 +880,12 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
         entity_id=bid,
         reason=None,
         occurred_at=now,
-        metadata={"table_label": primary_tbl.label, "delay_minutes": delay_min},
+        metadata={
+            "table_label": primary_tbl.label,
+            "delay_minutes": delay_min,
+            "schedule_lateness_minutes": schedule_lateness,
+            "arrival_observed": has_observed_arrival,
+        },
     )
     return CommandOutcome(
         status_code=200,
@@ -850,6 +895,8 @@ async def _handle_seat_booking(state: _ActionState) -> CommandOutcome:
             "visit_id": str(visit_id),
             "table_label": primary_tbl.label,
             "reservation_delay_minutes": delay_min,
+            "schedule_lateness_minutes": schedule_lateness,
+            "arrival_observed": has_observed_arrival,
             "status": "SEATED",
         },
         new_revision=rev,
@@ -938,6 +985,23 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
             {"reasons": [r.reason_code for r in plan.rejections]},
         )
 
+    if offer_row is None:
+        rev = await enforce_queue_priority(
+            session,
+            snapshot=snapshot,
+            outlet_id=outlet_id,
+            actor=actor,
+            now=now,
+            revision=rev,
+            window=seat_window,
+            chosen_table_ids=tuple(chosen.table_ids),
+            chosen_labels=tuple(chosen.labels),
+            target_queue_id=qid,
+            target_joined_at=q["joined_at"],
+            payload=payload,
+            exclude_allocation_ids=exclude_ids,
+        )
+
     if offer_row is not None:
         await session.execute(
             text(
@@ -963,10 +1027,10 @@ async def _handle_seat_queue(state: _ActionState) -> CommandOutcome:
             """
             INSERT INTO visits (
                 id, outlet_id, visit_ref, source, queue_entry_id, party_size, service_date,
-                section_code, arrived_at, seated_at, status, wait_minutes
+                section_code, arrived_at, seated_at, arrival_observed, status, disposition, wait_minutes
             ) VALUES (
                 :vid, :oid, :vref, 'WALK_IN', :qid, :psize, :sdate,
-                :sec, :arr, :now, 'SEATED', :wait
+                :sec, :arr, :now, true, 'SEATED', 'SEATED', :wait
             )
             """
         ),
@@ -1128,6 +1192,20 @@ async def _handle_seat_walkin(state: _ActionState) -> CommandOutcome:
             {"reasons": [r.reason_code for r in plan.rejections]},
         )
     tbl = tbl_by_id[table_id]
+    rev = await enforce_queue_priority(
+        session,
+        snapshot=snapshot,
+        outlet_id=outlet_id,
+        actor=actor,
+        now=now,
+        revision=rev,
+        window=seat_window,
+        chosen_table_ids=(table_id,),
+        chosen_labels=(tbl.label,),
+        target_queue_id=None,
+        target_joined_at=None,
+        payload=payload,
+    )
     visit_id = uuid4()
     alloc_id = uuid4()
     session_id = uuid4()
@@ -1138,10 +1216,10 @@ async def _handle_seat_walkin(state: _ActionState) -> CommandOutcome:
             """
             INSERT INTO visits (
                 id, outlet_id, visit_ref, source, party_size, service_date,
-                section_code, arrived_at, seated_at, status, wait_minutes
+                section_code, arrived_at, seated_at, arrival_observed, status, disposition, wait_minutes
             ) VALUES (
                 :vid, :oid, :vref, 'WALK_IN', :psize, :sdate,
-                :sec, :now, :now, 'SEATED', 0
+                :sec, :now, :now, true, 'SEATED', 'SEATED', 0
             )
             """
         ),
@@ -2094,6 +2172,7 @@ _ACTION_HANDLERS: dict[str, ActionHandler] = {
     "seat_combination": handle_seat_combination,
     "modify_staff_booking": handle_modify_staff_booking,
     "cancel_staff_booking": handle_cancel_staff_booking,
+    "mark_arrived_left": handle_mark_arrived_left,
 }
 
 
@@ -2185,6 +2264,7 @@ async def execute_team_action(
             in {
                 "staff_booking",
                 "mark_no_show",
+                "mark_arrived_left",
                 "seat_booking",
                 "seat_queue",
                 "seat_walkin",

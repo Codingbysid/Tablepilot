@@ -12,6 +12,8 @@ export function ConfirmationDialog({
   cancelLabel = "Cancel",
   tone = "danger",
   loading = false,
+  confirmDisabled = false,
+  testId,
   children,
   onConfirm,
   onCancel,
@@ -23,6 +25,8 @@ export function ConfirmationDialog({
   cancelLabel?: string;
   tone?: "primary" | "danger" | "warning";
   loading?: boolean;
+  confirmDisabled?: boolean;
+  testId?: string;
   children?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
@@ -44,6 +48,7 @@ export function ConfirmationDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
+      data-testid={testId}
       onClick={onCancel}
     >
       <div
@@ -69,7 +74,7 @@ export function ConfirmationDialog({
           <ActionButton variant="secondary" onClick={onCancel} disabled={loading}>
             {cancelLabel}
           </ActionButton>
-          <ActionButton variant={tone} onClick={onConfirm} loading={loading}>
+          <ActionButton variant={tone} onClick={onConfirm} loading={loading} disabled={confirmDisabled}>
             {confirmLabel}
           </ActionButton>
         </div>

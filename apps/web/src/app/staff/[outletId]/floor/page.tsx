@@ -12,11 +12,14 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { API_BASE, ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
-import type {
-  FloorSnapshot,
-  Recommendation,
-  SelectedParty,
+import { API_BASE, ApiError, apiFetch, formatIstTime, newIdempotencyKey } from "@/lib/api";
+import {
+  canOverrideQueuePriority,
+  type DisplacedParty,
+  type FloorSnapshot,
+  type PriorityViolationState,
+  type Recommendation,
+  type SelectedParty,
 } from "@/lib/workspaceTypes";
 import { ApplicationShell } from "@/components/workspace/ApplicationShell";
 import type { SyncState } from "@/components/workspace/ConnectionStatus";
@@ -32,6 +35,7 @@ import {
 import { MetricCard } from "@/components/ui/MetricCard";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -64,6 +68,9 @@ export default function HostFloorPage() {
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [newResOpen, setNewResOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [priorityOverride, setPriorityOverride] = useState<PriorityViolationState | null>(null);
+  const [overrideReason, setOverrideReason] = useState("");
+  const [priorityBlocked, setPriorityBlocked] = useState<PriorityViolationState | null>(null);
 
   const reqSeqRef = useRef(0);
   const snapshotRef = useRef<FloorSnapshot | null>(null);
@@ -226,11 +233,12 @@ export default function HostFloorPage() {
     action: string,
     payload: Record<string, unknown>,
     ifMatch?: number
-  ): Promise<boolean> => {
-    if (writesDisabled) return false;
+  ): Promise<{ ok: boolean; error?: ApiError }> => {
+    if (writesDisabled) return { ok: false };
     setBusy(true);
     setErrorMsg(null);
     setActionMsg(null);
+    setPriorityBlocked(null);
     try {
       await apiFetch(`/outlets/${outletId}/actions`, {
         method: "POST",
@@ -240,10 +248,36 @@ export default function HostFloorPage() {
       });
       setActionMsg(`Completed: ${action.replaceAll("_", " ")}`);
       await loadFloor();
-      return true;
+      return { ok: true };
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Action could not be completed.");
-      return false;
+      if (err instanceof ApiError && err.code === "QUEUE_PRIORITY_VIOLATION") {
+        const displacedParties = Array.isArray(err.details?.displaced_parties)
+          ? (err.details.displaced_parties as DisplacedParty[])
+          : [];
+        const tableLabels = Array.isArray(err.details?.table_labels)
+          ? (err.details.table_labels as string[])
+          : [];
+        const violation: PriorityViolationState = {
+          action,
+          payload,
+          ifMatch,
+          tableLabels,
+          displacedParties,
+          message: err.message,
+        };
+        if (canOverrideQueuePriority(snapshot?.actor_role)) {
+          setOverrideReason("");
+          setPriorityOverride(violation);
+          setPriorityBlocked(null);
+        } else {
+          setPriorityOverride(null);
+          setPriorityBlocked(violation);
+        }
+        return { ok: false, error: err };
+      }
+      const apiErr = err instanceof ApiError ? err : undefined;
+      setErrorMsg(apiErr ? apiErr.message : "Action could not be completed.");
+      return { ok: false, error: apiErr };
     } finally {
       setBusy(false);
     }
@@ -343,6 +377,7 @@ export default function HostFloorPage() {
     if (!(keepWaitingQueue && (isTargetable || isResetting))) {
       selectedPartySelRef.current = null;
       setSelectedPartyRef(null);
+      setPriorityBlocked(null);
     }
     setSelectedTableId(tableId);
     if (typeof window !== "undefined" && window.innerWidth < 1280) {
@@ -354,6 +389,7 @@ export default function HostFloorPage() {
     const nextRef = { kind: party.kind, id: party.item.id };
     selectedPartySelRef.current = nextRef;
     setSelectedPartyRef(nextRef);
+    setPriorityBlocked(null);
     if (party.kind === "booking" && party.item.assigned_table_ids?.[0]) {
       setSelectedTableId(party.item.assigned_table_ids[0]);
     } else if (party.kind === "queue" && party.item.offer?.table_ids?.[0]) {
@@ -370,6 +406,7 @@ export default function HostFloorPage() {
     selectedPartySelRef.current = null;
     setSelectedPartyRef(null);
     setSelectedTableId(null);
+    setPriorityBlocked(null);
     setMobileDrawerOpen(false);
   };
 
@@ -717,6 +754,8 @@ export default function HostFloorPage() {
                 role={snapshot?.actor_role || "host"}
                 writesDisabled={writesDisabled}
                 busy={busy}
+                lateGraceMinutes={snapshot?.policy?.late_grace_minutes ?? 10}
+                priorityBlocked={priorityBlocked}
                 onClearSelection={clearSelection}
                 onSelectTable={selectTable}
                 onRunAction={runAction}
@@ -751,6 +790,8 @@ export default function HostFloorPage() {
             role={snapshot?.actor_role || "host"}
             writesDisabled={writesDisabled}
             busy={busy}
+            lateGraceMinutes={snapshot?.policy?.late_grace_minutes ?? 10}
+            priorityBlocked={priorityBlocked}
             onClearSelection={clearSelection}
             onSelectTable={selectTable}
             onRunAction={runAction}
@@ -777,6 +818,11 @@ export default function HostFloorPage() {
             outletId={outletId}
             outletSlug={snapshot.outlet.slug}
             sections={snapshot.sections}
+            role={snapshot.actor_role}
+            onPriorityViolation={(violation) => {
+              setOverrideReason("");
+              setPriorityOverride(violation);
+            }}
             onCreated={() => void loadFloor()}
           />
           <NewReservationSheet
@@ -788,6 +834,82 @@ export default function HostFloorPage() {
           />
         </>
       )}
+
+      <ConfirmationDialog
+        open={Boolean(priorityOverride)}
+        testId="priority-override-dialog"
+        title="Authorise Queue Priority Override"
+        description={
+          priorityOverride
+            ? `Seating or offering ${priorityOverride.tableLabels.join(" + ") || "this table"} displaces an earlier compatible waiting party.`
+            : ""
+        }
+        confirmLabel="Confirm override"
+        tone="warning"
+        loading={busy}
+        confirmDisabled={busy || !overrideReason.trim()}
+        onConfirm={async () => {
+          if (!priorityOverride || !overrideReason.trim()) return;
+          const prompt = priorityOverride;
+          const res = await runAction(
+            prompt.action,
+            {
+              ...prompt.payload,
+              override_priority: true,
+              override_reason: overrideReason.trim(),
+            },
+            prompt.ifMatch
+          );
+          if (res.ok) {
+            setPriorityOverride(null);
+            setOverrideReason("");
+            prompt.onSuccess?.();
+          }
+        }}
+        onCancel={() => {
+          setPriorityOverride(null);
+          setOverrideReason("");
+        }}
+      >
+        {priorityOverride && (
+          <div className="space-y-3 text-xs text-tp-ink">
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
+              <p className="font-semibold text-amber-950">
+                Displaced earlier waiting {priorityOverride.displacedParties.length === 1 ? "party" : "parties"}
+              </p>
+              <ul className="mt-1.5 space-y-1 text-amber-950">
+                {priorityOverride.displacedParties.map((p) => (
+                  <li key={p.queue_entry_id} className="flex flex-wrap items-center justify-between gap-1">
+                    <span>
+                      <strong>{p.guest_display_name}</strong> ({p.party_size}p · {p.reference_code})
+                    </span>
+                    <span className="tabular-nums text-[11px] opacity-80">
+                      Joined {formatIstTime(p.joined_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="rounded-lg border border-tp-border bg-tp-subtle/60 p-2.5 text-[11px] text-tp-muted">
+              Queue priority overrides are audited and cannot bypass occupied tables, cleaning,
+              closures, verified accessibility requirements, or protected reservations.
+            </p>
+            <label htmlFor="priority-override-reason" className="block font-semibold text-tp-ink">
+              Override reason (required)
+              <input
+                id="priority-override-reason"
+                data-testid="priority-override-reason"
+                aria-label="Override reason"
+                type="text"
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                placeholder="e.g. Earlier party stepped away briefly"
+                className="mt-1 min-h-[40px] w-full rounded-lg border border-tp-border px-3 text-sm font-normal"
+              />
+            </label>
+          </div>
+        )}
+      </ConfirmationDialog>
     </ApplicationShell>
   );
 }
