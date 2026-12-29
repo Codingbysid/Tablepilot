@@ -423,7 +423,7 @@ async def run_worker_once(session: AsyncSession) -> dict[str, Any]:
                             )
                             OR EXISTS (
                                 SELECT 1 FROM closures
-                                WHERE outlet_id = :oid AND active = true AND ends_at_utc > now()
+                                WHERE outlet_id = :oid AND active = true AND upper(window_utc) > now()
                             )
                         )
                         """
