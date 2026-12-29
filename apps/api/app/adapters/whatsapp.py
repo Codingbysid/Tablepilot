@@ -161,6 +161,35 @@ async def send_whatsapp_message(
     ph = hash_phone(to_phone_e164)
     period_month = ts.strftime("%Y-%m")
 
+    # 0. R9 SHADOW mode suppression: never send outbound guest messages in SHADOW mode
+    outlet_mode = await session.scalar(
+        text("SELECT pilot_mode FROM outlets WHERE id = :oid"),
+        {"oid": outlet_id},
+    )
+    if str(outlet_mode or "").upper() == "SHADOW":
+        await session.execute(
+            text(
+                """
+                INSERT INTO whatsapp_messages (
+                    id, outlet_id, thread_id, direction, provider_message_id, body, delivery_status, created_at
+                ) VALUES (:id, :oid, :tid, 'OUTBOUND', NULL, :body, 'SUPPRESSED_SHADOW_MODE', :ts)
+                """
+            ),
+            {
+                "id": uuid4(),
+                "oid": outlet_id,
+                "tid": thread_id,
+                "body": "[SUPPRESSED: SHADOW MODE]",
+                "ts": ts,
+            },
+        )
+        return WhatsAppSendResult(
+            delivered=False,
+            provider="policy",
+            status="SUPPRESSED_SHADOW_MODE",
+            reason="SUPPRESSED_SHADOW_MODE",
+        )
+
     # 1. Opt-out / consent check
     if not bypass_opt_out:
         consent = (

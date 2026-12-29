@@ -409,12 +409,19 @@ async def test_later_compatible_offer_records_eligible_skip(client: AsyncClient)
         headers={**host, "Idempotency-Key": f"r7-a-{uuid4()}"},
         json={"action": "staff_join_queue", "payload": {"party_size": 2, "guest_display_name": "Party A"}},
     )
+    assert first.status_code == 201, first.text
+    clk = await client.post(
+        f"/v1/outlets/{BLR01_ID}/demo-clock",
+        headers=host,
+        json={"advance_minutes": 1},
+    )
+    assert clk.status_code == 200, clk.text
     second = await client.post(
         f"/v1/outlets/{BLR01_ID}/actions",
         headers={**host, "Idempotency-Key": f"r7-b-{uuid4()}"},
         json={"action": "staff_join_queue", "payload": {"party_size": 2, "guest_display_name": "Party B"}},
     )
-    assert first.status_code == 201 and second.status_code == 201
+    assert second.status_code == 201, second.text
     offer_denied = await client.post(
         f"/v1/outlets/{BLR01_ID}/actions",
         headers={**host, "Idempotency-Key": f"r7-offb-deny-{uuid4()}"},

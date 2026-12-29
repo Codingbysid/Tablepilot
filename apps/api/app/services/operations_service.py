@@ -548,6 +548,7 @@ async def get_floor_snapshot(
                 text(
                     """
                     SELECT o.id, o.code, o.slug, o.name, o.timezone,
+                           o.pilot_mode, o.is_synthetic,
                            org.name AS organization_name,
                            s.revision, s.demo_clock_utc, s.sales_paused
                     FROM outlets o
@@ -1382,6 +1383,8 @@ async def get_floor_snapshot(
             "name": outlet["name"],
             "timezone": tz_name,
             "sales_paused": bool(outlet["sales_paused"]),
+            "pilot_mode": str(outlet.get("pilot_mode") or "ASSISTED"),
+            "is_synthetic": bool(outlet.get("is_synthetic") or False),
         },
         "policy": policy_summary,
         "organization_name": str(outlet["organization_name"]),
@@ -1687,6 +1690,7 @@ async def get_outlet_context(
                 text(
                     """
                     SELECT o.id, o.code, o.slug, o.name, o.timezone,
+                           o.pilot_mode, o.is_synthetic,
                            org.name AS organization_name,
                            s.revision, s.demo_clock_utc, s.sales_paused
                     FROM outlets o
@@ -1977,6 +1981,8 @@ async def get_outlet_context(
             "name": outlet["name"],
             "timezone": tz_name,
             "sales_paused": bool(outlet["sales_paused"]),
+            "pilot_mode": str(outlet.get("pilot_mode") or "ASSISTED"),
+            "is_synthetic": bool(outlet.get("is_synthetic") or False),
         },
         "policy": ctx_policy,
         "organization_name": str(outlet["organization_name"]),

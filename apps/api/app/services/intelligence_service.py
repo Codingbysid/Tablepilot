@@ -1258,3 +1258,357 @@ async def log_staffing_decision(
             occurred_at=now_utc,
         )
     return {"id": str(snap_id), "decision": norm, "reason": reason}
+
+
+async def _compute_pilot_window_metrics(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    start_date: date,
+    end_date: date,
+    tz_name: str,
+) -> dict[str, Any]:
+    """Compute honest, denominator-explicit operational metrics for a date range."""
+    tz = ZoneInfo(tz_name)
+    start_utc = datetime(start_date.year, start_date.month, start_date.day, tzinfo=tz).astimezone(UTC)
+    end_utc = (
+        datetime(end_date.year, end_date.month, end_date.day, tzinfo=tz) + timedelta(days=1)
+    ).astimezone(UTC)
+
+    def _m(
+        label: str,
+        val: float | int | None,
+        *,
+        num: int | None = None,
+        den: int | None = None,
+        unit: str = "",
+    ) -> dict[str, Any]:
+        if val is None or (den is not None and den == 0):
+            return {
+                "label": label,
+                "value": None,
+                "numerator": num,
+                "denominator": den,
+                "unit": unit,
+                "completeness": "UNAVAILABLE",
+            }
+        return {
+            "label": label,
+            "value": round(float(val), 1) if isinstance(val, float) else val,
+            "numerator": num,
+            "denominator": den,
+            "unit": unit,
+            "completeness": "COMPLETE",
+        }
+
+    # Bookings in window
+    bk = (
+        await session.execute(
+            text(
+                """
+                SELECT count(*) AS total_bookings,
+                       COALESCE(SUM(party_size), 0) AS total_covers,
+                       count(*) FILTER (WHERE status = 'CANCELLED') AS cancelled_count,
+                       count(*) FILTER (WHERE status = 'NO_SHOW') AS no_show_count
+                FROM bookings
+                WHERE outlet_id = :oid
+                  AND scheduled_start_utc >= :st AND scheduled_start_utc < :en
+                  AND status != 'HOLD'
+                """
+            ),
+            {"oid": outlet_id, "st": start_utc, "en": end_utc},
+        )
+    ).mappings().one()
+
+    # Visits in window
+    vis_rows = (
+        await session.execute(
+            text(
+                """
+                SELECT booking_id, status, disposition, arrival_observed,
+                       on_time_eligible, on_time_seated,
+                       reservation_delay_minutes, wait_minutes
+                FROM visits
+                WHERE outlet_id = :oid
+                  AND COALESCE(promised_at_utc, arrived_at, seated_at, created_at) >= :st
+                  AND COALESCE(promised_at_utc, arrived_at, seated_at, created_at) < :en
+                """
+            ),
+            {"oid": outlet_id, "st": start_utc, "en": end_utc},
+        )
+    ).mappings().all()
+
+    res_vis = [v for v in vis_rows if v["booking_id"] is not None]
+    arrived_res = [v for v in res_vis if v["arrival_observed"] is True]
+    eligible = [v for v in arrived_res if v["on_time_eligible"] is True]
+    on_time_num = sum(1 for v in eligible if v["on_time_seated"] is True)
+    on_time_den = len(eligible)
+    on_time_pct = (100.0 * on_time_num / on_time_den) if on_time_den > 0 else None
+
+    delays = sorted(
+        float(v["reservation_delay_minutes"])
+        for v in arrived_res
+        if v["status"] in {"SEATED", "COMPLETED"} and v["reservation_delay_minutes"] is not None
+    )
+    walkin_waits = sorted(
+        float(v["wait_minutes"])
+        for v in vis_rows
+        if v["booking_id"] is None and v["wait_minutes"] is not None
+    )
+    arrived_left = sum(1 for v in res_vis if v["status"] == "ARRIVED_LEFT" or v["disposition"] == "ARRIVED_LEFT")
+    unable_to_honour = sum(
+        1 for v in res_vis if v["status"] == "UNABLE_TO_HONOUR" or v["disposition"] == "UNABLE_TO_HONOUR"
+    )
+    no_shows = max(
+        int(bk["no_show_count"] or 0),
+        sum(1 for v in res_vis if v["status"] == "NO_SHOW"),
+    )
+
+    # Queue abandonment & skips
+    q = (
+        await session.execute(
+            text(
+                """
+                SELECT count(*) AS total_q,
+                       count(*) FILTER (WHERE state IN ('LEFT', 'EXPIRED')) AS abandoned_q,
+                       COALESCE(SUM(skip_count), 0) AS skips
+                FROM queue_entries
+                WHERE outlet_id = :oid AND joined_at >= :st AND joined_at < :en
+                """
+            ),
+            {"oid": outlet_id, "st": start_utc, "en": end_utc},
+        )
+    ).mappings().one()
+    q_tot = int(q["total_q"] or 0)
+    q_abn = int(q["abandoned_q"] or 0)
+
+    # Cleaning turnaround (departed_at -> reset_at)
+    clean_rows = (
+        await session.execute(
+            text(
+                """
+                SELECT EXTRACT(EPOCH FROM (reset_at - departed_at)) / 60.0 AS mins
+                FROM table_sessions
+                WHERE outlet_id = :oid
+                  AND departed_at >= :st AND departed_at < :en
+                  AND reset_at IS NOT NULL AND reset_at >= departed_at
+                """
+            ),
+            {"oid": outlet_id, "st": start_utc, "en": end_utc},
+        )
+    ).scalars().all()
+    clean_mins = sorted(float(m) for m in clean_rows if m is not None)
+
+    # Reassignment recommendation acceptance rate
+    rr = (
+        await session.execute(
+            text(
+                """
+                SELECT count(*) FILTER (WHERE status = 'ACCEPTED') AS acc,
+                       count(*) FILTER (WHERE status IN ('ACCEPTED', 'DISMISSED')) AS decided
+                FROM reassignment_recommendations
+                WHERE outlet_id = :oid AND created_at >= :st AND created_at < :en
+                """
+            ),
+            {"oid": outlet_id, "st": start_utc, "en": end_utc},
+        )
+    ).mappings().one()
+    rr_acc = int(rr["acc"] or 0)
+    rr_dec = int(rr["decided"] or 0)
+
+    # Priority override count
+    overrides = int(
+        await session.scalar(
+            text(
+                """
+                SELECT count(*) FROM events
+                WHERE outlet_id = :oid
+                  AND action = 'QUEUE_PRIORITY_OVERRIDE'
+                  AND occurred_at >= :st AND occurred_at < :en
+                """
+            ),
+            {"oid": outlet_id, "st": start_utc, "en": end_utc},
+        )
+        or 0
+    )
+
+    # System-induced overlapping active claims (must be 0 thanks to GiST exclusion)
+    double_allocs = int(
+        await session.scalar(
+            text(
+                """
+                SELECT count(*) FROM claims c1
+                JOIN claims c2
+                  ON c1.outlet_id = c2.outlet_id
+                 AND c1.table_id = c2.table_id
+                 AND c1.allocation_id < c2.allocation_id
+                 AND c1.window_utc && c2.window_utc
+                WHERE c1.outlet_id = :oid AND c1.active = true AND c2.active = true
+                """
+            ),
+            {"oid": outlet_id},
+        )
+        or 0
+    )
+
+    # Seat utilization (occupied seat-minutes / available seat-hours)
+    tot_seats = int(
+        await session.scalar(
+            text(
+                """
+                SELECT COALESCE(SUM(t.seats), 0)
+                FROM tables t
+                JOIN floor_versions fv ON fv.outlet_id = t.outlet_id AND fv.id = t.floor_version_id
+                WHERE t.outlet_id = :oid AND fv.status = 'PUBLISHED' AND t.active = true
+                """
+            ),
+            {"oid": outlet_id},
+        )
+        or 0
+    )
+    svc_hours = float(
+        await session.scalar(
+            text(
+                """
+                SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (closes_at_utc - opens_at_utc)) / 3600.0), 0)
+                FROM services
+                WHERE outlet_id = :oid
+                  AND service_date >= :sd AND service_date <= :ed
+                  AND is_closed = false
+                """
+            ),
+            {"oid": outlet_id, "sd": start_date, "ed": end_date},
+        )
+        or 0.0
+    )
+    occ_seat_hours = float(
+        await session.scalar(
+            text(
+                """
+                SELECT COALESCE(SUM(ts.party_size * EXTRACT(EPOCH FROM (COALESCE(ts.departed_at, :en) - ts.seated_at)) / 3600.0), 0)
+                FROM table_sessions ts
+                WHERE ts.outlet_id = :oid
+                  AND ts.seated_at >= :st AND ts.seated_at < :en
+                  AND ts.party_size IS NOT NULL
+                """
+            ),
+            {"oid": outlet_id, "st": start_utc, "en": end_utc},
+        )
+        or 0.0
+    )
+    avail_seat_hours = tot_seats * svc_hours
+    util_pct = (100.0 * occ_seat_hours / avail_seat_hours) if avail_seat_hours > 0 else None
+
+    return {
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "metrics": {
+            "total_booked_covers": _m("Total booked covers", int(bk["total_covers"] or 0), den=int(bk["total_bookings"] or 0), unit="covers"),
+            "arrived_reservation_parties": _m("Arrived reservation parties", len(arrived_res), num=len(arrived_res), den=int(bk["total_bookings"] or 0), unit="parties"),
+            "on_time_seating_pct": _m("On-time seating %", on_time_pct, num=on_time_num, den=on_time_den, unit="%"),
+            "restaurant_delay_p50": _m("Restaurant delay (median)", percentile(delays, 50) if delays else None, den=len(delays), unit="min"),
+            "restaurant_delay_p90": _m("Restaurant delay (p90)", percentile(delays, 90) if delays else None, den=len(delays), unit="min"),
+            "restaurant_delay_p95": _m("Restaurant delay (p95)", percentile(delays, 95) if delays else None, den=len(delays), unit="min"),
+            "walkin_wait_p50": _m("Walk-in wait (median)", percentile(walkin_waits, 50) if walkin_waits else None, den=len(walkin_waits), unit="min"),
+            "walkin_wait_p90": _m("Walk-in wait (p90)", percentile(walkin_waits, 90) if walkin_waits else None, den=len(walkin_waits), unit="min"),
+            "walkin_wait_p95": _m("Walk-in wait (p95)", percentile(walkin_waits, 95) if walkin_waits else None, den=len(walkin_waits), unit="min"),
+            "queue_abandonment_pct": _m("Queue abandonment rate", (100.0 * q_abn / q_tot) if q_tot > 0 else None, num=q_abn, den=q_tot, unit="%"),
+            "no_shows": _m("No-shows", no_shows, unit="parties"),
+            "cancellations": _m("Cancellations", int(bk["cancelled_count"] or 0), unit="parties"),
+            "arrived_but_left": _m("Arrived but left", arrived_left, unit="parties"),
+            "unable_to_honour": _m("Unable to honour", unable_to_honour, unit="parties"),
+            "eligible_skips": _m("Eligible skips", int(q["skips"] or 0), unit="events"),
+            "seat_utilization_pct": _m("Seat utilization", util_pct, den=int(round(avail_seat_hours)) if avail_seat_hours > 0 else 0, unit="%"),
+            "cleaning_turnaround_p50": _m("Cleaning turnaround (median)", percentile(clean_mins, 50) if clean_mins else None, den=len(clean_mins), unit="min"),
+            "recommendation_acceptance_pct": _m("Reassignment acceptance rate", (100.0 * rr_acc / rr_dec) if rr_dec > 0 else None, num=rr_acc, den=rr_dec, unit="%"),
+            "priority_overrides": _m("Queue priority overrides", overrides, unit="events"),
+            "double_allocation_incidents": _m("System double-allocation incidents", double_allocs, unit="incidents"),
+        },
+    }
+
+
+async def get_pilot_metrics_comparison(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    actor: Actor,
+    baseline_start: date | None = None,
+    baseline_end: date | None = None,
+    assisted_start: date | None = None,
+    assisted_end: date | None = None,
+) -> dict[str, Any]:
+    """Compare Baseline vs Assisted pilot periods with explicit denominators and zero fake numbers."""
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        await verify_staff_membership(session, actor, outlet_id, min_role="manager")
+        outlet = (
+            await session.execute(
+                text("SELECT code, name, timezone, pilot_mode, is_synthetic FROM outlets WHERE id = :oid"),
+                {"oid": outlet_id},
+            )
+        ).mappings().one()
+        tz_name = str(outlet["timezone"])
+
+        # Auto-resolve from pilot_periods if caller omitted explicit dates
+        if baseline_start is None or assisted_start is None:
+            periods = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT phase, start_date, end_date FROM pilot_periods
+                        WHERE outlet_id = :oid ORDER BY start_date DESC
+                        """
+                    ),
+                    {"oid": outlet_id},
+                )
+            ).mappings().all()
+            for p in periods:
+                if p["phase"] == "BASELINE" and baseline_start is None:
+                    baseline_start, baseline_end = p["start_date"], p["end_date"]
+                elif p["phase"] in {"ASSISTED", "LIVE"} and assisted_start is None:
+                    assisted_start, assisted_end = p["start_date"], p["end_date"]
+
+        base_data = (
+            await _compute_pilot_window_metrics(
+                session,
+                outlet_id=outlet_id,
+                start_date=baseline_start,
+                end_date=baseline_end or baseline_start,
+                tz_name=tz_name,
+            )
+            if baseline_start is not None
+            else None
+        )
+        asst_data = (
+            await _compute_pilot_window_metrics(
+                session,
+                outlet_id=outlet_id,
+                start_date=assisted_start,
+                end_date=assisted_end or assisted_start,
+                tz_name=tz_name,
+            )
+            if assisted_start is not None
+            else None
+        )
+
+    deltas: dict[str, float | None] = {}
+    if base_data and asst_data:
+        for k in base_data["metrics"]:
+            bv = base_data["metrics"][k]["value"]
+            av = asst_data["metrics"][k]["value"]
+            if bv is not None and av is not None:
+                deltas[k] = round(float(av) - float(bv), 1)
+            else:
+                deltas[k] = None
+
+    return {
+        "outlet_id": str(outlet_id),
+        "outlet_code": outlet["code"],
+        "pilot_mode": str(outlet["pilot_mode"]),
+        "is_synthetic": bool(outlet["is_synthetic"]),
+        "excluded_from_real_rollups": bool(outlet["is_synthetic"]),
+        "timezone": tz_name,
+        "baseline": base_data,
+        "assisted": asst_data,
+        "deltas": deltas,
+    }

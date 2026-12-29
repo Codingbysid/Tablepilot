@@ -34,6 +34,15 @@ from app.services.r6_coordination import (
     get_staff_coordination_snapshot,
     list_service_tasks,
 )
+from app.services.reassignment_service import (
+    apply_reassignment,
+    close_end_of_service,
+    dismiss_reassignment,
+    evaluate_reassignments,
+    get_command_centre,
+    get_end_of_service,
+    update_alert_state,
+)
 from app.services.tx import Actor
 
 router = APIRouter(tags=["operations"])
@@ -399,3 +408,127 @@ async def post_staff_coordination_action(
         expected_version=parse_if_match(if_match),
     )
     return JSONResponse(status_code=outcome.status_code, content=outcome.body)
+
+class ReassignmentDecisionRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=300)
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class AlertStateRequest(BaseModel):
+    action: str = Field(..., min_length=3, max_length=24)
+    snooze_minutes: int | None = Field(default=None, ge=1, le=120)
+    assigned_to_user_id: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class EndOfServiceCloseRequest(BaseModel):
+    notes: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/outlets/{outlet_id}/command-centre")
+async def outlet_command_centre(
+    outlet_id: UUID,
+    horizon_minutes: int = Query(default=120, ge=30, le=360),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await get_command_centre(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        horizon_minutes=horizon_minutes,
+    )
+
+
+@router.post("/outlets/{outlet_id}/reassignments/evaluate")
+async def post_evaluate_reassignments(
+    outlet_id: UUID,
+    horizon_minutes: int = Query(default=120, ge=30, le=360),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await evaluate_reassignments(
+        db,
+        outlet_id=outlet_id,
+        actor=actor,
+        horizon_minutes=horizon_minutes,
+    )
+
+
+@router.post("/outlets/{outlet_id}/reassignments/{rec_id}/apply")
+async def post_apply_reassignment(
+    outlet_id: UUID,
+    rec_id: UUID,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    body: ReassignmentDecisionRequest = Body(default_factory=ReassignmentDecisionRequest),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    outcome = await apply_reassignment(
+        db,
+        outlet_id=outlet_id,
+        rec_id=rec_id,
+        actor=actor,
+        idempotency_key=idempotency_key,
+        note=body.note,
+    )
+    resp = JSONResponse(status_code=outcome.status_code, content=outcome.body)
+    if outcome.replayed:
+        resp.headers["X-Idempotent-Replay"] = "true"
+    return resp
+
+
+@router.post("/outlets/{outlet_id}/reassignments/{rec_id}/dismiss")
+async def post_dismiss_reassignment(
+    outlet_id: UUID,
+    rec_id: UUID,
+    body: ReassignmentDecisionRequest = Body(default_factory=ReassignmentDecisionRequest),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await dismiss_reassignment(
+        db,
+        outlet_id=outlet_id,
+        rec_id=rec_id,
+        actor=actor,
+        reason=body.reason or body.note,
+    )
+
+
+@router.post("/outlets/{outlet_id}/alerts/{alert_key:path}/state")
+async def post_alert_state(
+    outlet_id: UUID,
+    alert_key: str,
+    body: AlertStateRequest,
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await update_alert_state(
+        db,
+        outlet_id=outlet_id,
+        alert_key=alert_key,
+        actor=actor,
+        action=body.action,
+        snooze_minutes=body.snooze_minutes,
+        assigned_to_user_id=body.assigned_to_user_id,
+        note=body.note,
+    )
+
+
+@router.get("/outlets/{outlet_id}/end-of-service")
+async def get_eos(
+    outlet_id: UUID,
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await get_end_of_service(db, outlet_id=outlet_id, actor=actor)
+
+
+@router.post("/outlets/{outlet_id}/end-of-service/close")
+async def post_eos_close(
+    outlet_id: UUID,
+    body: EndOfServiceCloseRequest = Body(default_factory=EndOfServiceCloseRequest),
+    actor: Actor = Depends(require_staff_actor),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await close_end_of_service(db, outlet_id=outlet_id, actor=actor, notes=body.notes)

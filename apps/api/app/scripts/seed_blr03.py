@@ -95,6 +95,13 @@ BLR03_COMBO_DEFS: list[tuple[str, list[str], int, list[str], list[str]]] = [
 ]
 
 OPERATIONAL_TABLES_TO_CLEAR = [
+    "shadow_observations",
+    "pilot_periods",
+    "reservation_import_rows",
+    "reservation_imports",
+    "service_reconciliations",
+    "alert_states",
+    "reassignment_recommendations",
     "queue_priority_overrides",
     "service_tasks",
     "external_commitments",

@@ -403,6 +403,46 @@ async def run_worker_once(session: AsyncSession) -> dict[str, Any]:
     for oid, rev in notifications:
         await notify_outlet_revision(oid, rev)
 
+    # Non-blocking R8 reassignment evaluation OUTSIDE outlet_state FOR UPDATE lock
+    for oid in outlet_ids:
+        try:
+            async with session.begin():
+                await set_tenant_context(session, oid)
+                has_rr = await session.scalar(
+                    text("SELECT to_regclass('public.reassignment_recommendations') IS NOT NULL")
+                )
+                if not has_rr:
+                    continue
+                needs_eval = await session.scalar(
+                    text(
+                        """
+                        SELECT (
+                            EXISTS (
+                                SELECT 1 FROM table_sessions
+                                WHERE outlet_id = :oid AND reset_at IS NULL AND overrun_flagged = true
+                            )
+                            OR EXISTS (
+                                SELECT 1 FROM closures
+                                WHERE outlet_id = :oid AND active = true AND ends_at_utc > now()
+                            )
+                        )
+                        """
+                    ),
+                    {"oid": oid},
+                )
+                if needs_eval:
+                    clk = await session.scalar(
+                        text("SELECT demo_clock_utc FROM outlet_state WHERE outlet_id = :oid"),
+                        {"oid": oid},
+                    )
+                    from app.services.reassignment_service import evaluate_reassignments_in_tx
+
+                    await evaluate_reassignments_in_tx(
+                        session, outlet_id=oid, now_utc=effective_now_utc(clk)
+                    )
+        except Exception:
+            logger.exception("Non-blocking R8 reassignment evaluation failed for outlet %s", oid)
+
     return {
         "outlets": len(outlet_ids),
         "expired": total_expired,

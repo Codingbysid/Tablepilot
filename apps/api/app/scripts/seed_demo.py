@@ -103,6 +103,13 @@ async def seed_outlet(
     if reset_operational:
         # Clean operational rows for this outlet only
         for tbl in [
+            "shadow_observations",
+            "pilot_periods",
+            "reservation_import_rows",
+            "reservation_imports",
+            "service_reconciliations",
+            "alert_states",
+            "reassignment_recommendations",
             "queue_priority_overrides",
             "service_tasks",
             "external_commitments",
@@ -203,6 +210,20 @@ async def seed_outlet(
             ),
             {"oid": outlet_id, "clock": DEMO_CLOCK_UTC},
         )
+        if await session.scalar(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'outlets' AND column_name = 'pilot_mode'
+                )
+                """
+            )
+        ):
+            await session.execute(
+                text("UPDATE outlets SET pilot_mode = 'DEMO', is_synthetic = true WHERE id = :oid"),
+                {"oid": outlet_id},
+            )
 
     await session.execute(
         text(

@@ -20,6 +20,7 @@ from app.api.v1 import (
     events,
     intelligence,
     operations,
+    pilot,
     queue,
     staff_admin,
     whatsapp,
@@ -151,6 +152,7 @@ def create_app() -> FastAPI:
     app.include_router(whatsapp.router, prefix="/v1")
     app.include_router(aggregators.router, prefix="/v1")
     app.include_router(staff_admin.router, prefix="/v1")
+    app.include_router(pilot.router, prefix="/v1")
     return app
 
 
