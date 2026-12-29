@@ -50,6 +50,21 @@ class OutletEventBroker:
         for q in dead:
             self.unsubscribe(outlet_id, q)
 
+    async def publish_revocation_check(self, outlet_id: UUID | str, user_id: str) -> None:
+        """Broadcast an immediate revocation-check sentinel to an outlet's SSE subscribers (R9.1 M-03)."""
+        ch = self._channel(outlet_id)
+        payload = json.dumps({"type": "revocation_check", "user_id": user_id})
+        dead: list[asyncio.Queue[str]] = []
+        for q in list(self._subscribers.get(ch, set())):
+            try:
+                if q.full():
+                    _ = q.get_nowait()
+                q.put_nowait(payload)
+            except Exception:
+                dead.append(q)
+        for q in dead:
+            self.unsubscribe(outlet_id, q)
+
 
 broker = OutletEventBroker()
 _listener_task: asyncio.Task[None] | None = None
@@ -161,6 +176,27 @@ async def notify_outlet_revision(outlet_id: UUID, revision: int) -> None:
             return
 
 
+async def notify_staff_revocation(outlet_id: UUID, user_id: str) -> None:
+    """Publish immediate staff revocation check locally and over Postgres NOTIFY (R9.1 M-03)."""
+    await broker.publish_revocation_check(outlet_id, user_id)
+    payload = f"revoke:{outlet_id}:{user_id}"
+    for attempt in range(2):
+        try:
+            pool = await _get_notify_pool()
+            async with pool.acquire() as conn:
+                await conn.execute("SELECT pg_notify($1, $2)", NOTIFY_CHANNEL, payload)
+            return
+        except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as exc:
+            await _reset_notify_pool()
+            if attempt == 0:
+                logger.warning("Retrying cross-instance revocation notify after reconnect: %s", exc)
+                continue
+            logger.exception("Failed to publish cross-instance revocation notification")
+        except Exception:
+            logger.exception("Failed to publish cross-instance revocation notification")
+            return
+
+
 async def _listen_loop() -> None:
     global _listener_conn
     while True:
@@ -170,6 +206,12 @@ async def _listen_loop() -> None:
             def _on_notify(
                 _conn: asyncpg.Connection, _pid: int, _channel: str, payload: str
             ) -> None:
+                if payload.startswith("revoke:"):
+                    parts = payload.split(":", 2)
+                    if len(parts) == 3:
+                        _, oid_str, uid_str = parts
+                        asyncio.create_task(broker.publish_revocation_check(oid_str, uid_str))
+                    return
                 try:
                     data = json.loads(payload)
                     outlet_id = data["outlet_id"]

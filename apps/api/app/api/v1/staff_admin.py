@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_db, set_tenant_context
 from app.adapters.gemini_probe import probe_gemini_connection
+from app.adapters.sse import notify_staff_revocation
 from app.api.v1.auth import _set_cookie, require_staff_actor
 from app.core.clock import effective_now_utc
 from app.core.config import get_settings
@@ -126,11 +127,14 @@ async def deactivate_member(
     actor: Actor = Depends(require_staff_actor),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    target_uid = str(body.get("user_id") or "")
     async with db.begin():
         await set_tenant_context(db, outlet_id)
-        return await deactivate_staff(
-            db, outlet_id=outlet_id, actor=actor, user_id=str(body.get("user_id") or "")
+        result = await deactivate_staff(
+            db, outlet_id=outlet_id, actor=actor, user_id=target_uid
         )
+    await notify_staff_revocation(outlet_id, target_uid)
+    return result
 
 
 @router.post("/outlets/{outlet_id}/staff/role")
@@ -142,7 +146,7 @@ async def update_member_role(
 ) -> dict[str, Any]:
     async with db.begin():
         await set_tenant_context(db, outlet_id)
-        return await change_staff_role(
+        result = await change_staff_role(
             db,
             outlet_id=outlet_id,
             actor=actor,
@@ -150,6 +154,8 @@ async def update_member_role(
             role=body.role,
             section_scope=body.section_scope,
         )
+    await notify_staff_revocation(outlet_id, body.user_id)
+    return result
 
 
 @router.post("/onboarding/start", dependencies=[Depends(_auth_rl)])

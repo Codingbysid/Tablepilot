@@ -16,6 +16,7 @@ test("password sign-in explains missing and incorrect credentials", async ({ pag
   await page.goto("/staff/login");
   await healthLoaded;
 
+  await page.getByLabel("Outlet code").fill("BLR-01");
   const submit = page.getByRole("button", { name: "Sign in (BLR-01)" });
   const alert = page.locator("main").getByRole("alert");
   await submit.click();
@@ -35,5 +36,5 @@ test("password sign-in explains missing and incorrect credentials", async ({ pag
   await expect(alert).toHaveText("Staff ID or password is incorrect for BLR-01.");
   expect(bodies.map((b) => b.user_id)).toEqual(["blr01-host"]);
 
-  await expect(page.getByLabel("Outlet")).toHaveCSS("appearance", "none");
+  await expect(page.getByLabel("Outlet code")).toHaveValue("BLR-01");
 });

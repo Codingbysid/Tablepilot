@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_db
+from app.api.v1.action_payloads import validate_team_action_payload
 from app.api.v1.auth import require_staff_actor
 from app.core.security import parse_if_match
 from app.services.actions_service import execute_team_action
@@ -198,6 +199,7 @@ async def outlet_actions(
     actor: Actor = Depends(require_staff_actor),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
+    validate_team_action_payload(body.action, body.payload)
     expected_version = parse_if_match(if_match)
     outcome = await execute_team_action(
         db,

@@ -48,8 +48,14 @@ async def start_onboarding(
     await session.execute(
         text(
             """
-            INSERT INTO outlets (id, organization_id, slug, code, name, timezone, currency, support_contact)
-            VALUES (:id, :org, :slug, :code, :name, :tz, 'INR', :addr)
+            INSERT INTO outlets (
+                id, organization_id, slug, code, name, timezone, currency, support_contact,
+                pilot_mode, is_synthetic
+            )
+            VALUES (
+                :id, :org, :slug, :code, :name, :tz, 'INR', :addr,
+                'SHADOW', false
+            )
             """
         ),
         {
@@ -117,6 +123,8 @@ async def start_onboarding(
         "outlet_id": str(outlet_id),
         "outlet_code": code,
         "slug": slug,
+        "pilot_mode": "SHADOW",
+        "is_synthetic": False,
         "current_step": 2,
         "status": "IN_PROGRESS",
         "accepts_live_reservations": False,
@@ -260,10 +268,89 @@ async def outlet_accepts_live_reservations(session: AsyncSession, outlet_id: UUI
 
 async def _apply_hours(session: AsyncSession, outlet_id: UUID, data: dict[str, Any], tz_name: str) -> None:
     tz = ZoneInfo(tz_name)
+    today = datetime.now(tz).date()
+    weekly = data.get("weekly_schedule")
+
+    if isinstance(weekly, list) and weekly:
+        by_weekday: dict[int, dict[str, Any]] = {}
+        for entry in weekly:
+            if not isinstance(entry, dict) or "weekday" not in entry:
+                continue
+            by_weekday[int(entry["weekday"])] = entry
+        for offset in range(0, 14):
+            service_date = today + timedelta(days=offset)
+            day_cfg = by_weekday.get(service_date.weekday())
+            if day_cfg is None:
+                continue
+            if day_cfg.get("is_closed"):
+                opens = datetime.combine(service_date, time(12, 0), tzinfo=tz)
+                closes = datetime.combine(service_date, time(23, 0), tzinfo=tz)
+                await session.execute(
+                    text(
+                        """
+                        INSERT INTO services (
+                            id, outlet_id, service_date, name, open_time, close_time,
+                            opens_at_utc, closes_at_utc, is_closed
+                        ) VALUES (
+                            :id, :oid, :d, 'Closed', :ot, :ct, :opens, :closes, true
+                        )
+                        ON CONFLICT (outlet_id, service_date, name) DO UPDATE SET is_closed = true
+                        """
+                    ),
+                    {
+                        "id": uuid4(),
+                        "oid": outlet_id,
+                        "d": service_date,
+                        "ot": time(12, 0),
+                        "ct": time(23, 0),
+                        "opens": opens.astimezone(UTC),
+                        "closes": closes.astimezone(UTC),
+                    },
+                )
+                continue
+            for sh in day_cfg.get("shifts") or []:
+                sname = str(sh.get("name") or "Service").strip()[:48] or "Service"
+                ot_str = str(sh.get("open_time") or sh.get("opens") or "12:00")
+                ct_str = str(sh.get("close_time") or sh.get("closes") or "23:00")
+                ot = time.fromisoformat(ot_str)
+                ct = time.fromisoformat(ct_str)
+                opens = datetime.combine(service_date, ot, tzinfo=tz)
+                closes = datetime.combine(service_date, ct, tzinfo=tz)
+                if closes <= opens:
+                    closes = closes + timedelta(days=1)
+                await session.execute(
+                    text(
+                        """
+                        INSERT INTO services (
+                            id, outlet_id, service_date, name, open_time, close_time,
+                            opens_at_utc, closes_at_utc, is_closed
+                        ) VALUES (
+                            :id, :oid, :d, :name, :ot, :ct, :opens, :closes, false
+                        )
+                        ON CONFLICT (outlet_id, service_date, name) DO UPDATE
+                        SET open_time = EXCLUDED.open_time,
+                            close_time = EXCLUDED.close_time,
+                            opens_at_utc = EXCLUDED.opens_at_utc,
+                            closes_at_utc = EXCLUDED.closes_at_utc,
+                            is_closed = false
+                        """
+                    ),
+                    {
+                        "id": uuid4(),
+                        "oid": outlet_id,
+                        "d": service_date,
+                        "name": sname,
+                        "ot": ot,
+                        "ct": ct,
+                        "opens": opens.astimezone(UTC),
+                        "closes": closes.astimezone(UTC),
+                    },
+                )
+        return
+
     days = data.get("operating_days") or [0, 1, 2, 3, 4, 5, 6]
     lunch = data.get("lunch") or {"opens": "12:00", "closes": "15:00"}
     dinner = data.get("dinner") or {"opens": "18:00", "closes": "23:00"}
-    today = datetime.now(tz).date()
     for offset in range(0, 14):
         service_date = today + timedelta(days=offset)
         if service_date.weekday() not in set(int(d) for d in days):

@@ -23,8 +23,8 @@ test("R9: CSV import preview/commit (NEEDS_REVIEW), Owner Pilot & Readiness pane
   const suffix = Date.now().toString(36);
   const csv = [
     "external_ref,source,guest_display_name,contact_value,date,time,party_size,status,section_preference,required_features,service_notes,table_label",
-    `E2E-OK-${suffix},PHONE,E2E Valid Guest,+919845001122,2027-01-09,21:45,2,CONFIRMED,,,,`,
-    `E2E-REV-${suffix},ZOMATO,E2E Review Guest,,2027-01-09,21:45,4,CONFIRMED,,unknown_req,,`,
+    `E2E-OK-${suffix},PHONE,E2E Valid Guest,+919845001122,2027-01-09,21:00,2,CONFIRMED,,,,`,
+    `E2E-REV-${suffix},ZOMATO,E2E Review Guest,,2027-01-09,21:00,4,CONFIRMED,,unknown_req,,`,
   ].join("\n");
   await page.getByTestId("csv-import-textarea").fill(csv);
   await page.getByRole("button", { name: /Preview Import/i }).click();

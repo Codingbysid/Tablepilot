@@ -12,7 +12,7 @@ import csv
 import hashlib
 import io
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -199,7 +199,17 @@ async def preview_reservation_import(
         from app.core.clock import effective_now_utc
 
         now_utc = effective_now_utc(row["demo_clock_utc"])
-        snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=now_utc)
+        distinct_dates: set[date] = set()
+        for _, m, _ in parsed:
+            st = _parse_start_utc(m["date"], m["time"], tz_name)
+            if st is not None:
+                distinct_dates.add(st.astimezone(ZoneInfo(tz_name)).date())
+        snapshot = await load_outlet_snapshot(
+            session,
+            outlet_id,
+            now_utc=now_utc,
+            service_dates=sorted(distinct_dates) if distinct_dates else None,
+        )
         existing_refs = await _load_existing_external_refs(session, outlet_id)
 
         tbl_by_label = {t.label.upper(): t for t in snapshot.tables if t.active}
@@ -367,7 +377,7 @@ async def preview_reservation_import(
                 required_features=req_feats,
                 optional_preferences=[m["section_preference"].strip().lower()] if m["section_preference"].strip() else [],
                 immediate=False,
-                check_service_hours=False,
+                check_service_hours=True,
             )
             chosen_ids: tuple[UUID, ...] | None = None
             chosen_labels: tuple[str, ...] = ()
@@ -404,6 +414,12 @@ async def preview_reservation_import(
                         break
 
             if chosen_ids is None:
+                reasons = [r.reason_code for r in plan.rejections] if plan.rejections else []
+                reason_text = (
+                    f"Outside configured service hours / closed service ({', '.join(sorted(set(reasons)))}). Will route to NEEDS_REVIEW."
+                    if "OUTSIDE_SERVICE_HOURS" in reasons
+                    else "No compatible table available for this window. Will route to NEEDS_REVIEW."
+                )
                 counts["PREVIEW_CONFLICT"] += 1
                 preview_rows.append(
                     {
@@ -414,7 +430,7 @@ async def preview_reservation_import(
                         "party_size": party_size,
                         "scheduled_start_utc": start_utc.isoformat(),
                         "outcome": "PREVIEW_CONFLICT",
-                        "reason": "No compatible table available for this window. Will route to NEEDS_REVIEW.",
+                        "reason": reason_text,
                         "raw_row": raw,
                     }
                 )
@@ -469,7 +485,17 @@ async def commit_reservation_import(
     parsed = _parse_csv_rows(csv_text, mapping)
 
     async def _handle(ctx: CommandContext) -> CommandOutcome:
-        snapshot = await load_outlet_snapshot(session, outlet_id, now_utc=ctx.now_utc)
+        distinct_dates: set[date] = set()
+        for _, m, _ in parsed:
+            st = _parse_start_utc(m["date"], m["time"], ctx.timezone)
+            if st is not None:
+                distinct_dates.add(st.astimezone(ZoneInfo(ctx.timezone)).date())
+        snapshot = await load_outlet_snapshot(
+            session,
+            outlet_id,
+            now_utc=ctx.now_utc,
+            service_dates=sorted(distinct_dates) if distinct_dates else None,
+        )
         existing_refs = await _load_existing_external_refs(session, outlet_id)
         tbl_by_label = {t.label.upper(): t for t in snapshot.tables if t.active}
 
@@ -701,7 +727,7 @@ async def commit_reservation_import(
                     required_features=req_feats,
                     optional_preferences=[m["section_preference"].strip().lower()] if m["section_preference"].strip() else [],
                     immediate=False,
-                    check_service_hours=False,
+                    check_service_hours=True,
                 )
                 if table_hint:
                     hint_tbl = tbl_by_label.get(table_hint)
@@ -721,7 +747,12 @@ async def commit_reservation_import(
                             chosen_labels = tuple(c.labels)
                             break
                     if chosen_ids is None:
-                        conflict_reason = "No compatible table available for this window."
+                        reasons = [r.reason_code for r in plan.rejections] if plan.rejections else []
+                        conflict_reason = (
+                            f"Outside configured service hours / closed service ({', '.join(sorted(set(reasons)))})."
+                            if "OUTSIDE_SERVICE_HOURS" in reasons
+                            else "No compatible table available for this window."
+                        )
 
             if chosen_ids is None:
                 # Route to NEEDS_REVIEW — NEVER silently confirmed, NEVER silently dropped

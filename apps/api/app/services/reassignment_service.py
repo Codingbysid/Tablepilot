@@ -130,28 +130,35 @@ async def _load_risk_inputs(
     started_map = {r["table_id"]: r["seated_at"].astimezone(UTC) for r in sess_rows if r["seated_at"]}
     ps_map = {r["table_id"]: int(r["party_size"]) for r in sess_rows if r["party_size"] is not None}
 
-    # Historical completed visit durations (bounded to last 500, strictly <= now)
+    # Historical completed visit durations (visit-deduplicated, excludes cleaning & incomplete transfers, strictly <= now)
     hist_rows = (
         await session.execute(
             text(
                 """
-                SELECT seated_at, departed_at, party_size
-                FROM table_sessions
-                WHERE outlet_id = :oid
-                  AND seated_at IS NOT NULL
-                  AND departed_at IS NOT NULL
-                  AND departed_at > seated_at
-                  AND departed_at <= :now
-                ORDER BY departed_at DESC
+                SELECT
+                    COALESCE(ts.visit_id, ts.id) AS distinct_visit_id,
+                    MAX(COALESCE(v.party_size, ts.party_size)) AS party_size,
+                    MIN(COALESCE(v.seated_at, ts.seated_at)) AS seated_at,
+                    MAX(COALESCE(v.departed_at, ts.departed_at)) AS departed_at
+                FROM table_sessions ts
+                LEFT JOIN visits v
+                  ON v.outlet_id = ts.outlet_id AND v.id = ts.visit_id
+                WHERE ts.outlet_id = :oid
+                  AND COALESCE(v.seated_at, ts.seated_at) IS NOT NULL
+                GROUP BY COALESCE(ts.visit_id, ts.id)
+                HAVING BOOL_AND(ts.departed_at IS NOT NULL)
+                   AND MAX(COALESCE(v.departed_at, ts.departed_at)) <= :as_of
+                   AND MAX(COALESCE(v.departed_at, ts.departed_at)) > MIN(COALESCE(v.seated_at, ts.seated_at))
+                ORDER BY MAX(COALESCE(v.departed_at, ts.departed_at)) DESC
                 LIMIT 500
                 """
             ),
-            {"oid": outlet_id, "now": now},
+            {"oid": outlet_id, "as_of": now},
         )
     ).mappings().all()
     samples = [
         HistoricalDurationSample(
-            duration_minutes=(r["departed_at"] - r["seated_at"]).total_seconds() / 60.0,
+            duration_minutes=int((r["departed_at"] - r["seated_at"]).total_seconds() // 60),
             party_size=int(r["party_size"] or 4),
             censored=False,
             completed_at=r["departed_at"].astimezone(UTC),
@@ -820,6 +827,35 @@ async def get_command_centre(
     }
 
 
+async def _persist_terminal_recommendation_status(
+    session: AsyncSession,
+    *,
+    outlet_id: UUID,
+    rec_id: UUID,
+    new_status: str,
+    note: str,
+) -> None:
+    """Persist SUPERSEDED/EXPIRED outside the rolled-back capacity savepoint (R9.1 H-02)."""
+    if session.in_transaction():
+        await session.rollback()
+    async with session.begin():
+        await set_tenant_context(session, outlet_id)
+        await session.execute(
+            text(
+                """
+                UPDATE reassignment_recommendations
+                SET status = :status,
+                    decision_note = :note,
+                    updated_at = now()
+                WHERE outlet_id = :oid
+                  AND id = :rid
+                  AND status = 'PENDING'
+                """
+            ),
+            {"oid": outlet_id, "rid": rec_id, "status": new_status, "note": note[:300]},
+        )
+
+
 async def apply_reassignment(
     session: AsyncSession,
     *,
@@ -1098,17 +1134,36 @@ async def apply_reassignment(
             new_revision=new_rev,
         )
 
-    outcome = await execute_capacity_command(
-        session,
-        outlet_id=outlet_id,
-        actor=actor,
-        operation=f"apply_reassignment:{rec_id}",
-        idempotency_key=idempotency_key,
-        target_id=str(rec_id),
-        expected_version=None,
-        payload={"recommendation_id": str(rec_id), "note": note or ""},
-        handler=_handle,
-    )
+    try:
+        outcome = await execute_capacity_command(
+            session,
+            outlet_id=outlet_id,
+            actor=actor,
+            operation=f"apply_reassignment:{rec_id}",
+            idempotency_key=idempotency_key,
+            target_id=str(rec_id),
+            expected_version=None,
+            payload={"recommendation_id": str(rec_id), "note": note or ""},
+            handler=_handle,
+        )
+    except AppError as exc:
+        if exc.code == "RESERVATION_VERSION_CONFLICT":
+            await _persist_terminal_recommendation_status(
+                session,
+                outlet_id=outlet_id,
+                rec_id=rec_id,
+                new_status="SUPERSEDED",
+                note=exc.message,
+            )
+        elif exc.code == "RECOMMENDATION_EXPIRED":
+            await _persist_terminal_recommendation_status(
+                session,
+                outlet_id=outlet_id,
+                rec_id=rec_id,
+                new_status="EXPIRED",
+                note=exc.message,
+            )
+        raise
     if outcome.new_revision is not None and not outcome.replayed:
         await notify_outlet_revision(outlet_id, outcome.new_revision)
     return outcome

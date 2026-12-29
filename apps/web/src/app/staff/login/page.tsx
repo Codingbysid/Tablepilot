@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Building2, ChevronDown, ShieldCheck } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api";
 import { defaultRouteForRole, type MemberOutlet, type StaffRole } from "@/lib/workspaceTypes";
@@ -44,15 +44,19 @@ function signInErrorMessage(err: unknown, outletCode: string): string {
   return err.message;
 }
 
-export default function StaffLoginPage() {
+function StaffLoginInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const outletParam = searchParams.get("outlet")?.trim().toUpperCase() || "";
+
   const [outlets, setOutlets] = useState<MemberOutlet[]>(FALLBACK_OUTLETS);
-  const [outletCode, setOutletCode] = useState<string>("BLR-01");
+  const [outletCode, setOutletCode] = useState<string>(outletParam || "BLR-01");
   const [role, setRole] = useState<StaffRole>("host");
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
   const [usePassword, setUsePassword] = useState(true);
   const [demoEnabled, setDemoEnabled] = useState(false);
+  const [healthLoaded, setHealthLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -61,25 +65,57 @@ export default function StaffLoginPage() {
       .then((res) => {
         const enabled = Boolean(res.data.demo_features_enabled);
         setDemoEnabled(enabled);
+        setHealthLoaded(true);
         if (!enabled) {
           setUsePassword(true);
+          if (outletParam) {
+            setOutletCode(outletParam);
+          } else {
+            try {
+              const saved = window.localStorage.getItem("tp_last_outlet_code");
+              if (saved) setOutletCode(saved.toUpperCase());
+              else setOutletCode("");
+            } catch {
+              setOutletCode("");
+            }
+          }
           return;
         }
         setUsePassword(false);
         return apiFetch<{ outlets: MemberOutlet[] }>("/auth/demo-outlets").then((outletsRes) => {
-          if (outletsRes.data.outlets?.length) {
-            setOutlets(outletsRes.data.outlets);
+          const list = outletsRes.data.outlets || [];
+          if (list.length) {
+            setOutlets(list);
+          }
+          if (outletParam) {
+            setOutletCode(outletParam);
           }
         });
       })
       .catch(() => {
         setDemoEnabled(false);
+        setHealthLoaded(true);
         setUsePassword(true);
+        if (outletParam) {
+          setOutletCode(outletParam);
+        } else {
+          try {
+            const saved = window.localStorage.getItem("tp_last_outlet_code");
+            setOutletCode(saved ? saved.toUpperCase() : "");
+          } catch {
+            setOutletCode("");
+          }
+        }
       });
-  }, []);
+  }, [outletParam]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedOutlet = outletCode.trim().toUpperCase();
+    if (!normalizedOutlet) {
+      setErrorMsg("Enter your restaurant outlet code.");
+      return;
+    }
     const staffId = userId.trim();
     const missing = usePassword ? missingCredentialMessage(staffId, password) : null;
     if (missing) {
@@ -92,12 +128,17 @@ export default function StaffLoginPage() {
       const res = usePassword
         ? await apiFetch<LoginResponse>("/auth/login", {
             method: "POST",
-            body: JSON.stringify({ outlet_code: outletCode, user_id: staffId, password }),
+            body: JSON.stringify({ outlet_code: normalizedOutlet, user_id: staffId, password }),
           })
         : await apiFetch<LoginResponse>("/auth/demo-login", {
             method: "POST",
-            body: JSON.stringify({ outlet_code: outletCode, role }),
+            body: JSON.stringify({ outlet_code: normalizedOutlet, role }),
           });
+      try {
+        window.localStorage.setItem("tp_last_outlet_code", normalizedOutlet);
+      } catch {
+        // ignore storage errors
+      }
       const me = await apiFetch<MeResponse>("/auth/me");
       if (me.data.outlet_id !== res.data.outlet_id || (!usePassword && me.data.role !== role)) {
         throw new ApiError(
@@ -108,11 +149,13 @@ export default function StaffLoginPage() {
       }
       router.push(defaultRouteForRole(me.data.role, me.data.outlet_id));
     } catch (err) {
-      setErrorMsg(signInErrorMessage(err, outletCode));
+      setErrorMsg(signInErrorMessage(err, normalizedOutlet));
     } finally {
       setLoading(false);
     }
   };
+
+  const showOutletInput = healthLoaded && !demoEnabled;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-tp-bg px-4 py-10">
@@ -141,7 +184,9 @@ export default function StaffLoginPage() {
           )}
           <h1 className="mt-3 text-xl font-bold text-tp-ink">Team Sign-In</h1>
           <p className="mt-1 text-xs text-tp-muted">
-            Select your restaurant outlet and staff role to open your shift workspace.
+            {demoEnabled && !usePassword
+              ? "Select your restaurant outlet and shift workspace to sign in."
+              : "Sign in with your restaurant outlet code, Staff ID, and password."}
           </p>
 
           {errorMsg && (
@@ -156,29 +201,44 @@ export default function StaffLoginPage() {
           <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-4">
             <div>
               <label htmlFor="outlet-code" className="block text-xs font-semibold text-tp-ink">
-                Outlet
+                {showOutletInput ? "Outlet code" : "Outlet"}
               </label>
               <div className="relative mt-1">
                 <Building2
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted"
                   aria-hidden="true"
                 />
-                <select
-                  id="outlet-code"
-                  value={outletCode}
-                  onChange={(e) => setOutletCode(e.target.value)}
-                  className="min-h-[44px] w-full appearance-none rounded-lg border border-tp-border bg-white pl-9 pr-9 text-sm text-tp-ink"
-                >
-                  {outlets.map((o) => (
-                    <option key={o.code} value={o.code}>
-                      {o.code} · {o.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted"
-                  aria-hidden="true"
-                />
+                {showOutletInput ? (
+                  <input
+                    id="outlet-code"
+                    type="text"
+                    aria-label="Outlet code"
+                    placeholder="e.g. NEW-D96C"
+                    value={outletCode}
+                    onChange={(e) => setOutletCode(e.target.value.toUpperCase())}
+                    required
+                    className="min-h-[44px] w-full rounded-lg border border-tp-border bg-white pl-9 pr-3 text-sm text-tp-ink uppercase"
+                  />
+                ) : (
+                  <>
+                    <select
+                      id="outlet-code"
+                      value={outletCode}
+                      onChange={(e) => setOutletCode(e.target.value)}
+                      className="min-h-[44px] w-full appearance-none rounded-lg border border-tp-border bg-white pl-9 pr-9 text-sm text-tp-ink"
+                    >
+                      {outlets.map((o) => (
+                        <option key={o.code} value={o.code}>
+                          {o.code} · {o.name}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted"
+                      aria-hidden="true"
+                    />
+                  </>
+                )}
               </div>
             </div>
 
@@ -249,11 +309,29 @@ export default function StaffLoginPage() {
               loading={loading}
               className="w-full"
             >
-              {usePassword ? `Sign in (${outletCode})` : `Sign in as ${role} (${outletCode})`}
+              {usePassword
+                ? outletCode.trim()
+                  ? `Sign in (${outletCode.trim().toUpperCase()})`
+                  : "Sign in"
+                : `Sign in as ${role} (${outletCode})`}
             </ActionButton>
           </form>
         </div>
       </div>
     </main>
+  );
+}
+
+export default function StaffLoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen items-center justify-center bg-tp-bg px-4 py-10 text-sm text-tp-muted">
+          Loading sign-in…
+        </main>
+      }
+    >
+      <StaffLoginInner />
+    </Suspense>
   );
 }

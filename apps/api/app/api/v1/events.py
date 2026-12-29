@@ -51,6 +51,22 @@ async def outlet_events_stream(
                     break
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    parsed = json.loads(msg)
+                    if parsed.get("type") == "revocation_check":
+                        target_uid = str(parsed.get("user_id") or "")
+                        if target_uid in {actor.user_id, "*"}:
+                            last_check = loop.time()
+                            try:
+                                async with factory() as check_db:
+                                    async with check_db.begin():
+                                        await set_tenant_context(check_db, outlet_id)
+                                        await verify_staff_membership(
+                                            check_db, actor, outlet_id, min_role="cleaner"
+                                        )
+                            except AppError:
+                                yield f"event: revoked\ndata: {json.dumps({'reason': 'session_revoked'})}\n\n"
+                                break
+                        continue
                     yield f"data: {msg}\n\n"
                 except TimeoutError:
                     yield ": keepalive\n\n"

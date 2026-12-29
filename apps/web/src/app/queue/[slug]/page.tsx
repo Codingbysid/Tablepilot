@@ -128,7 +128,7 @@ export default function JoinWaitlistPage() {
 
         <div>
           <label htmlFor="q-phone" className="block text-sm font-medium text-stone-800">
-            Phone (optional for demo)
+            Phone number (optional)
           </label>
           <input
             id="q-phone"

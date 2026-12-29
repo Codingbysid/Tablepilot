@@ -39,5 +39,8 @@ test("AUD-H03 onboarding completes steps 1 through 6 without 401", async ({ page
   await expect(page.getByText("Step 6 of 6")).toBeVisible();
   await page.getByRole("button", { name: "Activate restaurant" }).click();
 
+  await expect(page.getByText(/Outlet activated in SHADOW mode/i)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId("onboarding-outlet-code")).toBeVisible();
+  await page.getByRole("link", { name: "Staff Sign-In" }).click();
   await expect(page).toHaveURL(/\/staff\/login/, { timeout: 15000 });
 });
