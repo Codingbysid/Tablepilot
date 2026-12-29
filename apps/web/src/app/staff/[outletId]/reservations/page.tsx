@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { CalendarPlus, GanttChartSquare, List, Search } from "lucide-react";
+import { CalendarPlus, ClipboardCheck, GanttChartSquare, List, Search, Upload } from "lucide-react";
 import { API_BASE, ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
 import {
   formatSourceLabel,
@@ -18,6 +18,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { NewReservationSheet } from "@/components/workspace/QuickEntryModals";
+import { ReservationImportModal } from "@/components/workspace/ReservationImportModal";
+import { EndOfServiceModal } from "@/components/workspace/EndOfServiceModal";
 import {
   ReservationTimeline,
   type TimelineRow,
@@ -95,6 +97,9 @@ export default function ReservationsPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [eosOpen, setEosOpen] = useState(false);
+  const [mobileMoreTarget, setMobileMoreTarget] = useState<ReservationItem | null>(null);
 
   const [editing, setEditing] = useState<ReservationItem | null>(null);
   const [editSize, setEditSize] = useState(2);
@@ -346,6 +351,7 @@ export default function ReservationsPage() {
       onRetry={() => void load()}
       alerts={snapshot?.alerts || []}
       demoFeaturesEnabled={Boolean(snapshot?.demo_features_enabled)}
+      pilotMode={snapshot?.outlet.pilot_mode}
       authRequired={authRequired}
       onDataChanged={() => void load()}
     >
@@ -385,6 +391,22 @@ export default function ReservationsPage() {
                   Timeline
                 </button>
               </div>
+              <ActionButton
+                variant="secondary"
+                icon={<Upload className="h-4 w-4" />}
+                disabled={!snapshot || writesDisabled}
+                onClick={() => setImportOpen(true)}
+              >
+                Import CSV
+              </ActionButton>
+              <ActionButton
+                variant="secondary"
+                icon={<ClipboardCheck className="h-4 w-4" />}
+                disabled={!snapshot || authRequired}
+                onClick={() => setEosOpen(true)}
+              >
+                End of Service
+              </ActionButton>
               <ActionButton
                 variant="primary"
                 icon={<CalendarPlus className="h-4 w-4" />}
@@ -492,8 +514,86 @@ export default function ReservationsPage() {
               description="Try adjusting your date or filters."
             />
           ) : (
-            <div className="overflow-x-auto rounded-panel border border-tp-border bg-white shadow-subtle">
-              <table className="w-full text-left text-xs">
+            <>
+              {/* R8.3 Mobile Reservation Cards (<768px, zero horizontal scroll at 360px/390px) */}
+              <div className="space-y-2.5 md:hidden">
+                {rows.map((b) => {
+                  const isLate = b.late_minutes >= lateGraceMinutes && b.status === "CONFIRMED";
+                  const primaryLabel =
+                    b.status === "CONFIRMED"
+                      ? "Check In"
+                      : b.status === "CHECKED_IN"
+                        ? "Seat"
+                        : b.status === "NEEDS_REVIEW"
+                          ? "Edit"
+                          : null;
+                  return (
+                    <div
+                      key={b.id}
+                      data-testid="mobile-reservation-card"
+                      className="rounded-panel border border-tp-border bg-white p-3.5 shadow-subtle"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-tp-ink">{b.guest_display_name}</p>
+                          <p className="text-[11px] text-tp-muted">
+                            {b.reference_code} · {b.party_size} guests · {b.local_time_label}
+                          </p>
+                          <p className="mt-0.5 text-[11px] font-medium text-tp-ink">
+                            Table: {b.assigned_table_labels.join(" + ") || "Unassigned"} · {formatSourceLabel(b.source)}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          tone={
+                            b.status === "CHECKED_IN" || b.status === "COMPLETED"
+                              ? "SUCCESS"
+                              : b.status === "NEEDS_REVIEW"
+                                ? "WARNING"
+                                : b.status === "CANCELLED" || b.status === "NO_SHOW"
+                                  ? "NEUTRAL"
+                                  : isLate
+                                    ? "DANGER"
+                                    : "PURPLE"
+                          }
+                          label={isLate ? `Late (${b.late_minutes}m)` : b.status.replaceAll("_", " ")}
+                          compact
+                        />
+                      </div>
+                      <div className="mt-3 flex items-center gap-2">
+                        {primaryLabel && (
+                          <button
+                            type="button"
+                            disabled={writesDisabled}
+                            onClick={() => {
+                              if (b.status === "CONFIRMED") {
+                                void act("check_in", { booking_id: b.id }, b.version);
+                              } else if (b.status === "CHECKED_IN") {
+                                void act("seat_booking", { booking_id: b.id }, b.version);
+                              } else {
+                                openEdit(b);
+                              }
+                            }}
+                            className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white disabled:opacity-50"
+                          >
+                            {primaryLabel}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setMobileMoreTarget(b)}
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-tp-border bg-white px-4 text-xs font-semibold text-tp-ink"
+                        >
+                          More
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop / Tablet Table (>=768px) */}
+              <div className="hidden overflow-x-auto rounded-panel border border-tp-border bg-white shadow-subtle md:block">
+                <table className="w-full text-left text-xs">
                 <thead className="border-b border-tp-border bg-tp-subtle/60 text-tp-muted">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Guest</th>
@@ -595,8 +695,109 @@ export default function ReservationsPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
+
+          <BottomSheet
+            open={Boolean(mobileMoreTarget)}
+            title={mobileMoreTarget ? `${mobileMoreTarget.guest_display_name} · ${mobileMoreTarget.reference_code}` : "Actions"}
+            onClose={() => setMobileMoreTarget(null)}
+          >
+            {mobileMoreTarget && (
+              <div className="space-y-2 text-xs">
+                <p className="text-tp-muted">
+                  {mobileMoreTarget.party_size} guests · {mobileMoreTarget.local_time_label} · Table{" "}
+                  {mobileMoreTarget.assigned_table_labels.join(" + ") || "Unassigned"} · v{mobileMoreTarget.version}
+                </p>
+                <div className="grid gap-2">
+                  {(mobileMoreTarget.status === "CONFIRMED" || mobileMoreTarget.status === "NEEDS_REVIEW") && (
+                    <ActionButton
+                      className="min-h-[44px] w-full"
+                      disabled={writesDisabled}
+                      onClick={() => {
+                        const target = mobileMoreTarget;
+                        setMobileMoreTarget(null);
+                        openEdit(target);
+                      }}
+                    >
+                      Edit / Reschedule
+                    </ActionButton>
+                  )}
+                  {(mobileMoreTarget.status === "CONFIRMED" || mobileMoreTarget.status === "CHECKED_IN") && (
+                    <ActionButton
+                      variant="primary"
+                      className="min-h-[44px] w-full"
+                      disabled={writesDisabled}
+                      onClick={() => {
+                        const target = mobileMoreTarget;
+                        setMobileMoreTarget(null);
+                        void act("seat_booking", { booking_id: target.id }, target.version);
+                      }}
+                    >
+                      Seat Guest
+                    </ActionButton>
+                  )}
+                  {mobileMoreTarget.status === "CHECKED_IN" && (
+                    <ActionButton
+                      variant="danger"
+                      className="min-h-[44px] w-full"
+                      disabled={writesDisabled}
+                      onClick={() => {
+                        const target = mobileMoreTarget;
+                        setMobileMoreTarget(null);
+                        void act("mark_arrived_left", { booking_id: target.id }, target.version);
+                      }}
+                    >
+                      Mark Arrived &amp; Left
+                    </ActionButton>
+                  )}
+                  {mobileMoreTarget.status === "CONFIRMED" && mobileMoreTarget.late_minutes >= lateGraceMinutes && (
+                    <ActionButton
+                      variant="danger"
+                      className="min-h-[44px] w-full"
+                      disabled={writesDisabled}
+                      onClick={() => {
+                        const target = mobileMoreTarget;
+                        setMobileMoreTarget(null);
+                        setNoShowTarget(target);
+                      }}
+                    >
+                      Mark No-Show
+                    </ActionButton>
+                  )}
+                  {(mobileMoreTarget.status === "CONFIRMED" || mobileMoreTarget.status === "CHECKED_IN") && (
+                    <ActionButton
+                      variant="secondary"
+                      className="min-h-[44px] w-full text-red-700"
+                      disabled={writesDisabled}
+                      onClick={() => {
+                        const target = mobileMoreTarget;
+                        setMobileMoreTarget(null);
+                        setCancelTarget(target);
+                      }}
+                    >
+                      Cancel Reservation
+                    </ActionButton>
+                  )}
+                </div>
+              </div>
+            )}
+          </BottomSheet>
+
+          <ReservationImportModal
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            outletId={outletId}
+            onImported={() => void load()}
+          />
+          <EndOfServiceModal
+            open={eosOpen}
+            onClose={() => setEosOpen(false)}
+            outletId={outletId}
+            role={snapshot?.actor_role}
+            onClosed={() => void load()}
+          />
 
           {snapshot && (
             <NewReservationSheet

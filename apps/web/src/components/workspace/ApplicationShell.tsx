@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api";
-import type { FloorAlert, StaffIdentity, StaffRole } from "@/lib/workspaceTypes";
+import type { FloorAlert, PilotMode, StaffIdentity, StaffRole } from "@/lib/workspaceTypes";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { Sidebar } from "@/components/workspace/Sidebar";
 import { TopNavigation } from "@/components/workspace/TopNavigation";
@@ -29,6 +29,7 @@ export function ApplicationShell({
   onRetry,
   alerts = [],
   demoFeaturesEnabled = false,
+  pilotMode,
   authRequired = false,
   onOpenSearch,
   onDataChanged,
@@ -49,6 +50,7 @@ export function ApplicationShell({
   onRetry?: () => void;
   alerts?: FloorAlert[];
   demoFeaturesEnabled?: boolean;
+  pilotMode?: PilotMode;
   authRequired?: boolean;
   onOpenSearch?: () => void;
   onDataChanged?: () => void;
@@ -130,6 +132,23 @@ export function ApplicationShell({
             onOpenDevTools={effectiveDemo ? () => setDevToolsOpen(true) : undefined}
             memberOutlets={identity?.member_outlets}
           />
+
+          {(pilotMode === "SHADOW" || pilotMode === "DEMO") && !showAuthLock && (
+            <div
+              data-testid="pilot-mode-banner"
+              className={`flex items-center justify-center gap-2 border-b px-3 py-1 text-[11px] font-semibold ${
+                pilotMode === "SHADOW"
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-indigo-200 bg-indigo-50 text-indigo-900"
+              }`}
+            >
+              <span>
+                {pilotMode === "SHADOW"
+                  ? "SHADOW MODE · Recommendations logged only — live mutations & guest messages suppressed"
+                  : "DEMO MODE · Synthetic outlet data"}
+              </span>
+            </div>
+          )}
 
           {showAuthLock ? (
             <main className="flex flex-1 items-center justify-center p-6">

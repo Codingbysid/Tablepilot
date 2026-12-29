@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { ApiError, apiFetch, formatInrFromPaise } from "@/lib/api";
-import type { FloorSnapshot, StaffRole } from "@/lib/workspaceTypes";
+import { ApiError, apiFetch, formatInrFromPaise, newIdempotencyKey } from "@/lib/api";
+import type { FloorSnapshot, PilotMode, StaffRole } from "@/lib/workspaceTypes";
 import { ApplicationShell } from "@/components/workspace/ApplicationShell";
 import type { SyncState } from "@/components/workspace/ConnectionStatus";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -134,7 +134,24 @@ export default function OwnerDashboardPage() {
   const params = useParams<{ outletId: string }>();
   const outletId = params.outletId;
 
-  const [tab, setTab] = useState<"metrics" | "bills" | "forecast" | "staffing">("metrics");
+  const [tab, setTab] = useState<"metrics" | "bills" | "forecast" | "staffing" | "pilot">("metrics");
+  const [pilotStatus, setPilotStatus] = useState<{
+    pilot_mode: PilotMode;
+    is_synthetic: boolean;
+    shadow_observation_count: number;
+    activation_gate: {
+      ready_for_live: boolean;
+      missing_items: string[];
+      checks: { key: string; label: string; passed: boolean; detail: string }[];
+    };
+  } | null>(null);
+  const [pilotMetrics, setPilotMetrics] = useState<{
+    is_synthetic: boolean;
+    excluded_from_real_rollups: boolean;
+    baseline: { start_date: string; end_date: string; metrics: Record<string, { label: string; value: number | null; numerator: number | null; denominator: number | null; unit: string; completeness: string }> } | null;
+    assisted: { start_date: string; end_date: string; metrics: Record<string, { label: string; value: number | null; numerator: number | null; denominator: number | null; unit: string; completeness: string }> } | null;
+    deltas: Record<string, number | null>;
+  } | null>(null);
   const [serviceDate, setServiceDate] = useState("");
   const [sectionFilter, setSectionFilter] = useState("");
   const [role, setRole] = useState<StaffRole | undefined>(undefined);
@@ -173,6 +190,16 @@ export default function OwnerDashboardPage() {
       ]);
       setReport(rep.data);
       setForecast(fc.data);
+      try {
+        const [ps, pm] = await Promise.all([
+          apiFetch<NonNullable<typeof pilotStatus>>(`/outlets/${outletId}/pilot/status`),
+          apiFetch<NonNullable<typeof pilotMetrics>>(`/outlets/${outletId}/pilot/metrics`),
+        ]);
+        setPilotStatus(ps.data);
+        setPilotMetrics(pm.data);
+      } catch {
+        // pilot endpoints optional if role is restricted
+      }
       setAuthRequired(false);
       setLastSyncedAt(new Date().toISOString());
       setSyncState("live");
@@ -283,6 +310,7 @@ export default function OwnerDashboardPage() {
       alerts={floorSnapshot?.alerts || []}
       onRetry={() => void loadData()}
       demoFeaturesEnabled={demoEnabled}
+      pilotMode={pilotStatus?.pilot_mode || floorSnapshot?.outlet.pilot_mode}
       authRequired={authRequired}
       onDataChanged={() => void loadData()}
     >
@@ -332,6 +360,7 @@ export default function OwnerDashboardPage() {
               ["bills", "Bill Reconciliation"],
               ["forecast", "Demand Baseline"],
               ["staffing", "Workload & Staffing"],
+              ["pilot", "Pilot & Readiness"],
             ].map(([id, label]) => (
               <button
                 key={id}
@@ -681,6 +710,147 @@ export default function OwnerDashboardPage() {
                   </ul>
                 </div>
               )}
+            </section>
+          )}
+
+          {tab === "pilot" && (
+            <section data-testid="owner-pilot-section" className="space-y-5">
+              <div className="rounded-panel border border-tp-border bg-white p-5 shadow-subtle space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold text-tp-ink">Pilot Mode &amp; Pre-Activation Gate</h2>
+                    <p className="text-xs text-tp-muted">
+                      Control shadow / assisted / live operations. Switching to LIVE requires all checklist gates.
+                    </p>
+                  </div>
+                  {pilotStatus && (
+                    <span
+                      data-testid="owner-pilot-mode-badge"
+                      className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-900"
+                    >
+                      {pilotStatus.pilot_mode}
+                      {pilotStatus.is_synthetic ? " · Synthetic" : ""}
+                    </span>
+                  )}
+                </div>
+
+                {pilotStatus && (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(["SHADOW", "ASSISTED", "LIVE"] as PilotMode[]).map((m) => (
+                        <ActionButton
+                          key={m}
+                          size="sm"
+                          variant={pilotStatus.pilot_mode === m ? "primary" : "secondary"}
+                          disabled={busy || role !== "owner"}
+                          onClick={async () => {
+                            setBusy(true);
+                            setErrorMsg(null);
+                            try {
+                              await apiFetch(`/outlets/${outletId}/pilot/mode`, {
+                                method: "PUT",
+                                idempotencyKey: newIdempotencyKey("pilot-mode"),
+                                body: JSON.stringify({ mode: m, reason: `Owner updated mode to ${m}` }),
+                              });
+                              setInfoMsg(`Pilot mode changed to ${m}.`);
+                              await loadData();
+                            } catch (e) {
+                              setErrorMsg(e instanceof ApiError ? e.message : "Could not change pilot mode.");
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        >
+                          Set {m}
+                        </ActionButton>
+                      ))}
+                      <span className="text-[11px] text-tp-muted">
+                        Shadow observations logged: {pilotStatus.shadow_observation_count}
+                      </span>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {pilotStatus.activation_gate.checks.map((c) => (
+                        <div
+                          key={c.key}
+                          className={`rounded-lg border p-3 text-xs ${
+                            c.passed
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                              : "border-red-200 bg-red-50 text-red-900"
+                          }`}
+                        >
+                          <p className="font-semibold">
+                            {c.passed ? "PASS" : "BLOCKED"} · {c.label}
+                          </p>
+                          <p className="mt-0.5 opacity-80">{c.detail}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="rounded-panel border border-tp-border bg-white p-5 shadow-subtle space-y-3">
+                <h2 className="text-base font-semibold text-tp-ink">Baseline vs. Assisted Pilot Metrics</h2>
+                {pilotMetrics?.excluded_from_real_rollups && (
+                  <p className="text-[11px] font-medium text-amber-800">
+                    Synthetic demo outlet — excluded from real restaurant rollups.
+                  </p>
+                )}
+                {!pilotMetrics || (!pilotMetrics.baseline && !pilotMetrics.assisted) ? (
+                  <p className="text-xs text-tp-muted">
+                    Unavailable — no Baseline or Assisted pilot periods have been configured yet for this outlet.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-tp-border text-tp-muted">
+                        <tr>
+                          <th className="py-2 pr-3">Metric</th>
+                          <th className="py-2 pr-3">Baseline</th>
+                          <th className="py-2 pr-3">Assisted</th>
+                          <th className="py-2">Delta</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-tp-border">
+                        {Object.keys(pilotMetrics.baseline?.metrics || pilotMetrics.assisted?.metrics || {}).map((k) => {
+                          const bm = pilotMetrics.baseline?.metrics[k];
+                          const am = pilotMetrics.assisted?.metrics[k];
+                          const dl = pilotMetrics.deltas[k];
+                          return (
+                            <tr key={k}>
+                              <td className="py-2 pr-3 font-medium text-tp-ink">{bm?.label || am?.label || k}</td>
+                              <td className="py-2 pr-3 tabular-nums">
+                                {!bm || bm.completeness === "UNAVAILABLE" || bm.value === null
+                                  ? "Unavailable"
+                                  : `${bm.value}${bm.unit === "%" ? "%" : bm.unit ? ` ${bm.unit}` : ""}`}
+                                {bm?.denominator !== null && bm?.denominator !== undefined && (
+                                  <span className="block text-[10px] text-tp-muted">
+                                    {bm.numerator !== null ? `${bm.numerator}/${bm.denominator}` : `n=${bm.denominator}`}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 pr-3 tabular-nums">
+                                {!am || am.completeness === "UNAVAILABLE" || am.value === null
+                                  ? "Unavailable"
+                                  : `${am.value}${am.unit === "%" ? "%" : am.unit ? ` ${am.unit}` : ""}`}
+                                {am?.denominator !== null && am?.denominator !== undefined && (
+                                  <span className="block text-[10px] text-tp-muted">
+                                    {am.numerator !== null ? `${am.numerator}/${am.denominator}` : `n=${am.denominator}`}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 tabular-nums text-tp-muted">
+                                {dl === null || dl === undefined ? "—" : `${dl > 0 ? "+" : ""}${dl}`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </section>
           )}
         </div>

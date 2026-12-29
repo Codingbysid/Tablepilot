@@ -219,6 +219,101 @@ export function canOverrideQueuePriority(role?: StaffRole): boolean {
   return role === "manager" || role === "owner" || role === "captain";
 }
 
+export type PilotMode = "DEMO" | "SHADOW" | "ASSISTED" | "LIVE";
+
+export interface ReassignmentProposal {
+  id: string;
+  input_revision: number;
+  trigger_booking_id: string;
+  booking_versions: Record<string, number>;
+  proposed_moves: {
+    booking_id: string;
+    reference_code: string;
+    guest_display_name: string;
+    party_size: number;
+    from_table_ids: string[];
+    from_labels: string[];
+    to_table_ids: string[];
+    to_labels: string[];
+    combination_id: string | null;
+  }[];
+  affected_queue_ids: string[];
+  delay_before_minutes: number;
+  delay_after_minutes: number;
+  estimated_delay_reduction_minutes: number;
+  evidence_mode: "DETERMINISTIC_RULES" | "EMPIRICAL_SURVIVAL";
+  risk_level: "WATCH" | "AT_RISK" | "CRITICAL" | "BLOCKED";
+  explanation: string;
+  required_role: StaffRole;
+  status: string;
+  expires_at: string;
+}
+
+export interface BookingRiskAssessment {
+  booking_id: string;
+  reference_code: string;
+  guest_display_name: string;
+  party_size: number;
+  status: string;
+  scheduled_start_utc: string;
+  scheduled_label: string;
+  assigned_table_ids: string[];
+  assigned_labels: string[];
+  assigned_table_risk: string;
+  fulfilment_risk: string;
+  risk_level: "SAFE" | "WATCH" | "AT_RISK" | "CRITICAL" | "BLOCKED" | "INSUFFICIENT_DATA";
+  expected_delay_minutes: number;
+  worst_case_delay_minutes: number;
+  assigned_median_ready_label: string | null;
+  has_feasible_alternative: boolean;
+  evidence_mode: "DETERMINISTIC_RULES" | "EMPIRICAL_SURVIVAL";
+  sample_size: number;
+  explanation: string;
+  version: number;
+}
+
+export interface SmartAlert {
+  alert_key: string;
+  category: string;
+  severity: string;
+  title: string;
+  message: string;
+  entity_type: string;
+  entity_id: string;
+  condition_active: boolean;
+  state: "OPEN" | "ACKNOWLEDGED" | "SNOOZED" | "RESOLVED";
+  assigned_to_user_id: string | null;
+  acknowledged_by: string | null;
+  acknowledged_at: string | null;
+  snoozed_until_utc: string | null;
+  is_snoozed: boolean;
+  note: string | null;
+}
+
+export interface CommandCentreData {
+  outlet_id: string;
+  as_of_utc: string;
+  revision: number;
+  pilot_mode: PilotMode;
+  is_synthetic: boolean;
+  early_checkin_minutes: number;
+  late_grace_minutes: number;
+  risk_assessments: BookingRiskAssessment[];
+  recommendations: ReassignmentProposal[];
+  alerts: SmartAlert[];
+  priority_buckets: {
+    needs_action: Record<string, unknown>[];
+    arrived_and_waiting: Record<string, unknown>[];
+    at_risk: Record<string, unknown>[];
+    arriving_soon: Record<string, unknown>[];
+    waiting_walkins: Record<string, unknown>[];
+  };
+  end_of_service: {
+    ready_to_close: boolean;
+    counts: Record<string, number>;
+  };
+}
+
 export interface FloorSnapshot {
   outlet: {
     id: string;
@@ -227,6 +322,8 @@ export interface FloorSnapshot {
     name: string;
     timezone: string;
     sales_paused: boolean;
+    pilot_mode?: PilotMode;
+    is_synthetic?: boolean;
   };
   policy?: {
     late_grace_minutes: number;

@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import {
   AlertTriangle,
   CalendarPlus,
+  ClipboardCheck,
   Clock,
   LayoutGrid,
   Plus,
@@ -15,6 +16,7 @@ import {
 import { API_BASE, ApiError, apiFetch, formatIstTime, newIdempotencyKey } from "@/lib/api";
 import {
   canOverrideQueuePriority,
+  type CommandCentreData,
   type DisplacedParty,
   type FloorSnapshot,
   type PriorityViolationState,
@@ -28,6 +30,7 @@ import { PartyCard } from "@/components/workspace/PartyCard";
 import { ContextPanel } from "@/components/workspace/ContextPanel";
 import { ExternalConflictsBanner } from "@/components/workspace/ExternalConflictsBanner";
 import { SearchCommand } from "@/components/workspace/SearchCommand";
+import { EndOfServiceModal } from "@/components/workspace/EndOfServiceModal";
 import {
   AddWalkInSheet,
   NewReservationSheet,
@@ -67,6 +70,8 @@ export default function HostFloorPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [newResOpen, setNewResOpen] = useState(false);
+  const [eosOpen, setEosOpen] = useState(false);
+  const [commandCentre, setCommandCentre] = useState<CommandCentreData | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [priorityOverride, setPriorityOverride] = useState<PriorityViolationState | null>(null);
   const [overrideReason, setOverrideReason] = useState("");
@@ -92,6 +97,11 @@ export default function HostFloorPage() {
       setLastSyncedAt(fl.data.as_of_utc || null);
       setSyncState(transportOpen.current ? "live" : "polling");
       setRefreshTick((t) => t + 1);
+      apiFetch<CommandCentreData>(`/outlets/${outletId}/command-centre`)
+        .then((cc) => {
+          if (seq === reqSeqRef.current) setCommandCentre(cc.data);
+        })
+        .catch(() => undefined);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
       setSyncState("stale");
@@ -429,6 +439,7 @@ export default function HostFloorPage() {
       onRetry={() => void loadFloor()}
       alerts={snapshot?.alerts || []}
       demoFeaturesEnabled={Boolean(snapshot?.demo_features_enabled)}
+      pilotMode={snapshot?.outlet.pilot_mode}
       authRequired={authRequired}
       onOpenSearch={() => setSearchOpen(true)}
       onDataChanged={() => void loadFloor()}
@@ -504,6 +515,15 @@ export default function HostFloorPage() {
                 onClick={() => setNewResOpen(true)}
               >
                 New Reservation
+              </ActionButton>
+              <ActionButton
+                variant="secondary"
+                size="md"
+                icon={<ClipboardCheck className="h-4 w-4" aria-hidden="true" />}
+                disabled={!snapshot || authRequired}
+                onClick={() => setEosOpen(true)}
+              >
+                End of Service
               </ActionButton>
               <ActionButton
                 variant="secondary"
@@ -691,30 +711,166 @@ export default function HostFloorPage() {
                     ))
                   ))}
 
-                {leftTab === "issues" &&
-                  ((snapshot?.alerts.length || 0) === 0 ? (
-                    <EmptyState
-                      title="All clear"
-                      description="No active service issues or overruns."
-                    />
-                  ) : (
-                    snapshot?.alerts.map((a, idx) => (
-                      <div
-                        key={idx}
-                        className={`rounded-card border p-2.5 text-xs ${
-                          a.severity === "high"
-                            ? "border-red-200 bg-red-50 text-red-900"
-                            : "border-amber-200 bg-amber-50 text-amber-950"
-                        }`}
-                      >
-                        <p className="font-semibold">{a.title || a.table_label || "Alert"}</p>
-                        <p className="mt-0.5">{a.message}</p>
-                        {a.recommended_action && (
-                          <p className="mt-1 font-medium">Next: {a.recommended_action}</p>
-                        )}
+                {leftTab === "issues" && (
+                  <div className="space-y-2">
+                    {commandCentre && commandCentre.recommendations.length > 0 && (
+                      <div className="space-y-2" data-testid="reassignment-proposals-list">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-indigo-800">
+                          Reassignment Proposals ({commandCentre.recommendations.length})
+                        </p>
+                        {commandCentre.recommendations.map((rec) => {
+                          const canApprove =
+                            rec.proposed_moves.length <= 1 ||
+                            snapshot?.actor_role === "manager" ||
+                            snapshot?.actor_role === "owner";
+                          return (
+                            <div
+                              key={rec.id}
+                              data-testid={`reassignment-card-${rec.id}`}
+                              className="rounded-card border border-indigo-200 bg-indigo-50 p-2.5 text-xs text-indigo-950"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-bold">
+                                  {rec.risk_level} · -{rec.estimated_delay_reduction_minutes}m
+                                </span>
+                                <span className="rounded bg-white px-1.5 py-0.5 text-[9px] font-semibold text-indigo-800">
+                                  {rec.evidence_mode === "EMPIRICAL_SURVIVAL" ? "Empirical" : "Rules"}
+                                </span>
+                              </div>
+                              <p className="mt-1">{rec.explanation}</p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <ActionButton
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={writesDisabled || !canApprove}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    try {
+                                      await apiFetch(`/outlets/${outletId}/reassignments/${rec.id}/apply`, {
+                                        method: "POST",
+                                        idempotencyKey: newIdempotencyKey("reassign"),
+                                        body: JSON.stringify({ note: "Approved from Command Centre" }),
+                                      });
+                                      setActionMsg("Reassignment applied atomically.");
+                                      await loadFloor();
+                                    } catch (err) {
+                                      setErrorMsg(err instanceof ApiError ? err.message : "Could not apply reassignment.");
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                >
+                                  Approve Reassignment
+                                </ActionButton>
+                                <ActionButton
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={writesDisabled}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    try {
+                                      await apiFetch(`/outlets/${outletId}/reassignments/${rec.id}/dismiss`, {
+                                        method: "POST",
+                                        body: JSON.stringify({ reason: "Dismissed by host/manager" }),
+                                      });
+                                      await loadFloor();
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                >
+                                  Dismiss
+                                </ActionButton>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    ))
-                  ))}
+                    )}
+
+                    {commandCentre && commandCentre.alerts.length > 0 && (
+                      <div className="space-y-2" data-testid="smart-alerts-list">
+                        {commandCentre.alerts.map((sa) => (
+                          <div
+                            key={sa.alert_key}
+                            data-testid={`smart-alert-${sa.state.toLowerCase()}`}
+                            className={`rounded-card border p-2.5 text-xs ${
+                              sa.severity === "critical"
+                                ? "border-red-200 bg-red-50 text-red-900"
+                                : "border-amber-200 bg-amber-50 text-amber-950"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-semibold">{sa.title}</p>
+                              <span className="shrink-0 rounded bg-white/80 px-1.5 py-0.5 text-[9px] font-bold">
+                                {sa.state === "OPEN" ? "ACTIVE" : `${sa.state} · ACTIVE`}
+                              </span>
+                            </div>
+                            <p className="mt-0.5">{sa.message}</p>
+                            <div className="mt-2 flex gap-1.5">
+                              {sa.state !== "ACKNOWLEDGED" && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await apiFetch(`/outlets/${outletId}/alerts/${encodeURIComponent(sa.alert_key)}/state`, {
+                                      method: "POST",
+                                      body: JSON.stringify({ action: "acknowledge" }),
+                                    });
+                                    await loadFloor();
+                                  }}
+                                  className="rounded border border-current/25 bg-white/80 px-2 py-0.5 text-[10px] font-semibold"
+                                >
+                                  Acknowledge
+                                </button>
+                              )}
+                              {!sa.is_snoozed && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await apiFetch(`/outlets/${outletId}/alerts/${encodeURIComponent(sa.alert_key)}/state`, {
+                                      method: "POST",
+                                      body: JSON.stringify({ action: "snooze", snooze_minutes: 10 }),
+                                    });
+                                    await loadFloor();
+                                  }}
+                                  className="rounded border border-current/25 bg-white/80 px-2 py-0.5 text-[10px] font-semibold"
+                                >
+                                  Snooze 10m
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {(snapshot?.alerts.length || 0) === 0 &&
+                    (commandCentre?.alerts.length || 0) === 0 &&
+                    (commandCentre?.recommendations.length || 0) === 0 ? (
+                      <EmptyState
+                        title="All clear"
+                        description="No active service issues or overruns."
+                      />
+                    ) : (
+                      snapshot?.alerts.map((a, idx) => (
+                        <div
+                          key={idx}
+                          className={`rounded-card border p-2.5 text-xs ${
+                            a.severity === "high"
+                              ? "border-red-200 bg-red-50 text-red-900"
+                              : "border-amber-200 bg-amber-50 text-amber-950"
+                          }`}
+                        >
+                          <p className="font-semibold">{a.title || a.table_label || "Alert"}</p>
+                          <p className="mt-0.5">{a.message}</p>
+                          {a.recommended_action && (
+                            <p className="mt-1 font-medium">Next: {a.recommended_action}</p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
             </aside>
 
@@ -835,6 +991,13 @@ export default function HostFloorPage() {
         </>
       )}
 
+      <EndOfServiceModal
+        open={eosOpen}
+        onClose={() => setEosOpen(false)}
+        outletId={outletId}
+        role={snapshot?.actor_role}
+        onClosed={() => void loadFloor()}
+      />
       <ConfirmationDialog
         open={Boolean(priorityOverride)}
         testId="priority-override-dialog"
