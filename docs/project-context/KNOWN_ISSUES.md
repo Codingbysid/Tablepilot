@@ -49,6 +49,17 @@ Consolidated ledger combining **audit defects discovered during takeover**, **Ph
 | **Flaky screenshot specs** | `e2e/r7_screenshots.spec.ts`, `e2e/r7_screenshots_remaining.spec.ts` | Scoped `Recommended table: M7` locator, reset BLR-03 fixture cleanly, departed/reset occupied `M8` before `M8 + M9` combo assertion, handled R7.6 override dialog, and separated automatic offline→online recovery from manual `Retry sync` click via `page.route`. |
 | **Test DB hygiene** | `tests/test_outlet_switch.py` | Added `try ... finally` cleanup for temporary `blr01-host` memberships/credentials inserted into `BLR-02`/`BLR-03`. |
 
+## Fixed in R8 & R9 (Command Centre, Atomic Reassignment & Pilot Readiness, 2026-12-29)
+
+| ID | File / Function | Resolution & Evidence |
+| --- | --- | --- |
+| **R8.1 (risk detection)** | `domain/reservation_risk.py` | Honest dual-mode estimator (`EMPIRICAL_SURVIVAL` Kaplan-Meier when `n>=20` else `DETERMINISTIC_RULES`), max-component combination readiness, assigned-table vs fulfilment risk, zero uncalibrated percentages. |
+| **R8.2 (atomic reassignment)** | `domain/reassignment_optimizer.py`, `services/reassignment_service.py`, `migrations/012` | Bounded solver (`0.05–0.65ms` at 10–100 tables), direct move (`host+`) & 2-booking swap (`manager+`), single `SAVEPOINT` all-or-nothing swap with `assert_booking_version` + `SUPERSEDED` on conflict. |
+| **R8.3 (mobile & timeline)** | `ReservationTimeline.tsx`, `reservations/page.tsx`, `EndOfServiceModal.tsx` | Natural numeric sorting (`T1..T10`), interactive block popover (no dead buttons), mobile reservation cards (`md:hidden`, zero overflow at `360px`/`390px`), persistent alert ack/snooze, end-of-service closeout without auto-cancel. |
+| **R9 (pilot tooling & CSV import)** | `pilot_mode_service.py`, `reservation_import_service.py`, `api/v1/pilot.py`, `migrations/013`, `ReservationImportModal.tsx`, `owner/page.tsx`, `app/page.tsx` | Outlet `pilot_mode`/`is_synthetic`, strict `SHADOW` mode blocks (`403 SHADOW_MODE_BLOCKED` & `SUPPRESSED_SHADOW_MODE`), 5-check Pre-Activation Gate (`409 ACTIVATION_GATE_FAILED`), idempotent CSV import routing conflicts to `NEEDS_REVIEW`, Baseline vs Assisted metrics comparison, production homepage cleanup, reconciled `qa/r9/BENCHMARK_REPORT.md` & 8 guides in `docs/pilot/`. |
+| **CI tie-break flake** | `tests/test_r7_operational_decisions.py` | Advanced demo clock 1m between `Party A` and `Party B` in `test_later_compatible_offer_records_eligible_skip`. |
+| **Seed reset hygiene** | `scripts/seed_demo.py`, `scripts/seed_blr03.py` | Added R8/R9 tables to reset clearing list before `bookings` and reset `pilot_mode='DEMO', is_synthetic=true` for `BLR-01..03`. |
+
 ## Open High Severity
 
 *None remaining in R7 scope.*

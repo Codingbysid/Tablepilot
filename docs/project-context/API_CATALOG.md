@@ -77,3 +77,26 @@ All endpoints are mounted under `/v1` in `apps/api/app/main.py` (proxied from br
 | `POST` | `/v1/public/{slug}/assistant` | Public (RL 30/m) | Read-only Gemini `check_availability` tool. |
 | `POST` | `/v1/outlets/{outlet_id}/assistant` | Staff (RL 30/m) | Read-only Gemini `get_floor_summary` / `get_recommendations`. |
 | `POST` | `/v1/outlets/{outlet_id}/demo-clock`, `.../demo-reset` | `host+` (non-prod) | `404` in production. |
+
+## R8 Command Centre, Reassignment, Alerts & End-of-Service (`operations.py`)
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/v1/outlets/{outlet_id}/command-centre` | `server+` | R8.1 risk assessments, pending R8.2 proposals, deduplicated smart alerts joined with `alert_states`, non-double-counted priority buckets, end-of-service readiness flags. |
+| `POST` | `/v1/outlets/{outlet_id}/reassignments/evaluate` | `host+` | Runs R8.1 + R8.2 (`budget_ms=25.0`), supersedes stale pending proposals, persists fresh `PENDING` (TTL 5m). |
+| `POST` | `/v1/outlets/{outlet_id}/reassignments/{rec_id}/apply` | `host+` (single) / `manager+` (swap) | `Idempotency-Key` required. Inside `execute_capacity_command`; blocked in `SHADOW` mode (`403 SHADOW_MODE_BLOCKED`), checks expiry (`410`), checks `assert_booking_version` for every affected booking, single `SAVEPOINT` atomic swap. |
+| `POST` | `/v1/outlets/{outlet_id}/reassignments/{rec_id}/dismiss` | `host+` | Marks `DISMISSED` and logs `REASSIGNMENT_DISMISSED`. |
+| `POST` | `/v1/outlets/{outlet_id}/alerts/{alert_key}/state` | `host+` | `acknowledge`, `snooze`, `assign`, `resolve`, `reopen`. Never hides unresolved underlying condition. |
+| `GET` | `/v1/outlets/{outlet_id}/end-of-service` | `server+` | Open waiting parties, unresolved bookings, late arrivals, active offers, occupied/cleaning tables, external conflicts, recent closeouts. |
+| `POST` | `/v1/outlets/{outlet_id}/end-of-service/close` | `captain+` | Records `service_reconciliations` snapshot without auto-cancelling or auto-marking no-shows. |
+
+## R9 Pilot Readiness & Reservation CSV Import (`pilot.py`)
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/v1/outlets/{outlet_id}/pilot/status` | `server+` | `pilot_mode`, `is_synthetic`, 5-check Pre-Activation Gate, `pilot_periods`, `shadow_observation_count`. |
+| `PUT` | `/v1/outlets/{outlet_id}/pilot/mode` | `owner` | `Idempotency-Key`. Blocks incomplete `LIVE` (`409 ACTIVATION_GATE_FAILED`) and non-synthetic `DEMO` in production. |
+| `POST` | `/v1/outlets/{outlet_id}/pilot/periods` | `manager+` | Defines `BASELINE` / `SHADOW` / `ASSISTED` / `LIVE` measurement windows. |
+| `POST` | `/v1/outlets/{outlet_id}/pilot/shadow-observations` | `host+` | Records recommended vs actual choice during `SHADOW` mode without mutating floor state. |
+| `GET` | `/v1/outlets/{outlet_id}/pilot/metrics` | `manager+` | Baseline vs Assisted comparison with exact denominators, `completeness`, `delta`, synthetic exclusion. |
+| `POST` | `/v1/outlets/{outlet_id}/reservations/imports/preview` | `manager+` | Read-only CSV validation (`PREVIEW_VALID`, `PREVIEW_CONFLICT`, `DUPLICATE`, `INVALID`) + `preview_hash`. |
+| `POST` | `/v1/outlets/{outlet_id}/reservations/imports/commit` | `manager+` | `Idempotency-Key`. Inside `execute_capacity_command`; conflicts route to `NEEDS_REVIEW` (`active_allocation_id=NULL`). |
+| `GET` | `/v1/outlets/{outlet_id}/reservations/imports` | `host+` | Import audit history and row breakdown. |

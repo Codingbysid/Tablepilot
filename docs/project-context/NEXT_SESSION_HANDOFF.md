@@ -4,9 +4,9 @@ Quick-start context for the next engineering session. Read this plus [PROJECT_CO
 
 ## Current State
 - **Worktree:** `/Users/siddharthgupta/Downloads/Documents/Tablepilot`
-- **Branch:** `main` (R7.6 queue enforcement UI + R7.7 analytics attribution prepared for deploy)
-- **Migration head:** `011_r7_7_analytics_attribution`
-- **Status:** **`R7.7_VERIFIED_LOCALLY`** (`ruff`, `mypy` 64 files, `pytest` 140/140, `eslint`, `tsc`, `next build`, Playwright Chromium 22/22 pass). Forecast calibration and live partner sandboxes remain open.
+- **Branch:** `main` (R8 Command Centre + R9 Pilot Readiness ready for deploy)
+- **Migration head:** `013_r9_pilot_readiness`
+- **Status:** **`CONTROLLED_PILOT_CANDIDATE`** (for a single supervised Bengaluru venue starting in `SHADOW` mode with `WHATSAPP_MODE=fake` and printed shift backup). External gates remain: live Meta WhatsApp approval, physical tablet/venue Wi-Fi audit, and real venue Baseline vs Assisted data.
 - **Production:** API `tablepilot-api-00010-hz8` and worker `tablepilot-worker-00008-5bh`, both on image `main-bd98805`; web alias `https://tablepilot-web.vercel.app` on deployment `dpl_7UG4Z7aT3yPGQvSCbkopVUcTCQos`.
 - **Runtime flags:** `APP_ENV=production`, `PROVIDER_MODE=fake`, `WHATSAPP_MODE=fake`, `DEMO_CLOCK_ENABLED=false`, Gemini configured and live-probed.
 

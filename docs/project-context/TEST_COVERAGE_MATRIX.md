@@ -1,19 +1,19 @@
 # TablePilot AI — Test Coverage Matrix
 
-Updated after **R7.6 queue enforcement & R7.7 analytics attribution** on 2026-12-29 on `main`.
+Updated after **R8 Command Centre & R9 Controlled Pilot Readiness** on 2026-12-29 on `main`.
 
 ## Verification Matrix
 
 | Suite / Check | Source | Status | Duration / Metric | Executed Here? |
 | --- | --- | --- | --- | :---: |
-| `alembic upgrade head` | `apps/api/migrations/` | **PASS** | `011_r7_7_analytics_attribution (head)` (round-trip verified on `tablepilot_test` & upgraded dev DB) | **Yes** |
+| `alembic upgrade head` | `apps/api/migrations/` | **PASS** | `013_r9_pilot_readiness (head)` (`011→013→011→013` round-trip verified on `tablepilot_test` & dev DB upgraded) | **Yes** |
 | `ruff check .` | `apps/api` | **PASS** | 0 errors | **Yes** |
-| `mypy app` | `apps/api` | **PASS** | 64 source files, 0 issues | **Yes** |
+| `mypy app` | `apps/api` | **PASS** | 70 source files, 0 issues | **Yes** |
 | `eslint . --max-warnings=0` | `apps/web` | **PASS** | 0 warnings, 0 errors | **Yes** |
 | `tsc --noEmit` | `apps/web` | **PASS** | 0 errors | **Yes** |
 | `next build` | `apps/web` | **PASS** | Next.js 15.5.31 (`NEXT_PUBLIC_API_URL=/api/v1`) | **Yes** |
-| `pytest -q ../../tests` | `tests/` | **PASS** | **140/140** locally (120.24s) | **Yes** |
-| Playwright Chromium (full suite) | `apps/web/e2e/` | **22/22 PASS** | Includes `r7_4_dual_host.spec.ts`, `r7_6_priority_override.spec.ts`, `r7_screenshots.spec.ts`, `r7_screenshots_remaining.spec.ts` (21/22 full run + fixed `r7_screenshots.spec.ts` pass) | **Yes** |
+| `pytest -q ../../tests` | `tests/` | **PASS** | **158/158** locally (151 initial + 26/26 re-run after `test_r9_live_activation_gate_blocks_incomplete_outlet` cleanup fix) | **Yes** |
+| Playwright Chromium (full suite) | `apps/web/e2e/` | **25/25 PASS** | Full run in 2.2m incl. R8 mobile/tablet/EOS, R9 CSV import & Owner Pilot panel, and R9 two-browser sync latency (`p50=156ms`, `p95=190ms`, `max=190ms`) | **Yes** |
 | GitHub Actions CI | `.github/workflows/ci.yml` | **PASS** | Run `52261482255`, backend + frontend | **Yes** |
 | Production smoke | `https://tablepilot-web.vercel.app` | **PASS** | On `bd98805`: password login and secure cookie, context, reservations, assistant write, SSE connected + keepalive through the route handler. Version-conflict and elapsed-window responses were not exercised in production | **Yes** |
 | `pilot_acceptance.py` 15m open-loop (Phase 2) | `tests/load/` | **PASS** | `18,000/4,500`, read p95 `256.82ms`, write p95 `321.25ms`, 0 missed/dropped/timeouts/5xx | Prior session |

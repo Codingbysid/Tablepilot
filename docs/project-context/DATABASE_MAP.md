@@ -1,6 +1,6 @@
 # TablePilot AI — Database Map
 
-Schema reconstructed directly from Alembic migrations `001_m1_core.py` through `011_r7_7_analytics_attribution.py` (PostgreSQL 16 + `btree_gist`). Current head: `011_r7_7_analytics_attribution`.
+Schema reconstructed directly from Alembic migrations `001_m1_core.py` through `013_r9_pilot_readiness.py` (PostgreSQL 16 + `btree_gist`). Current head: `013_r9_pilot_readiness`.
 
 ## Entity-Relationship Diagram
 
@@ -69,7 +69,7 @@ erDiagram
   - `USING` / `WITH CHECK`: `current_setting('app.bypass_rls', true) = 'on' OR outlet_id = NULLIF(current_setting('app.current_outlet_id', true), '')::uuid`.
 - Verified non-tenant tables: `organizations`, `outlets`, `alembic_version`.
 
-## Schema Evolution Summary (`001` → `011`)
+## Schema Evolution Summary (`001` → `013`)
 
 1. **`001_m1_core`:** 21 core tables (`organizations`, `outlets`, `outlet_state`, `memberships`, `policies`, `services`, `floor_versions`, `sections`, `physical_tables`, `tables`, `combinations`, `combination_members`, `contacts`, `bookings`, `closures`, `claims`, `table_sessions`, `guest_grants`, `commands`, `events`, `outbox`).
 2. **`002_m2_live_service`:** `visits`, `queue_entries`, `offers`, `predictions`, `recommendations` + `fk_table_sessions_visit`.
@@ -82,6 +82,8 @@ erDiagram
 9. **`009_r7_restaurant_intelligence`:** Adds `quoted_wait_low_minutes`, `quoted_wait_high_minutes`, `quoted_at` to `queue_entries` (backfilled); adds `memberships.session_version`; adds `staff_credentials`, `staff_invitations`, `staff_audit_events`, `onboarding_progress`, `queue_priority_overrides`.
 10. **`010_r7_integrity_constraints`:** Adds composite FKs on `queue_priority_overrides` (`fk_qpo_outlet_queue_entry`, `fk_qpo_outlet_table`), `CHECK` on `staff_invitations.role` (`chk_staff_invitations_role`), `UNIQUE` on `staff_invitations.token_digest` (`uq_staff_invitations_token_digest`), and composite FK on `service_tasks (outlet_id, session_id)` (`fk_service_tasks_outlet_session`). Clean `downgrade()` verified against `tablepilot_test`.
 11. **`011_r7_7_analytics_attribution`:** Makes `visits.arrived_at` nullable so no-shows and direct seats without prior check-in never fabricate an arrival time; widens `visits.status` CHECK to include `'ARRIVED_LEFT'` and `'UNABLE_TO_HONOUR'`; adds nullable attribution columns (`arrival_observed`, `guest_lateness_minutes`, `post_arrival_wait_minutes`, `schedule_lateness_minutes`, `disposition`) without fabricating legacy rows. Clean round-trip `upgrade -> downgrade -1 -> upgrade` verified against `tablepilot_test`.
+12. **`012_r8_command_centre` (`012_r8_command_centre_and_reassignment.py`):** Adds `reassignment_recommendations` (composite FK to `bookings`, `booking_versions`, `proposed_moves`, TTL, status CHECK), `alert_states` (persistent ack/snooze/assign/resolve without hiding unresolved truth), and `service_reconciliations` (end-of-service ledger). All with `ENABLE` + `FORCE ROW LEVEL SECURITY` and `tablepilot_runtime` grants.
+13. **`013_r9_pilot_readiness` (`013_r9_pilot_readiness.py`):** Extends `outlets` with `pilot_mode` (`DEMO`/`SHADOW`/`ASSISTED`/`LIVE`) and `is_synthetic` (backfills `BLR-01..03` to `DEMO` + `true`). Adds `reservation_imports`, `reservation_import_rows` (composite FKs to imports/bookings), `pilot_periods`, and `shadow_observations`. All with `ENABLE` + `FORCE ROW LEVEL SECURITY`. Full round-trip `upgrade -> downgrade 011 -> upgrade` verified on `tablepilot_test`.
 
 ## Constraint Gaps & Downgrade Notes
 
