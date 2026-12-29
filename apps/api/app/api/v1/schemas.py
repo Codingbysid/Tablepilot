@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +21,10 @@ class StaffPasswordLoginRequest(BaseModel):
     outlet_code: str = Field(..., examples=["BLR-01"])
     user_id: str = Field(..., min_length=2, max_length=120)
     password: str = Field(..., min_length=8, max_length=128)
+
+
+class SwitchOutletRequest(BaseModel):
+    outlet_id: UUID
 
 
 class CreateHoldRequest(BaseModel):

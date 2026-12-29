@@ -76,7 +76,15 @@ export function OutletSwitcher({
         }
         router.push(defaultRouteForRole(me.data.role, me.data.outlet_id));
       } else {
-        router.push(defaultRouteForRole(role, target.id));
+        const res = await apiFetch<{ outlet_id: string; role: StaffRole }>("/auth/switch-outlet", {
+          method: "POST",
+          body: JSON.stringify({ outlet_id: target.id }),
+        });
+        const me = await apiFetch<{ outlet_id: string; role: StaffRole }>("/auth/me");
+        if (me.data.outlet_id !== res.data.outlet_id) {
+          throw new Error("Could not establish session for selected outlet.");
+        }
+        router.push(defaultRouteForRole(me.data.role, me.data.outlet_id));
       }
     } catch {
       pushToast("error", "Could not switch outlet", "Please sign in again.");

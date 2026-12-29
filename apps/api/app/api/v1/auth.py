@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -7,7 +8,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db import get_db, set_system_bypass, set_tenant_context
-from app.api.v1.schemas import DemoLoginRequest, GuestExchangeRequest, StaffPasswordLoginRequest
+from app.api.v1.schemas import (
+    DemoLoginRequest,
+    GuestExchangeRequest,
+    StaffPasswordLoginRequest,
+    SwitchOutletRequest,
+)
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import rate_limit_dependency
@@ -49,6 +55,53 @@ def _clear_cookie(response: Response, name: str) -> None:
         httponly=True,
         samesite="lax",
     )
+
+
+async def _member_outlets(db: AsyncSession, *, user_id: str, organization_id: UUID) -> list[dict[str, str]]:
+    """Outlets this staff ID can open. RLS is outlet-scoped, so the lookup uses the system bypass."""
+    await set_system_bypass(db)
+    rows = (
+        await db.execute(
+            text(
+                """
+                SELECT o.id, o.code, o.slug, o.name, m.role
+                FROM memberships m
+                JOIN outlets o ON o.id = m.outlet_id
+                JOIN staff_credentials c
+                  ON c.outlet_id = m.outlet_id AND c.user_id = m.user_id
+                WHERE m.user_id = :uid
+                  AND m.active = true
+                  AND o.active = true
+                  AND o.organization_id = :org
+                ORDER BY o.code
+                """
+            ),
+            {"uid": user_id, "org": organization_id},
+        )
+    ).mappings().all()
+    return [
+        {
+            "id": str(r["id"]),
+            "code": r["code"],
+            "slug": r["slug"],
+            "name": r["name"],
+            "role": r["role"],
+        }
+        for r in rows
+    ]
+
+
+def _staff_session_body(membership: dict[str, Any]) -> dict[str, object]:
+    return {
+        "user_id": membership["user_id"],
+        "display_name": membership["display_name"],
+        "role": membership["role"],
+        "outlet_id": str(membership["outlet_id"]),
+        "outlet_code": membership["outlet_code"],
+        "outlet_slug": membership["outlet_slug"],
+        "outlet_name": membership["outlet_name"],
+        "section_scope": membership["section_scope"],
+    }
 
 
 def get_optional_staff_actor(request: Request) -> Actor | None:
@@ -239,6 +292,75 @@ async def staff_password_login(
     }
 
 
+@router.post("/auth/switch-outlet", dependencies=[Depends(_auth_rl)])
+async def switch_outlet(
+    body: SwitchOutletRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    actor = get_optional_staff_actor(request)
+    if actor is None or actor.outlet_id is None:
+        raise AppError(401, "UNAUTHORIZED", "Staff sign-in required.")
+    async with db.begin():
+        await set_system_bypass(db)
+        current = (
+            await db.execute(
+                text(
+                    """
+                    SELECT m.session_version, o.organization_id
+                    FROM memberships m
+                    JOIN outlets o ON o.id = m.outlet_id
+                    WHERE m.outlet_id = :oid AND m.user_id = :uid AND m.active = true
+                    """
+                ),
+                {"oid": actor.outlet_id, "uid": actor.user_id},
+            )
+        ).mappings().first()
+        if current is None:
+            raise AppError(403, "MEMBERSHIP_REVOKED", "Your outlet access has been revoked.")
+        if actor.session_version is not None and int(current["session_version"] or 1) != int(actor.session_version):
+            raise AppError(401, "SESSION_REVOKED", "Your session has been revoked. Please sign in again.")
+        target = (
+            await db.execute(
+                text(
+                    """
+                    SELECT m.user_id, m.display_name, m.role, m.section_scope, m.session_version,
+                           o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug, o.name AS outlet_name
+                    FROM memberships m
+                    JOIN outlets o ON o.id = m.outlet_id
+                    JOIN staff_credentials c
+                      ON c.outlet_id = m.outlet_id AND c.user_id = m.user_id
+                    WHERE m.outlet_id = :target
+                      AND m.user_id = :uid
+                      AND m.active = true
+                      AND o.active = true
+                      AND o.organization_id = :org
+                    """
+                ),
+                {"target": body.outlet_id, "uid": actor.user_id, "org": current["organization_id"]},
+            )
+        ).mappings().first()
+    if target is None:
+        raise AppError(403, "OUTLET_SWITCH_DENIED", "This staff ID cannot open that restaurant.")
+    membership = dict(target)
+    payload = {
+        "kind": "staff",
+        "user_id": membership["user_id"],
+        "role": membership["role"],
+        "outlet_id": str(membership["outlet_id"]),
+        "outlet_code": membership["outlet_code"],
+        "outlet_slug": membership["outlet_slug"],
+        "section_scope": membership["section_scope"],
+        "session_version": int(membership["session_version"] or 1),
+    }
+    signed = sign_session(payload)
+    _set_cookie(response, STAFF_COOKIE_NAME, signed)
+    body_out = _staff_session_body(membership)
+    body_out["session_token"] = f"staff.{signed}"
+    return body_out
+
+
 @router.post("/auth/logout")
 async def logout(response: Response) -> dict[str, str]:
     _clear_cookie(response, STAFF_COOKIE_NAME)
@@ -293,7 +415,7 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
                     """
                     SELECT m.user_id, m.display_name, m.role, m.section_scope, m.session_version,
                            o.id AS outlet_id, o.code AS outlet_code, o.slug AS outlet_slug,
-                           o.name AS outlet_name, org.name AS organization_name
+                           o.name AS outlet_name, o.organization_id, org.name AS organization_name
                     FROM memberships m
                     JOIN outlets o ON o.id = m.outlet_id
                     JOIN organizations org ON org.id = o.organization_id
@@ -307,15 +429,8 @@ async def auth_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[
         raise AppError(403, "MEMBERSHIP_REVOKED", "Your outlet access has been revoked.")
     if actor.session_version is not None and int(row["session_version"] or 1) != int(actor.session_version):
         raise AppError(401, "SESSION_REVOKED", "Your session has been revoked. Please sign in again.")
-    member_outlets = [
-        {
-            "id": str(row["outlet_id"]),
-            "code": row["outlet_code"],
-            "slug": row["outlet_slug"],
-            "name": row["outlet_name"],
-            "role": row["role"],
-        }
-    ]
+    async with db.begin():
+        member_outlets = await _member_outlets(db, user_id=str(row["user_id"]), organization_id=row["organization_id"])
     return {
         "user_id": row["user_id"],
         "display_name": row["display_name"],
