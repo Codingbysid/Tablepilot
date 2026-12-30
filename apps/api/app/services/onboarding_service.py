@@ -266,6 +266,61 @@ async def outlet_accepts_live_reservations(session: AsyncSession, outlet_id: UUI
     return str(row["status"]) == "ACTIVE"
 
 
+_WEEKDAY_LABELS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _validate_day_shifts(day_label: str, shifts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Reject empty or duplicate (case-insensitive) shift names on one day (R9.1.1 M-02)."""
+    seen_names: set[str] = set()
+    cleaned: list[dict[str, Any]] = []
+    for s in shifts:
+        name = str(s.get("name") or "").strip()[:48]
+        if not name:
+            raise AppError(422, "INVALID_SHIFT_NAME", f"Shift name is required for {day_label}.")
+        key = name.casefold()
+        if key in seen_names:
+            raise AppError(
+                422,
+                "DUPLICATE_SHIFT_NAME",
+                f"Duplicate shift name '{name}' on {day_label}. "
+                "Each shift on the same day must have a unique name.",
+            )
+        seen_names.add(key)
+        cleaned.append({**s, "name": name})
+    return cleaned
+
+
+async def _flag_schedule_conflicts(
+    session: AsyncSession, outlet_id: UUID, dates: list[date]
+) -> None:
+    """Flag active bookings that no longer fit an open service (R9.1.1 H-01). Never cancels."""
+    if not dates:
+        return
+    await session.execute(
+        text(
+            """
+            UPDATE bookings b
+            SET needs_staff_review = true,
+                review_reason = COALESCE(NULLIF(b.review_reason, ''), 'SCHEDULE_CHANGE_CONFLICT'),
+                version = b.version + 1,
+                updated_at = now()
+            WHERE b.outlet_id = :oid
+              AND b.service_date = ANY(:dates)
+              AND b.status IN ('CONFIRMED', 'HELD', 'CHECKED_IN')
+              AND NOT EXISTS (
+                  SELECT 1 FROM services s
+                  WHERE s.outlet_id = b.outlet_id
+                    AND s.service_date = b.service_date
+                    AND s.is_closed = false
+                    AND s.opens_at_utc <= b.scheduled_start_utc
+                    AND s.closes_at_utc >= b.scheduled_end_utc
+              )
+            """
+        ),
+        {"oid": outlet_id, "dates": dates},
+    )
+
+
 async def _apply_hours(session: AsyncSession, outlet_id: UUID, data: dict[str, Any], tz_name: str) -> None:
     tz = ZoneInfo(tz_name)
     today = datetime.now(tz).date()
@@ -276,13 +331,26 @@ async def _apply_hours(session: AsyncSession, outlet_id: UUID, data: dict[str, A
         for entry in weekly:
             if not isinstance(entry, dict) or "weekday" not in entry:
                 continue
-            by_weekday[int(entry["weekday"])] = entry
+            wd = int(entry["weekday"])
+            if wd < 0 or wd > 6:
+                raise AppError(422, "INVALID_WEEKDAY", "weekday must be between 0 and 6.")
+            cfg = dict(entry)
+            if not cfg.get("is_closed"):
+                cfg["shifts"] = _validate_day_shifts(_WEEKDAY_LABELS[wd], list(cfg.get("shifts") or []))
+            by_weekday[wd] = cfg
+        reconciled: list[date] = []
         for offset in range(0, 14):
             service_date = today + timedelta(days=offset)
             day_cfg = by_weekday.get(service_date.weekday())
             if day_cfg is None:
                 continue
-            if day_cfg.get("is_closed"):
+            # services has no inbound FKs: replace the full date atomically so no stale rows survive.
+            await session.execute(
+                text("DELETE FROM services WHERE outlet_id = :oid AND service_date = :d"),
+                {"oid": outlet_id, "d": service_date},
+            )
+            reconciled.append(service_date)
+            if day_cfg.get("is_closed") or not day_cfg.get("shifts"):
                 opens = datetime.combine(service_date, time(12, 0), tzinfo=tz)
                 closes = datetime.combine(service_date, time(23, 0), tzinfo=tz)
                 await session.execute(
@@ -309,7 +377,7 @@ async def _apply_hours(session: AsyncSession, outlet_id: UUID, data: dict[str, A
                 )
                 continue
             for sh in day_cfg.get("shifts") or []:
-                sname = str(sh.get("name") or "Service").strip()[:48] or "Service"
+                sname = str(sh["name"])
                 ot_str = str(sh.get("open_time") or sh.get("opens") or "12:00")
                 ct_str = str(sh.get("close_time") or sh.get("closes") or "23:00")
                 ot = time.fromisoformat(ot_str)
@@ -346,13 +414,20 @@ async def _apply_hours(session: AsyncSession, outlet_id: UUID, data: dict[str, A
                         "closes": closes.astimezone(UTC),
                     },
                 )
+        await _flag_schedule_conflicts(session, outlet_id, reconciled)
         return
 
     days = data.get("operating_days") or [0, 1, 2, 3, 4, 5, 6]
     lunch = data.get("lunch") or {"opens": "12:00", "closes": "15:00"}
     dinner = data.get("dinner") or {"opens": "18:00", "closes": "23:00"}
+    legacy_dates: list[date] = []
     for offset in range(0, 14):
         service_date = today + timedelta(days=offset)
+        await session.execute(
+            text("DELETE FROM services WHERE outlet_id = :oid AND service_date = :d"),
+            {"oid": outlet_id, "d": service_date},
+        )
+        legacy_dates.append(service_date)
         if service_date.weekday() not in set(int(d) for d in days):
             continue
         for name, window in (("Lunch", lunch), ("Dinner", dinner)):
@@ -381,6 +456,7 @@ async def _apply_hours(session: AsyncSession, outlet_id: UUID, data: dict[str, A
                     "closes": closes.astimezone(UTC),
                 },
             )
+    await _flag_schedule_conflicts(session, outlet_id, legacy_dates)
 
 
 async def _apply_floor(

@@ -314,6 +314,17 @@ export default function OwnerDashboardPage() {
       authRequired={authRequired}
       onDataChanged={() => void loadData()}
     >
+      {(report?.outlet.code || floorSnapshot?.outlet.code) && (
+        <div className="mx-auto mb-3 flex max-w-6xl items-center gap-2 text-xs text-tp-muted">
+          <span>Staff sign-in outlet code:</span>
+          <code
+            data-testid="outlet-code-badge"
+            className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono font-bold text-indigo-900"
+          >
+            {report?.outlet.code || floorSnapshot?.outlet.code}
+          </code>
+        </div>
+      )}
       {!report && !errorMsg ? (
         <LoadingState label="Loading analytics…" />
       ) : !report && errorMsg ? (

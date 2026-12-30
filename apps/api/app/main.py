@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -131,14 +132,17 @@ def create_app() -> FastAPI:
         return JSONResponse(
             status_code=exc.status_code,
             headers=headers,
-            content={
-                "error": {
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": exc.details,
-                    "correlation_id": corr_id,
-                }
-            },
+            content=jsonable_encoder(
+                {
+                    "error": {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "details": exc.details,
+                        "correlation_id": corr_id,
+                    }
+                },
+                custom_encoder={BaseException: str},
+            ),
         )
 
     app.include_router(auth.router, prefix="/v1")

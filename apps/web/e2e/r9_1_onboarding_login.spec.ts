@@ -71,8 +71,14 @@ test("R9.1 P0-01/M-04/L-01/L-02: Onboard with custom weekly hours, clear cookies
   await freshPage.getByLabel(/^Staff ID$/i).fill(userId);
   await freshPage.getByLabel(/^Password$/i).fill(password);
   await freshPage.getByRole("button", { name: /^Sign in/i }).click();
-  await freshPage.waitForURL(/\/staff\/[^/]+\/(owner|floor)/, { timeout: 10000 });
-  await expect(freshPage.locator("body")).toContainText(outletCode, { timeout: 10000 });
+  await freshPage.waitForURL(/\/staff\/[^/]+\/owner/, { timeout: 10000 });
+  await expect(freshPage.getByTestId("outlet-code-badge")).toHaveText(outletCode, { timeout: 10000 });
+  await expect(freshPage.locator("body")).toContainText(`Indiranagar ${suffix}`);
+
+  // Navigate via UI to the live floor and confirm it loads the onboarded tables
+  await freshPage.getByRole("link", { name: /Live Floor/i }).first().click();
+  await freshPage.waitForURL(/\/staff\/[^/]+\/floor/, { timeout: 10000 });
+  await expect(freshPage.getByText("T1", { exact: true }).first()).toBeVisible({ timeout: 10000 });
 
   await freshCtx.close();
 });

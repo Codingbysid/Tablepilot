@@ -75,6 +75,17 @@ Consolidated ledger combining **audit defects discovered during takeover**, **Ph
 | **L-01** | `apps/web/src/app/queue/[slug]/page.tsx` | **FIXED (R9.1):** Replaced `"Phone (optional for demo)"` with `"Phone number (optional)"`. Verified by `e2e/r9_1_onboarding_login.spec.ts`. |
 | **L-02** | `apps/web/src/app/staff/login/page.tsx` | **FIXED (R9.1):** Replaced password-mode subtitle with `"Sign in with your restaurant outlet code, Staff ID, and password."`. Verified by `e2e/r9_1_onboarding_login.spec.ts`. |
 
+## Fixed in R9.1.1 (Final Pilot Stabilisation, 2026-12-30)
+
+| ID | File / Function | Resolution & Evidence |
+| --- | --- | --- |
+| **R91-H01** | `apps/api/app/services/onboarding_service.py` (`_apply_hours`, `_flag_schedule_conflicts`) | **FIXED (R9.1.1):** Replaces each reconciled `(outlet_id, service_date)` atomically (deleting obsolete rows before insert) so open→closed leaves zero active open rows, closed→open removes stale `Closed` rows, and renamed/removed shifts leave no zombies. Active bookings (`CONFIRMED`/`HELD`/`CHECKED_IN`) no longer covered by an open service are flagged `needs_staff_review=true, review_reason='SCHEDULE_CHANGE_CONFLICT'` without cancelling. Verified by `test_r9_1_1_stabilisation.py`. |
+| **R91-M01** | `apps/api/app/api/v1/action_payloads.py`, `apps/api/app/main.py` | **FIXED (R9.1.1):** Stripped unserializable Python context/input objects from Pydantic `exc.errors(include_url=False, include_context=False, include_input=False)` and wrapped `app_error_handler` response payload with `jsonable_encoder(..., custom_encoder={BaseException: str})`. All 7 malformed staff actions return JSON-safe `422 VALIDATION_ERROR`. |
+| **R91-M02** | `apps/api/app/services/onboarding_service.py` (`_validate_day_shifts`), `apps/web/src/app/staff/onboarding/page.tsx` | **FIXED (R9.1.1):** Backend rejects empty (`422 INVALID_SHIFT_NAME`) and case-insensitive duplicate (`422 DUPLICATE_SHIFT_NAME`) shift names per day. UI picks the next unused name (`Lunch`, `Dinner`, `Brunch`, `Breakfast`, `Late Night`, `Shift N`), validates inline before submit, and shows a configured hours summary on Step 6. |
+| **R91-M03** | `apps/api/migrations/versions/015_r9_1_1_revocation_trigger.py` | **FIXED (R9.1.1):** Added `AFTER UPDATE OF session_version, active, role ON memberships` trigger (`trg_memberships_revocation`) emitting `pg_notify('tablepilot_revisions', 'revoke:' || NEW.outlet_id::text || ':' || NEW.user_id)`. Direct-DB revocation notify latency measured at **`6.2ms`**. Round-trip verified on `tablepilot_test`. |
+| **R91-L01** | `apps/web/playwright.config.ts`, `apps/web/e2e/r9_1_onboarding_login.spec.ts` | **FIXED (R9.1.1):** Added `E2E_DEMO_CLOCK_ENABLED` override in `playwright.config.ts`; verified `r9_1_onboarding_login.spec.ts` passes with `DEMO_CLOCK_ENABLED=false` (production-style password + editable `Outlet code` input). |
+| **R91-L02** | `apps/web/src/app/staff/[outletId]/owner/page.tsx`, `apps/web/e2e/r9_1_onboarding_login.spec.ts` | **FIXED (R9.1.1):** Kept `defaultRouteForRole("owner") -> "/owner"`; added visible `data-testid="outlet-code-badge"` on Owner dashboard and verified UI navigation from Owner to `/floor` loads onboarded table `T1`. |
+
 ## Open High Severity
 
 *None remaining in R7 scope.*

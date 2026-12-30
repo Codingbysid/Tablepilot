@@ -41,6 +41,29 @@ const DEFAULT_SCHEDULE: DaySchedule[] = [
   ],
 }));
 
+const SHIFT_NAME_POOL = ["Lunch", "Dinner", "Brunch", "Breakfast", "Late Night"];
+
+function nextShiftName(existing: DayShift[]): string {
+  const used = new Set(existing.map((s) => s.name.trim().toLowerCase()));
+  const fromPool = SHIFT_NAME_POOL.find((n) => !used.has(n.toLowerCase()));
+  if (fromPool) return fromPool;
+  let n = existing.length + 1;
+  while (used.has(`shift ${n}`)) n += 1;
+  return `Shift ${n}`;
+}
+
+function shiftNameIssue(d: DaySchedule): string | null {
+  if (d.is_closed) return null;
+  const seen = new Set<string>();
+  for (const s of d.shifts) {
+    const key = s.name.trim().toLowerCase();
+    if (!key) return `${d.day}: every shift needs a name.`;
+    if (seen.has(key)) return `${d.day}: duplicate shift name "${s.name.trim()}".`;
+    seen.add(key);
+  }
+  return null;
+}
+
 export default function OnboardingPage() {
   const [step, setStep] = useState(1);
   const [outletId, setOutletId] = useState<string | null>(null);
@@ -286,7 +309,7 @@ export default function OnboardingPage() {
                                       ...item,
                                       shifts: [
                                         ...item.shifts,
-                                        { name: "Service", open_time: "18:00", close_time: "22:00" },
+                                        { name: nextShiftName(item.shifts), open_time: "18:00", close_time: "22:00" },
                                       ],
                                     }
                                   : item
@@ -388,12 +411,18 @@ export default function OnboardingPage() {
                         ))}
                       </div>
                     )}
+                    {shiftNameIssue(d) && (
+                      <p role="alert" data-testid={`shift-name-error-${d.weekday}`} className="pl-2 text-[11px] font-medium text-red-700">
+                        {shiftNameIssue(d)}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
               <ActionButton
                 variant="primary"
                 loading={busy}
+                disabled={schedule.some((d) => shiftNameIssue(d) !== null)}
                 onClick={() =>
                   void saveStep(3, {
                     operating_days: schedule.filter((d) => !d.is_closed).map((d) => d.weekday),
@@ -479,6 +508,16 @@ export default function OnboardingPage() {
               <p className="text-sm text-tp-ink">
                 Activation checks hours, policy, staff and a published table. Incomplete outlets cannot take live reservations.
               </p>
+              <ul data-testid="onboarding-hours-summary" className="space-y-0.5 rounded-lg border border-tp-border bg-tp-subtle/40 p-3 text-xs text-tp-ink">
+                {schedule.map((d) => (
+                  <li key={d.weekday}>
+                    <span className="inline-block w-10 font-semibold">{d.day}</span>
+                    {d.is_closed
+                      ? "Closed"
+                      : d.shifts.map((s) => `${s.name.trim()} ${s.open_time}–${s.close_time}`).join(", ")}
+                  </li>
+                ))}
+              </ul>
               <ActionButton
                 variant="primary"
                 loading={busy}

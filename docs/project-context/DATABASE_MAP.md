@@ -1,6 +1,6 @@
 # TablePilot AI — Database Map
 
-Schema reconstructed directly from Alembic migrations `001_m1_core.py` through `014_r9_1_pilot_stabilisation.py` (PostgreSQL 16 + `btree_gist`). Current head: `014_r9_1_pilot_stabilisation`.
+Schema reconstructed directly from Alembic migrations `001_m1_core.py` through `015_r9_1_1_revocation_trigger.py` (PostgreSQL 16 + `btree_gist`). Current head: `015_r9_1_1_revocation_trigger`.
 
 ## Entity-Relationship Diagram
 
@@ -69,7 +69,7 @@ erDiagram
   - `USING` / `WITH CHECK`: `current_setting('app.bypass_rls', true) = 'on' OR outlet_id = NULLIF(current_setting('app.current_outlet_id', true), '')::uuid`.
 - Verified non-tenant tables: `organizations`, `outlets`, `alembic_version`.
 
-## Schema Evolution Summary (`001` → `014`)
+## Schema Evolution Summary (`001` → `015`)
 
 1. **`001_m1_core`:** 21 core tables (`organizations`, `outlets`, `outlet_state`, `memberships`, `policies`, `services`, `floor_versions`, `sections`, `physical_tables`, `tables`, `combinations`, `combination_members`, `contacts`, `bookings`, `closures`, `claims`, `table_sessions`, `guest_grants`, `commands`, `events`, `outbox`).
 2. **`002_m2_live_service`:** `visits`, `queue_entries`, `offers`, `predictions`, `recommendations` + `fk_table_sessions_visit`.
@@ -85,6 +85,7 @@ erDiagram
 12. **`012_r8_command_centre` (`012_r8_command_centre_and_reassignment.py`):** Adds `reassignment_recommendations` (composite FK to `bookings`, `booking_versions`, `proposed_moves`, TTL, status CHECK), `alert_states` (persistent ack/snooze/assign/resolve without hiding unresolved truth), and `service_reconciliations` (end-of-service ledger). All with `ENABLE` + `FORCE ROW LEVEL SECURITY` and `tablepilot_runtime` grants.
 13. **`013_r9_pilot_readiness` (`013_r9_pilot_readiness.py`):** Extends `outlets` with `pilot_mode` (`DEMO`/`SHADOW`/`ASSISTED`/`LIVE`) and `is_synthetic` (backfills `BLR-01..03` to `DEMO` + `true`). Adds `reservation_imports`, `reservation_import_rows` (composite FKs to imports/bookings), `pilot_periods`, and `shadow_observations`. All with `ENABLE` + `FORCE ROW LEVEL SECURITY`. Full round-trip `upgrade -> downgrade 011 -> upgrade` verified on `tablepilot_test`.
 14. **`014_r9_1_pilot_stabilisation` (`014_r9_1_pilot_stabilisation.py`):** Changes `outlets.pilot_mode` server default from `'ASSISTED'` to `'SHADOW'` without modifying existing rows (`downgrade()` restores `'ASSISTED'`). Round-trip `013 -> 014 -> 013 -> 014` verified on `tablepilot_test` and dev DB upgraded.
+15. **`015_r9_1_1_revocation_trigger` (`015_r9_1_1_revocation_trigger.py`):** Installs `AFTER UPDATE OF session_version, active, role ON memberships` trigger (`trg_memberships_revocation`) invoking `tp_notify_staff_revocation()` to emit `pg_notify('tablepilot_revisions', 'revoke:' || NEW.outlet_id::text || ':' || NEW.user_id)`. Clean `downgrade()` drops trigger and function. Round-trip `014 -> 015 -> 014 -> 015` verified on `tablepilot_test` and dev DB upgraded.
 
 ## Constraint Gaps & Downgrade Notes
 

@@ -118,5 +118,11 @@ def validate_team_action_payload(action: str, payload: dict[str, Any]) -> None:
             422,
             "VALIDATION_ERROR",
             f"Invalid payload for action '{action}'.",
-            {"errors": exc.errors(include_url=False)},
+            {
+                "errors": exc.errors(
+                    include_url=False,
+                    include_context=False,
+                    include_input=False,
+                )
+            },
         ) from exc

@@ -41,7 +41,7 @@ export default defineConfig({
         APP_ENV: "local",
         DATABASE_URL: "postgresql+asyncpg://tablepilot:tablepilot@localhost:5433/tablepilot",
         PUBLIC_APP_URL: "http://localhost:3000",
-        DEMO_CLOCK_ENABLED: "true",
+        DEMO_CLOCK_ENABLED: process.env.E2E_DEMO_CLOCK_ENABLED ?? "true",
         PROVIDER_MODE: "fake",
         RATE_LIMIT_AUTH_PER_MINUTE: "300",
         RATE_LIMIT_PUBLIC_PER_MINUTE: "300",
