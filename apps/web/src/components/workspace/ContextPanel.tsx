@@ -754,15 +754,17 @@ export function ContextPanel({
                 key={idx}
                 className={`rounded-lg border p-2.5 text-xs ${
                   a.severity === "high"
-                    ? "border-rose-400/35 bg-red-50/80 text-rose-200"
-                    : "border-amber-400/35 bg-amber-50/80 text-amber-100"
+                    ? "border-rose-400/40 bg-rose-500/15 text-rose-100"
+                    : "border-amber-400/35 bg-amber-500/15 text-amber-100"
                 }`}
               >
                 <div className="flex items-start gap-1.5">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <div>
                     <p className="font-semibold">{a.title || a.table_label || "Alert"}</p>
-                    <p className="mt-0.5 opacity-90">{a.recommended_action || a.message}</p>
+                    <p className={`mt-0.5 ${a.severity === "high" ? "text-rose-200/90" : "text-amber-200/90"}`}>
+                      {a.recommended_action || a.message}
+                    </p>
                   </div>
                 </div>
               </li>
@@ -772,19 +774,19 @@ export function ContextPanel({
       )}
 
       {recommendation && recommendation.has_active_target && (
-        <section className="rounded-card border border-[#a3ff52]/30 bg-brand-50/70 p-3 text-xs">
+        <section className="rounded-card border border-[#a3ff52]/35 bg-[#141b24] p-3 text-xs">
           <div className="flex items-center gap-1.5 font-semibold text-[#a3ff52]">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Next seating guidance</span>
           </div>
-          <p className="mt-1 font-medium text-tp-ink">
+          <p className="mt-1 font-semibold text-slate-100">
             {recommendation.action === "SEAT_NOW" || recommendation.decision?.status === "READY_NOW"
               ? "Ready to seat now"
               : recommendation.range_minutes
                 ? `Wait ${recommendation.range_minutes[0]}–${recommendation.range_minutes[1]} min`
                 : "Host checking"}
           </p>
-          <p className="mt-1 text-tp-muted">{recommendation.plain_summary || recommendation.explanation}</p>
+          <p className="mt-1 text-slate-300">{recommendation.plain_summary || recommendation.explanation}</p>
         </section>
       )}
 

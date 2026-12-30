@@ -161,7 +161,7 @@ export function PartyCard({
           {(queueEntry.required_features || []).map((f) => (
             <span
               key={f}
-              className="inline-flex items-center gap-0.5 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-800"
+              className="inline-flex items-center gap-0.5 rounded border border-[#a3ff52]/30 bg-[#a3ff52]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#a3ff52]"
             >
               {f === "step_free" && <Accessibility className="h-3 w-3" aria-hidden="true" />}
               {formatFeatureLabel(f)}

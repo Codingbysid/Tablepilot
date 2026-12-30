@@ -103,7 +103,7 @@ export function PropertiesPanel({
                             type="button"
                             aria-label={`Delete combination ${c.label}`}
                             onClick={() => onDeleteCombo(c.client_id)}
-                            className="rounded p-1 text-tp-muted hover:bg-rose-500/20 hover:text-red-700"
+                            className="rounded p-1 text-tp-muted hover:bg-rose-500/20 hover:text-rose-200"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
@@ -532,7 +532,7 @@ export function PropertiesPanel({
                   </select>
                 </label>
 
-                <div className="space-y-2 rounded-lg border border-violet-400/35 bg-violet-50/50 p-3">
+                <div className="space-y-2 rounded-lg border border-violet-400/35 bg-violet-500/12 p-3">
                   <div className="flex items-center gap-1.5 font-semibold text-violet-200">
                     <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Create Approved Combination

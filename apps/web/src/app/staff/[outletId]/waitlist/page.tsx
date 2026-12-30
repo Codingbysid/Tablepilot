@@ -423,7 +423,7 @@ export default function WaitlistPage() {
                   </div>
                 )}
                 {!dirty && entryRec && entryRec.revision === revision && (
-                  <div className="rounded-lg border border-[#a3ff52]/30 bg-brand-50/70 p-3 text-xs">
+                  <div className="rounded-lg border border-[#a3ff52]/35 bg-[#141b24] p-3 text-xs">
                     <p className="font-semibold text-[#a3ff52]">Compatible table guidance</p>
                     <p className="mt-1 text-tp-ink">
                       {entryRec.explanation || entryRec.plain_summary}

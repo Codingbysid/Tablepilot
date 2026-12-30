@@ -113,7 +113,7 @@ export function ServerProfilePanel({
       <button
         type="button"
         onClick={onSignOut}
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-rose-400/45 bg-rose-500/12 text-sm font-bold text-rose-200 hover:bg-red-100"
+        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-rose-400/45 bg-rose-500/12 text-sm font-bold text-rose-200 hover:bg-rose-500/20"
       >
         <LogOut className="h-4 w-4" aria-hidden="true" />
         {t.signOut}

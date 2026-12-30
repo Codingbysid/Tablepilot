@@ -462,8 +462,8 @@ export default function BookOutletPage() {
               </div>
             </div>
 
-            <fieldset className="rounded-lg border border-[#a3ff52]/30 bg-brand-50/50 p-3">
-              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-[#a3ff52]">
+            <fieldset className="rounded-lg border border-[#a3ff52]/35 bg-[#141b24] p-3">
+              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-100">
                 Required access &amp; seating features (mandatory)
               </legend>
               <p className="mb-2 text-xs text-slate-300">
@@ -595,7 +595,7 @@ export default function BookOutletPage() {
                     type="button"
                     disabled={submitting}
                     onClick={() => handleSelectSlot(slot)}
-                    className="flex min-h-[56px] flex-col items-start justify-center rounded-xl border border-white/10 bg-[#0f141b] px-3 py-2 text-left transition hover:border-[#a3ff52]/60 hover:bg-brand-50 disabled:opacity-50"
+                    className="flex min-h-[56px] flex-col items-start justify-center rounded-xl border border-white/10 bg-[#0f141b] px-3 py-2 text-left transition hover:border-[#a3ff52]/60 hover:bg-[#a3ff52]/10 disabled:opacity-50"
                   >
                     <span className="text-sm font-semibold text-slate-100">
                       {slot.local_time} IST

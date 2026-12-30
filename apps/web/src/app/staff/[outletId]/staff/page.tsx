@@ -242,7 +242,7 @@ export default function StaffWorkloadPage() {
                 {coord?.proposed_moves.map((m, i) => (
                   <div
                     key={i}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-3 text-xs text-brand-950"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-3 text-xs text-slate-100"
                   >
                     <span>
                       Move {m.count} server: <strong>{m.from_section} → {m.to_section}</strong> — {m.reason}

@@ -145,7 +145,7 @@ export function WhatsAppDrawer({
               type="button"
               disabled={busy}
               onClick={() => void sendSim("I have a severe peanut allergy, need human")}
-              className="rounded border border-rose-400/45 bg-rose-500/12 px-2 py-1 text-rose-200 hover:bg-red-100"
+              className="rounded border border-rose-400/45 bg-rose-500/12 px-2 py-1 text-rose-200 hover:bg-rose-500/20"
             >
               Test: Escalate
             </button>
@@ -188,7 +188,7 @@ export function WhatsAppDrawer({
                   className={`rounded p-2 ${
                     m.direction === "INBOUND"
                       ? "bg-[#0f141b] text-slate-100"
-                      : "bg-[#a3ff52]/10 text-brand-950"
+                      : "bg-[#a3ff52]/10 text-slate-100"
                   }`}
                 >
                   <p className="text-[10px] font-semibold uppercase text-slate-400">

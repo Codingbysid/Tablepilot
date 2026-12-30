@@ -19,7 +19,7 @@ interface Commitment {
 const SOURCE_LABELS: Record<string, { label: string; cls: string }> = {
   swiggy_dineout: { label: "Swiggy Dineout", cls: "bg-orange-100 text-orange-900" },
   zomato: { label: "Zomato", cls: "bg-rose-500/20 text-rose-200" },
-  district: { label: "District", cls: "bg-purple-100 text-purple-900" },
+  district: { label: "District", cls: "bg-violet-500/15 text-violet-200" },
 };
 
 export function AggregatorReconciliationPanel({
@@ -160,7 +160,7 @@ export function AggregatorReconciliationPanel({
             type="button"
             disabled={busy}
             onClick={() => void simulateConflict()}
-            className="rounded-lg border border-purple-300 bg-purple-50 px-3 py-1.5 font-semibold text-purple-900 hover:bg-purple-100"
+            className="rounded-lg border border-violet-400/35 bg-violet-500/12 px-3 py-1.5 font-semibold text-violet-100 hover:bg-violet-500/20"
           >
             Simulate Conflicting District Booking
           </button>

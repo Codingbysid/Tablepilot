@@ -179,7 +179,7 @@ export function ToolboxPanel({
                   }}
                   onClick={() => onAddTable(p)}
                   data-testid={`add-table-${p.key}`}
-                  className="flex min-h-[42px] items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-2 text-left transition-colors hover:border-brand-400 hover:bg-brand-50/40"
+                  className="flex min-h-[42px] items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-2 text-left transition-colors hover:border-brand-400 hover:bg-[#a3ff52]/10"
                 >
                   <div>
                     <div className="text-xs font-semibold text-tp-ink">{p.label}</div>
@@ -214,7 +214,7 @@ export function ToolboxPanel({
                     e.dataTransfer.setData("application/tp-element", JSON.stringify(preset));
                   }}
                   onClick={() => onAddElement(preset)}
-                  className="flex min-h-[38px] items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-1.5 text-left text-xs font-medium text-tp-ink hover:border-brand-400 hover:bg-brand-50/40"
+                  className="flex min-h-[38px] items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-1.5 text-left text-xs font-medium text-tp-ink hover:border-brand-400 hover:bg-[#a3ff52]/10"
                 >
                   <span>{preset.label}</span>
                   <Plus className="h-3.5 w-3.5 text-tp-muted" aria-hidden="true" />
@@ -314,7 +314,7 @@ export function ToolboxPanel({
                             type="button"
                             aria-label={`Delete section ${s.name}`}
                             onClick={() => onDeleteSection(s.code)}
-                            className="rounded p-1 text-tp-muted hover:bg-rose-500/20 hover:text-red-700"
+                            className="rounded p-1 text-tp-muted hover:bg-rose-500/20 hover:text-rose-200"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
@@ -508,7 +508,7 @@ export function ToolboxPanel({
                   type="button"
                   onClick={() => onApplyTemplate(tpl)}
                   data-testid={`template-${tpl.id}`}
-                  className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-2 text-left hover:border-brand-400 hover:bg-brand-50/40"
+                  className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-2 text-left hover:border-brand-400 hover:bg-[#a3ff52]/10"
                 >
                   <div>
                     <div className="text-xs font-semibold text-tp-ink">{tpl.name}</div>
@@ -523,7 +523,7 @@ export function ToolboxPanel({
                 type="button"
                 data-testid="btn-fill-100-tables"
                 onClick={onBulk100Tables}
-                className="w-full rounded-lg border border-dashed border-brand-400 bg-brand-50/40 px-2.5 py-2 text-xs font-semibold text-[#a3ff52] hover:bg-brand-50"
+                className="w-full rounded-lg border border-dashed border-brand-400 bg-[#a3ff52]/10 px-2.5 py-2 text-xs font-semibold text-[#a3ff52] hover:bg-[#a3ff52]/15"
               >
                 Expand draft to 100 tables (stress test)
               </button>

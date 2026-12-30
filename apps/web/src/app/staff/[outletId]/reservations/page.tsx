@@ -358,21 +358,21 @@ export default function ReservationsPage() {
       {!data && !errorMsg ? (
         <LoadingState label="Loading reservations…" />
       ) : (
-        <div className="mx-auto max-w-6xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+        <div className="mx-auto w-full min-w-0 max-w-6xl space-y-4">
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
               <h1 className="text-xl font-bold text-tp-ink">Reservations</h1>
               <p className="text-xs text-tp-muted">
                 {data?.service_date} · {data?.shift_name} · Manage bookings, reschedules, and timeline
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-lg border border-tp-border bg-[#0f141b] p-0.5">
+            <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2">
+              <div className="inline-flex max-w-full rounded-lg border border-tp-border bg-[#0f141b] p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
                   aria-pressed={viewMode === "list"}
-                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-3 text-xs font-semibold ${
+                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-2 text-xs font-semibold ${
                     viewMode === "list" ? "bg-[#a3ff52] text-[#090c10] font-semibold" : "text-tp-muted"
                   }`}
                 >
@@ -383,7 +383,7 @@ export default function ReservationsPage() {
                   type="button"
                   onClick={() => setViewMode("timeline")}
                   aria-pressed={viewMode === "timeline"}
-                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-3 text-xs font-semibold ${
+                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-2 text-xs font-semibold ${
                     viewMode === "timeline" ? "bg-[#a3ff52] text-[#090c10] font-semibold" : "text-tp-muted"
                   }`}
                 >
@@ -393,6 +393,7 @@ export default function ReservationsPage() {
               </div>
               <ActionButton
                 variant="secondary"
+                className="max-w-full px-2.5 py-2 text-xs"
                 icon={<Upload className="h-4 w-4" />}
                 disabled={!snapshot || writesDisabled}
                 onClick={() => setImportOpen(true)}
@@ -401,6 +402,7 @@ export default function ReservationsPage() {
               </ActionButton>
               <ActionButton
                 variant="secondary"
+                className="max-w-full px-2.5 py-2 text-xs"
                 icon={<ClipboardCheck className="h-4 w-4" />}
                 disabled={!snapshot || authRequired}
                 onClick={() => setEosOpen(true)}
@@ -409,6 +411,7 @@ export default function ReservationsPage() {
               </ActionButton>
               <ActionButton
                 variant="primary"
+                className="max-w-full px-2.5 py-2 text-xs"
                 icon={<CalendarPlus className="h-4 w-4" />}
                 disabled={!snapshot || writesDisabled}
                 onClick={() => setNewOpen(true)}
@@ -418,8 +421,8 @@ export default function ReservationsPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 rounded-card border border-tp-border bg-[#0f141b] p-3">
-            <div className="relative min-w-[180px] flex-1">
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 rounded-card border border-tp-border bg-[#0f141b] p-3">
+            <div className="relative min-w-0 w-full flex-1 sm:min-w-[180px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted" />
               <input
                 type="search"
@@ -434,13 +437,13 @@ export default function ReservationsPage() {
               aria-label="Service date"
               value={serviceDate || data?.service_date || ""}
               onChange={(e) => setServiceDate(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs"
+              className="min-h-[38px] w-full min-w-0 max-w-full rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs sm:w-auto"
             />
             <select
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium"
+              className="min-h-[38px] w-full min-w-0 max-w-full rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium sm:w-auto"
             >
               <option value="ALL">All statuses</option>
               <option value="CONFIRMED">Confirmed</option>
@@ -455,7 +458,7 @@ export default function ReservationsPage() {
               aria-label="Filter by source"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium"
+              className="min-h-[38px] w-full min-w-0 max-w-full rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium sm:w-auto"
             >
               <option value="ALL">All sources</option>
               <option value="WEB">Direct Web</option>
@@ -469,7 +472,7 @@ export default function ReservationsPage() {
               aria-label="Filter by section"
               value={sectionFilter}
               onChange={(e) => setSectionFilter(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium"
+              className="min-h-[38px] w-full min-w-0 max-w-full rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium sm:w-auto"
             >
               <option value="">All sections</option>
               {(snapshot?.sections || []).map((s) => (

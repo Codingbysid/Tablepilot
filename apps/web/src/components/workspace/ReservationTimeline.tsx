@@ -88,14 +88,14 @@ export function ReservationTimeline({
   );
 
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 max-w-full space-y-2">
       <div
         data-testid="reservation-timeline"
-        className="overflow-x-auto rounded-panel border border-white/10 bg-[#0f141b] shadow-subtle"
+        className="max-w-full overflow-x-auto rounded-panel border border-white/10 bg-[#0f141b] shadow-subtle"
       >
         <div className="min-w-[900px]">
           {/* Header row */}
-          <div className="sticky top-0 z-20 flex border-b border-white/10 bg-[#141b24] text-[10px] font-semibold text-slate-400">
+          <div className="sticky top-0 z-20 flex border-b border-white/10 bg-[#141b24] text-[11px] font-semibold text-slate-300">
             <div className="sticky left-0 z-10 w-32 shrink-0 border-r border-white/10 bg-[#141b24] px-3 py-2">
               Table
             </div>
@@ -120,7 +120,7 @@ export function ReservationTimeline({
                     {row.label}{" "}
                     <span className="font-normal text-slate-400">({row.seats}p)</span>
                   </span>
-                  <span className="truncate text-[10px] text-slate-500">{row.section_name}</span>
+                  <span className="truncate text-[11px] text-slate-400">{row.section_name}</span>
                 </div>
                 <div className="relative h-12 flex-1 bg-[#090c10]">
                   {nowPct > 0 && nowPct < 100 && (

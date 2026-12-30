@@ -64,7 +64,7 @@ export function AskTablePilotDrawer({
   return (
     <BottomSheet open={open} title="Ask TablePilot" onClose={onClose}>
       <div className="flex h-full flex-col gap-4">
-        <div className="rounded-card border border-[#a3ff52]/30 bg-brand-50/70 p-3 text-xs text-[#a3ff52]">
+        <div className="rounded-card border border-[#a3ff52]/35 bg-[#141b24] p-3 text-xs text-[#a3ff52]">
           <div className="flex items-center gap-1.5 font-semibold">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Read-only floor guidance</span>
@@ -86,7 +86,7 @@ export function AskTablePilotDrawer({
                 type="button"
                 disabled={loading}
                 onClick={() => void ask(q)}
-                className="rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-1.5 text-left text-xs text-tp-ink hover:border-[#a3ff52]/45 hover:bg-brand-50 disabled:opacity-50"
+                className="rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-1.5 text-left text-xs text-tp-ink hover:border-[#a3ff52]/45 hover:bg-[#a3ff52]/10 disabled:opacity-50"
               >
                 {q}
               </button>
