@@ -96,9 +96,9 @@ export function OutletSwitcher({
   if (options.length <= 1) {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        <Building2 className="h-4 w-4 shrink-0 text-brand-700" aria-hidden="true" />
+        <Building2 className="h-4 w-4 shrink-0 text-[#a3ff52]" aria-hidden="true" />
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-tp-ink">{currentOutletName || currentOutletCode}</p>
+          <p className="truncate text-sm font-semibold text-slate-100">{currentOutletName || currentOutletCode}</p>
         </div>
       </div>
     );
@@ -106,22 +106,22 @@ export function OutletSwitcher({
 
   return (
     <div className="relative flex min-w-0 items-center">
-      <Building2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
+      <Building2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#a3ff52]" aria-hidden="true" />
       <select
         aria-label="Switch outlet"
         data-testid="outlet-switcher"
         value={currentOutletId}
         disabled={switching}
         onChange={(e) => void handleChange(e.target.value)}
-        className="min-h-[36px] max-w-[190px] sm:max-w-[230px] appearance-none truncate rounded-lg border border-tp-border bg-tp-subtle/60 pl-8 pr-7 text-xs font-semibold text-tp-ink hover:bg-tp-subtle disabled:opacity-60"
+        className="min-h-[36px] max-w-[190px] sm:max-w-[230px] appearance-none truncate rounded-lg border border-white/10 bg-[#141b24] pl-8 pr-7 text-xs font-semibold text-slate-100 hover:border-white/20 hover:bg-[#1a2330] disabled:opacity-60"
       >
         {options.map((o) => (
-          <option key={o.id} value={o.id}>
+          <option key={o.id} value={o.id} className="bg-[#0f141b] text-slate-100">
             {o.code} · {o.name}
           </option>
         ))}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-tp-muted" aria-hidden="true" />
+      <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
     </div>
   );
 }

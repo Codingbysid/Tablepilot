@@ -107,8 +107,8 @@ export function ToolboxPanel({
       aria-pressed={tab === id}
       className={`flex min-h-[34px] flex-1 flex-col items-center justify-center rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors ${
         tab === id
-          ? "bg-brand-50 text-brand-800 ring-1 ring-brand-200"
-          : "text-tp-muted hover:bg-tp-surface2 hover:text-tp-ink"
+          ? "bg-[#a3ff52]/10 text-[#a3ff52] ring-1 ring-brand-200"
+          : "text-tp-muted hover:bg-tp-surface2 hover:text-white"
       }`}
     >
       {icon}
@@ -119,7 +119,7 @@ export function ToolboxPanel({
   return (
     <aside
       aria-label="Floor builder toolbox"
-      className="flex h-full w-full flex-col border-r border-tp-border bg-white xl:w-[272px] xl:shrink-0"
+      className="flex h-full w-full flex-col border-r border-tp-border bg-[#0f141b] xl:w-[272px] xl:shrink-0"
     >
       {/* Pointer Mode */}
       <div className="flex items-center gap-1.5 border-b border-tp-border p-2.5">
@@ -130,7 +130,7 @@ export function ToolboxPanel({
           className={`inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium ${
             toolMode === "select"
               ? "bg-tp-ink text-white"
-              : "bg-tp-surface2 text-tp-muted hover:text-tp-ink"
+              : "bg-tp-surface2 text-tp-muted hover:text-white"
           }`}
         >
           <MousePointer2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -143,7 +143,7 @@ export function ToolboxPanel({
           className={`inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium ${
             toolMode === "pan"
               ? "bg-tp-ink text-white"
-              : "bg-tp-surface2 text-tp-muted hover:text-tp-ink"
+              : "bg-tp-surface2 text-tp-muted hover:text-white"
           }`}
         >
           <Hand className="h-3.5 w-3.5" aria-hidden="true" />
@@ -179,7 +179,7 @@ export function ToolboxPanel({
                   }}
                   onClick={() => onAddTable(p)}
                   data-testid={`add-table-${p.key}`}
-                  className="flex min-h-[42px] items-center justify-between rounded-lg border border-tp-border bg-white px-2.5 py-2 text-left transition-colors hover:border-brand-400 hover:bg-brand-50/40"
+                  className="flex min-h-[42px] items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-2 text-left transition-colors hover:border-brand-400 hover:bg-brand-50/40"
                 >
                   <div>
                     <div className="text-xs font-semibold text-tp-ink">{p.label}</div>
@@ -214,7 +214,7 @@ export function ToolboxPanel({
                     e.dataTransfer.setData("application/tp-element", JSON.stringify(preset));
                   }}
                   onClick={() => onAddElement(preset)}
-                  className="flex min-h-[38px] items-center justify-between rounded-lg border border-tp-border bg-white px-2.5 py-1.5 text-left text-xs font-medium text-tp-ink hover:border-brand-400 hover:bg-brand-50/40"
+                  className="flex min-h-[38px] items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-1.5 text-left text-xs font-medium text-tp-ink hover:border-brand-400 hover:bg-brand-50/40"
                 >
                   <span>{preset.label}</span>
                   <Plus className="h-3.5 w-3.5 text-tp-muted" aria-hidden="true" />
@@ -237,8 +237,8 @@ export function ToolboxPanel({
                     onClick={() => onActiveFloorChange(fl)}
                     className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
                       activeFloor === fl
-                        ? "border-brand-600 bg-brand-50 text-brand-900"
-                        : "border-tp-border bg-white text-tp-muted hover:text-tp-ink"
+                        ? "border-[#a3ff52]/60 bg-[#a3ff52]/10 text-[#a3ff52]"
+                        : "border-tp-border bg-[#0f141b] text-tp-muted hover:text-white"
                     }`}
                   >
                     {fl}
@@ -307,14 +307,14 @@ export function ToolboxPanel({
                           aria-label={`Section ${s.code} name`}
                           value={s.name}
                           onChange={(e) => onUpdateSection(s.code, { name: e.target.value })}
-                          className="min-w-0 flex-1 rounded border border-tp-border bg-white px-1.5 py-0.5 text-xs font-semibold"
+                          className="min-w-0 flex-1 rounded border border-tp-border bg-[#0f141b] px-1.5 py-0.5 text-xs font-semibold"
                         />
                         {doc.sections.length > 1 && (
                           <button
                             type="button"
                             aria-label={`Delete section ${s.name}`}
                             onClick={() => onDeleteSection(s.code)}
-                            className="rounded p-1 text-tp-muted hover:bg-red-50 hover:text-red-700"
+                            className="rounded p-1 text-tp-muted hover:bg-rose-500/20 hover:text-red-700"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
@@ -325,7 +325,7 @@ export function ToolboxPanel({
                           aria-label={`${s.name} floor`}
                           value={s.floor_name}
                           onChange={(e) => onUpdateSection(s.code, { floor_name: e.target.value })}
-                          className="rounded border border-tp-border bg-white px-1 py-0.5"
+                          className="rounded border border-tp-border bg-[#0f141b] px-1 py-0.5"
                         >
                           {doc.layout_metadata.floors.map((fl) => (
                             <option key={fl} value={fl}>{fl}</option>
@@ -341,7 +341,7 @@ export function ToolboxPanel({
                             onChange={(e) =>
                               onUpdateSection(s.code, { min_coverage: Number(e.target.value) || 0 })
                             }
-                            className="w-10 rounded border border-tp-border bg-white px-1 py-0.5 text-center"
+                            className="w-10 rounded border border-tp-border bg-[#0f141b] px-1 py-0.5 text-center"
                           />
                         </label>
                       </div>
@@ -395,7 +395,7 @@ export function ToolboxPanel({
                     });
                     setNewSecName("");
                   }}
-                  className="rounded-md bg-brand-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-800"
+                  className="rounded-md bg-[#a3ff52] px-2.5 py-1 text-xs font-medium text-[#090c10] font-semibold hover:bg-[#b6ff75]"
                 >
                   Add
                 </button>
@@ -419,7 +419,7 @@ export function ToolboxPanel({
                 onChange={handleFileChange}
                 className="w-full text-[11px] file:mr-2 file:rounded file:border-0 file:bg-tp-ink file:px-2 file:py-1 file:text-[10px] file:font-medium file:text-white"
               />
-              {uploadError && <p className="text-[10px] font-medium text-red-700">{uploadError}</p>}
+              {uploadError && <p className="text-[10px] font-medium text-rose-300">{uploadError}</p>}
               {bg && (
                 <div className="space-y-1.5 pt-1 text-[10px]">
                   <label className="flex items-center justify-between">
@@ -455,7 +455,7 @@ export function ToolboxPanel({
                         type="number"
                         value={bg.x}
                         onChange={(e) => onBackgroundChange({ ...bg, x: Number(e.target.value) })}
-                        className="w-full rounded border border-tp-border bg-white px-1 py-0.5"
+                        className="w-full rounded border border-tp-border bg-[#0f141b] px-1 py-0.5"
                       />
                     </label>
                     <label className="flex items-center gap-1">
@@ -464,7 +464,7 @@ export function ToolboxPanel({
                         type="number"
                         value={bg.y}
                         onChange={(e) => onBackgroundChange({ ...bg, y: Number(e.target.value) })}
-                        className="w-full rounded border border-tp-border bg-white px-1 py-0.5"
+                        className="w-full rounded border border-tp-border bg-[#0f141b] px-1 py-0.5"
                       />
                     </label>
                   </div>
@@ -482,7 +482,7 @@ export function ToolboxPanel({
                     <button
                       type="button"
                       onClick={() => onBackgroundChange(null)}
-                      className="font-medium text-red-700 hover:underline"
+                      className="font-medium text-rose-300 hover:underline"
                     >
                       Remove
                     </button>
@@ -490,7 +490,7 @@ export function ToolboxPanel({
                 </div>
               )}
               {!AI_FLOOR_RECOGNITION_ENABLED && (
-                <div className="mt-1 flex items-start gap-1.5 rounded border border-dashed border-tp-border bg-white p-2 text-[10px] text-tp-muted">
+                <div className="mt-1 flex items-start gap-1.5 rounded border border-dashed border-tp-border bg-[#0f141b] p-2 text-[10px] text-tp-muted">
                   <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-tp-muted" aria-hidden="true" />
                   <span>
                     Optional AI tracing assist is disabled. Manual editing works offline without AI services, and any future assisted layout requires manager review.
@@ -508,7 +508,7 @@ export function ToolboxPanel({
                   type="button"
                   onClick={() => onApplyTemplate(tpl)}
                   data-testid={`template-${tpl.id}`}
-                  className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-white px-2.5 py-2 text-left hover:border-brand-400 hover:bg-brand-50/40"
+                  className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-2 text-left hover:border-brand-400 hover:bg-brand-50/40"
                 >
                   <div>
                     <div className="text-xs font-semibold text-tp-ink">{tpl.name}</div>
@@ -523,7 +523,7 @@ export function ToolboxPanel({
                 type="button"
                 data-testid="btn-fill-100-tables"
                 onClick={onBulk100Tables}
-                className="w-full rounded-lg border border-dashed border-brand-400 bg-brand-50/40 px-2.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-50"
+                className="w-full rounded-lg border border-dashed border-brand-400 bg-brand-50/40 px-2.5 py-2 text-xs font-semibold text-[#a3ff52] hover:bg-brand-50"
               >
                 Expand draft to 100 tables (stress test)
               </button>

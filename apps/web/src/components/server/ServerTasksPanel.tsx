@@ -53,8 +53,8 @@ export function ServerTasksPanel({
   const [notes, setNotes] = useState<string>("");
 
   const cardCls = darkMode
-    ? "border-slate-700 bg-slate-900 text-slate-100"
-    : "border-tp-border bg-white text-tp-ink";
+    ? "border-slate-700 bg-[#141b24] text-slate-100"
+    : "border-tp-border bg-[#0f141b] text-tp-ink";
   const mutedCls = darkMode ? "text-slate-400" : "text-tp-muted";
 
   const submitNew = async (e: React.FormEvent) => {
@@ -101,7 +101,7 @@ export function ServerTasksPanel({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-bold">{tk.title}</span>
                     {tk.table_label && (
-                      <span className="rounded-md bg-brand-700/15 px-2 py-0.5 text-[11px] font-bold text-brand-700">
+                      <span className="rounded-md bg-brand-700/15 px-2 py-0.5 text-[11px] font-bold text-[#a3ff52]">
                         {tk.table_label}
                       </span>
                     )}
@@ -122,7 +122,7 @@ export function ServerTasksPanel({
                     type="button"
                     disabled={busy || offline}
                     onClick={() => void onTaskAction(tk.id, "accept", tk.version)}
-                    className="min-h-[44px] rounded-xl border border-brand-600 bg-brand-50 px-3 text-xs font-bold text-brand-900 disabled:opacity-50"
+                    className="min-h-[44px] rounded-xl border border-[#a3ff52]/60 bg-[#a3ff52]/10 px-3 text-xs font-bold text-[#a3ff52] disabled:opacity-50"
                   >
                     {t.accept}
                   </button>
@@ -132,7 +132,7 @@ export function ServerTasksPanel({
                     type="button"
                     disabled={busy || offline}
                     onClick={() => void onTaskAction(tk.id, "start", tk.version)}
-                    className="min-h-[44px] rounded-xl border border-blue-600 bg-blue-50 px-3 text-xs font-bold text-blue-900 disabled:opacity-50"
+                    className="min-h-[44px] rounded-xl border border-blue-600 bg-sky-500/12 px-3 text-xs font-bold text-sky-200 disabled:opacity-50"
                   >
                     {t.start}
                   </button>
@@ -150,7 +150,7 @@ export function ServerTasksPanel({
                     type="button"
                     disabled={busy || offline}
                     onClick={() => void onTaskAction(tk.id, "escalate", tk.version, "Needs manager attention")}
-                    className="min-h-[44px] rounded-xl border border-red-300 bg-red-50 px-3 text-xs font-bold text-red-900 disabled:opacity-50"
+                    className="min-h-[44px] rounded-xl border border-rose-400/45 bg-rose-500/12 px-3 text-xs font-bold text-rose-200 disabled:opacity-50"
                   >
                     {t.escalate}
                   </button>
@@ -168,7 +168,7 @@ export function ServerTasksPanel({
             <select
               value={taskType}
               onChange={(e) => setTaskType(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-white px-3 text-sm"
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-[#0f141b] px-3 text-sm"
             >
               {TASK_TYPES.map((tt) => (
                 <option key={tt} value={tt}>
@@ -182,7 +182,7 @@ export function ServerTasksPanel({
             <select
               value={tableId}
               onChange={(e) => setTableId(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-white px-3 text-sm"
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-[#0f141b] px-3 text-sm"
             >
               <option value="">Section-wide task</option>
               {tables.map((tb) => (
@@ -197,7 +197,7 @@ export function ServerTasksPanel({
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-white px-3 text-sm"
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-[#0f141b] px-3 text-sm"
             >
               <option value="LOW">Low</option>
               <option value="NORMAL">Normal</option>

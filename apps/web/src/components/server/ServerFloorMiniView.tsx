@@ -25,22 +25,22 @@ export function ServerFloorMiniView({
             v === "OVERRUNNING"
               ? darkMode
                 ? "border-red-700 bg-red-950/60 text-red-100"
-                : "border-red-300 bg-red-50 text-red-900"
+                : "border-rose-400/45 bg-rose-500/12 text-rose-200"
               : v === "CLEANING"
                 ? darkMode
                   ? "border-amber-700 bg-amber-950/60 text-amber-100"
-                  : "border-amber-300 bg-amber-50 text-amber-900"
+                  : "border-amber-400/45 bg-amber-500/12 text-amber-200"
                 : v === "OCCUPIED"
                   ? darkMode
                     ? "border-blue-700 bg-blue-950/60 text-blue-100"
-                    : "border-blue-300 bg-blue-50 text-blue-900"
+                    : "border-sky-400/45 bg-sky-500/12 text-sky-200"
                   : v === "RESERVED"
                     ? darkMode
                       ? "border-violet-700 bg-violet-950/60 text-violet-100"
-                      : "border-violet-300 bg-violet-50 text-violet-900"
+                      : "border-violet-400/45 bg-violet-500/12 text-violet-200"
                     : darkMode
                       ? "border-emerald-700 bg-emerald-950/60 text-emerald-100"
-                      : "border-emerald-300 bg-emerald-50 text-emerald-900";
+                      : "border-emerald-400/45 bg-emerald-500/12 text-emerald-200";
           return (
             <div key={tb.id} className={`rounded-xl border p-3 text-xs ${color}`}>
               <div className="flex items-center justify-between font-bold">

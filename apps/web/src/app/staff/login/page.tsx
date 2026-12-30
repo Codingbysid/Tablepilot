@@ -158,32 +158,34 @@ function StaffLoginInner() {
   const showOutletInput = healthLoaded && !demoEnabled;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-tp-bg px-4 py-10">
+    <main className="tp-dark-shell flex min-h-screen items-center justify-center bg-[#090c10] px-4 py-10">
       <div className="w-full max-w-md space-y-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-tp-sidebar text-xs font-bold text-white">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#a3ff52] text-xs font-bold text-[#090c10]">
               TP
             </span>
             <div>
-              <p className="text-sm font-bold text-tp-ink">TablePilot AI</p>
-              <p className="text-[11px] text-tp-muted">Restaurant Operations</p>
+              <p className="text-sm font-bold text-slate-100">
+                TablePilot <span className="text-[#a3ff52]">AI</span>
+              </p>
+              <p className="text-[11px] text-slate-400">Restaurant Operations</p>
             </div>
           </div>
-          <Link href="/" className="text-xs font-medium text-brand-700 hover:underline">
+          <Link href="/" className="text-xs font-medium text-[#a3ff52] hover:underline">
             Guest booking
           </Link>
         </div>
 
-        <div className="rounded-panel border border-tp-border bg-white p-6 shadow-panel">
+        <div className="rounded-panel border border-white/10 bg-[#0f141b] p-6 shadow-popover">
           {demoEnabled && !usePassword && (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Demo workspace sign-in</span>
             </div>
           )}
-          <h1 className="mt-3 text-xl font-bold text-tp-ink">Team Sign-In</h1>
-          <p className="mt-1 text-xs text-tp-muted">
+          <h1 className="mt-3 text-xl font-bold text-slate-100">Team Sign-In</h1>
+          <p className="mt-1 text-xs text-slate-400">
             {demoEnabled && !usePassword
               ? "Select your restaurant outlet and shift workspace to sign in."
               : "Sign in with your restaurant outlet code, Staff ID, and password."}
@@ -192,7 +194,7 @@ function StaffLoginInner() {
           {errorMsg && (
             <div
               role="alert"
-              className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900"
+              className="mt-4 rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-xs text-rose-200"
             >
               {errorMsg}
             </div>
@@ -200,12 +202,12 @@ function StaffLoginInner() {
 
           <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-4">
             <div>
-              <label htmlFor="outlet-code" className="block text-xs font-semibold text-tp-ink">
+              <label htmlFor="outlet-code" className="block text-xs font-semibold text-slate-200">
                 {showOutletInput ? "Outlet code" : "Outlet"}
               </label>
               <div className="relative mt-1">
                 <Building2
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
                   aria-hidden="true"
                 />
                 {showOutletInput ? (
@@ -217,7 +219,7 @@ function StaffLoginInner() {
                     value={outletCode}
                     onChange={(e) => setOutletCode(e.target.value.toUpperCase())}
                     required
-                    className="min-h-[44px] w-full rounded-lg border border-tp-border bg-white pl-9 pr-3 text-sm text-tp-ink uppercase"
+                    className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#090c10] pl-9 pr-3 text-sm uppercase text-slate-100 placeholder:text-slate-500"
                   />
                 ) : (
                   <>
@@ -225,16 +227,16 @@ function StaffLoginInner() {
                       id="outlet-code"
                       value={outletCode}
                       onChange={(e) => setOutletCode(e.target.value)}
-                      className="min-h-[44px] w-full appearance-none rounded-lg border border-tp-border bg-white pl-9 pr-9 text-sm text-tp-ink"
+                      className="min-h-[44px] w-full appearance-none rounded-lg border border-white/15 bg-[#090c10] pl-9 pr-9 text-sm text-slate-100"
                     >
                       {outlets.map((o) => (
-                        <option key={o.code} value={o.code}>
+                        <option key={o.code} value={o.code} className="bg-[#0f141b] text-slate-100">
                           {o.code} · {o.name}
                         </option>
                       ))}
                     </select>
                     <ChevronDown
-                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted"
+                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
                       aria-hidden="true"
                     />
                   </>
@@ -243,7 +245,7 @@ function StaffLoginInner() {
             </div>
 
             {demoEnabled && (
-              <label className="flex items-center gap-2 text-xs text-tp-ink">
+              <label className="flex items-center gap-2 text-xs text-slate-300">
                 <input
                   type="checkbox"
                   checked={usePassword}
@@ -256,19 +258,19 @@ function StaffLoginInner() {
             {usePassword ? (
               <>
                 <div>
-                  <label htmlFor="staff-user" className="block text-xs font-semibold text-tp-ink">
+                  <label htmlFor="staff-user" className="block text-xs font-semibold text-slate-200">
                     Staff ID
                   </label>
                   <input
                     id="staff-user"
                     value={userId}
                     onChange={(e) => setUserId(e.target.value)}
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border px-3 text-sm"
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#090c10] px-3 text-sm text-slate-100 placeholder:text-slate-500"
                     autoComplete="username"
                   />
                 </div>
                 <div>
-                  <label htmlFor="staff-password" className="block text-xs font-semibold text-tp-ink">
+                  <label htmlFor="staff-password" className="block text-xs font-semibold text-slate-200">
                     Password
                   </label>
                   <input
@@ -276,28 +278,28 @@ function StaffLoginInner() {
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border px-3 text-sm"
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#090c10] px-3 text-sm text-slate-100 placeholder:text-slate-500"
                     autoComplete="current-password"
                   />
                 </div>
               </>
             ) : (
               <div>
-                <label htmlFor="staff-role" className="block text-xs font-semibold text-tp-ink">
+                <label htmlFor="staff-role" className="block text-xs font-semibold text-slate-200">
                   Role
                 </label>
                 <select
                   id="staff-role"
                   value={role}
                   onChange={(e) => setRole(e.target.value as StaffRole)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-tp-border bg-white px-3 text-sm text-tp-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#090c10] px-3 text-sm text-slate-100"
                 >
-                  <option value="host">Host — Live floor, arrivals, waitlist &amp; seating</option>
-                  <option value="server">Server — Assigned section &amp; table service</option>
-                  <option value="cleaner">Cleaning Staff — Table turnover &amp; cleaning tasks</option>
-                  <option value="manager">Manager — Floor layout, staff &amp; operations</option>
-                  <option value="captain">Captain — Floor, queue &amp; service coordination</option>
-                  <option value="owner">Owner — Analytics, billing &amp; outlet oversight</option>
+                  <option value="host" className="bg-[#0f141b]">Host — Live floor, arrivals, waitlist &amp; seating</option>
+                  <option value="server" className="bg-[#0f141b]">Server — Assigned section &amp; table service</option>
+                  <option value="cleaner" className="bg-[#0f141b]">Cleaning Staff — Table turnover &amp; cleaning tasks</option>
+                  <option value="manager" className="bg-[#0f141b]">Manager — Floor layout, staff &amp; operations</option>
+                  <option value="captain" className="bg-[#0f141b]">Captain — Floor, queue &amp; service coordination</option>
+                  <option value="owner" className="bg-[#0f141b]">Owner — Analytics, billing &amp; outlet oversight</option>
                 </select>
               </div>
             )}

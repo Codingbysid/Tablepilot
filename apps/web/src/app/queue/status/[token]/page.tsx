@@ -125,16 +125,16 @@ export default function QueueStatusPage() {
   return (
     <main className="mx-auto max-w-md px-4 py-6 sm:px-6">
       <div className="mb-4 flex items-center justify-between">
-        <Link href="/" className="text-xs font-medium text-brand-700 hover:underline">
+        <Link href="/" className="text-xs font-medium text-[#a3ff52] hover:underline">
           ← Home
         </Link>
         <span
           className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
             syncState === "live"
-              ? "bg-brand-100 text-brand-800"
+              ? "bg-[#a3ff52]/15 text-[#a3ff52]"
               : syncState === "polling"
-                ? "bg-amber-100 text-amber-900"
-                : "bg-red-100 text-red-900"
+                ? "bg-amber-500/20 text-amber-200"
+                : "bg-rose-500/20 text-rose-200"
           }`}
         >
           {syncState === "live"
@@ -145,15 +145,15 @@ export default function QueueStatusPage() {
         </span>
       </div>
 
-      <h1 className="text-2xl font-bold text-stone-900">Your Waitlist Status</h1>
-      <p className="mt-1 text-xs text-stone-600">
+      <h1 className="text-2xl font-bold text-slate-100">Your Waitlist Status</h1>
+      <p className="mt-1 text-xs text-slate-300">
         Private view — shows only your party. Keep this page open for live updates.
       </p>
 
       {errorMsg && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+          className="mt-4 rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-sm text-rose-200"
         >
           {errorMsg}
         </div>
@@ -162,16 +162,16 @@ export default function QueueStatusPage() {
       {entry && (
         <section
           aria-live="polite"
-          className="mt-5 space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm"
+          className="mt-5 space-y-4 rounded-xl border border-white/10 bg-[#0f141b] p-5 shadow-sm"
         >
           <div className="flex items-start justify-between gap-2 border-b border-stone-100 pb-3">
             <div>
-              <p className="text-xs font-semibold text-stone-500">
+              <p className="text-xs font-semibold text-slate-400">
                 Ref {entry.reference_code} · Party of {entry.party_size}
               </p>
               <p
                 data-testid="queue-state-badge"
-                className="mt-1 text-lg font-bold text-stone-900"
+                className="mt-1 text-lg font-bold text-slate-100"
               >
                 {entry.state === "OFFERED"
                   ? "Table Ready — Please Acknowledge"
@@ -190,30 +190,30 @@ export default function QueueStatusPage() {
                             : "Waiting"}
               </p>
             </div>
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-800">
+            <span className="rounded-full bg-[#141b24] px-2.5 py-0.5 text-xs font-semibold text-slate-100">
               {entry.state}
             </span>
           </div>
 
-          <p className="text-sm text-stone-800">{entry.explanation}</p>
+          <p className="text-sm text-slate-100">{entry.explanation}</p>
           {entry.quoted_wait_low_minutes != null && entry.quoted_wait_high_minutes != null && (
-            <p className="text-xs text-stone-500">
+            <p className="text-xs text-slate-400">
               Originally quoted {entry.quoted_wait_low_minutes}–{entry.quoted_wait_high_minutes} min
             </p>
           )}
 
-          <p className="text-xs text-stone-500">
+          <p className="text-xs text-slate-400">
             Last updated: {formatIstTime(entry.estimate_as_of_utc)} IST
           </p>
 
           {entry.state === "OFFERED" && entry.offer && (
-            <div className="space-y-3 rounded-lg border border-brand-300 bg-brand-50 p-3.5">
-              <p className="text-sm font-semibold text-brand-900">
+            <div className="space-y-3 rounded-lg border border-[#a3ff52]/40 bg-[#a3ff52]/10 p-3.5">
+              <p className="text-sm font-semibold text-[#a3ff52]">
                 {entry.offer.status === "ACKNOWLEDGED"
                   ? "Offer acknowledged — head to the host desk to be seated."
                   : "A compatible table is ready for 5 minutes."}
               </p>
-              <p className="text-xs text-brand-800">
+              <p className="text-xs text-[#a3ff52]">
                 Offer deadline: {formatIstTime(entry.offer.expires_at)} IST. Acknowledging
                 keeps the same deadline and does not auto-seat your party.
               </p>
@@ -222,7 +222,7 @@ export default function QueueStatusPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => handleAction("acknowledge")}
-                  className="min-h-[44px] w-full rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
+                  className="min-h-[44px] w-full rounded-lg bg-[#a3ff52] px-4 py-2 text-sm font-semibold text-[#090c10] font-semibold hover:bg-[#b6ff75] disabled:opacity-50"
                 >
                   {busy ? "Sending..." : "Acknowledge Ready Offer"}
                 </button>
@@ -235,7 +235,7 @@ export default function QueueStatusPage() {
               type="button"
               disabled={busy}
               onClick={() => handleAction("leave")}
-              className="min-h-[44px] w-full rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-50"
+              className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f141b] px-4 py-2 text-sm font-medium text-slate-100 hover:bg-[#1a2330] disabled:opacity-50"
             >
               Leave Waitlist
             </button>

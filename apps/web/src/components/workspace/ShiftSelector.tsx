@@ -16,8 +16,8 @@ export function ShiftSelector({
 }) {
   return (
     <div className="flex items-center gap-1.5">
-      <span className="hidden items-center gap-1 rounded-lg border border-tp-border bg-white px-2.5 py-1 text-xs font-medium text-tp-ink sm:inline-flex">
-        <CalendarClock className="h-3.5 w-3.5 text-tp-muted" aria-hidden="true" />
+      <span className="hidden items-center gap-1 rounded-lg border border-white/10 bg-[#141b24] px-2.5 py-1 text-xs font-medium text-slate-200 sm:inline-flex">
+        <CalendarClock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
         <span>{shiftName || "Dinner"}</span>
       </span>
       {onOffsetChange && (
@@ -29,12 +29,12 @@ export function ShiftSelector({
             onChange={(e) => onOffsetChange(Number(e.target.value))}
             className={`min-h-[34px] rounded-lg border px-2 text-xs font-medium ${
               offsetMinutes > 0
-                ? "border-violet-300 bg-violet-50 text-violet-900"
-                : "border-tp-border bg-white text-tp-muted"
+                ? "border-violet-400/40 bg-violet-500/15 text-violet-200"
+                : "border-white/10 bg-[#141b24] text-slate-300"
             }`}
           >
             {OFFSETS.map((m) => (
-              <option key={m} value={m}>
+              <option key={m} value={m} className="bg-[#0f141b] text-slate-100">
                 {m === 0 ? "Now (Live)" : `Commitments +${m}m`}
               </option>
             ))}
@@ -43,7 +43,7 @@ export function ShiftSelector({
             <button
               type="button"
               onClick={() => onOffsetChange(0)}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#a3ff52]/35 bg-[#a3ff52]/12 px-2.5 text-xs font-semibold text-[#a3ff52] hover:bg-[#a3ff52]/20"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
               Back to Live

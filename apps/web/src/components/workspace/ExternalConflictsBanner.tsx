@@ -79,10 +79,10 @@ export function ExternalConflictsBanner({
     <div
       role="alert"
       data-testid="external-conflicts-banner"
-      className="space-y-2 rounded-card border border-red-300 bg-red-50 p-3 text-xs text-red-900"
+      className="space-y-2 rounded-card border border-rose-400/40 bg-rose-500/12 p-3 text-xs text-rose-100"
     >
       <div className="flex items-center gap-1.5 font-semibold">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
         <span>
           Partner booking conflicts needing review ({conflicts.length}) — overlapping online holds paused
         </span>
@@ -91,15 +91,15 @@ export function ExternalConflictsBanner({
         {conflicts.map((c) => (
           <div
             key={c.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-white p-2.5"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/25 bg-[#0f141b] p-2.5"
           >
             <div>
-              <span className="mr-2 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-900">
+              <span className="mr-2 rounded-full border border-violet-400/35 bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
                 {SOURCE_LABELS[c.source] || c.source}
               </span>
-              <strong className="text-tp-ink">{c.external_booking_id}</strong> · {c.guest_name} (
+              <strong className="text-slate-100">{c.external_booking_id}</strong> · {c.guest_name} (
               {c.party_size} guests)
-              {c.conflict_reason && <p className="mt-0.5 text-red-800">{c.conflict_reason}</p>}
+              {c.conflict_reason && <p className="mt-0.5 text-rose-300">{c.conflict_reason}</p>}
             </div>
             <ActionButton
               variant="primary"

@@ -198,19 +198,19 @@ function ServerWorkspaceInner() {
   const urgentNotesCount = tables.filter((tb) => Boolean(tb.session?.service_notes && !tb.session.notes_acknowledged)).length;
 
   const rootCls = darkMode ? "bg-slate-950 text-slate-100" : "bg-tp-bg text-tp-ink";
-  const headerCls = darkMode ? "border-slate-800 bg-slate-900" : "border-tp-border bg-white";
-  const navCls = darkMode ? "border-slate-800 bg-slate-900" : "border-tp-border bg-white";
+  const headerCls = darkMode ? "border-slate-800 bg-[#141b24]" : "border-tp-border bg-[#0f141b]";
+  const navCls = darkMode ? "border-slate-800 bg-[#141b24]" : "border-tp-border bg-[#0f141b]";
 
   if (authRequired) {
     return (
       <main className={`flex min-h-screen items-center justify-center p-6 ${rootCls}`}>
-        <div className="w-full max-w-sm rounded-2xl border border-tp-border bg-white p-6 text-center text-tp-ink shadow-panel">
+        <div className="w-full max-w-sm rounded-2xl border border-tp-border bg-[#0f141b] p-6 text-center text-tp-ink shadow-panel">
           <h1 className="text-lg font-bold">Staff sign-in required</h1>
           <p className="mt-1 text-xs text-tp-muted">Your session expired or was revoked.</p>
           <button
             type="button"
             onClick={() => router.push("/staff/login")}
-            className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-brand-700 px-4 text-sm font-bold text-white"
+            className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#a3ff52] px-4 text-sm font-bold text-[#090c10] font-semibold"
           >
             Sign in again
           </button>
@@ -298,7 +298,7 @@ function ServerWorkspaceInner() {
           <div
             role="alert"
             data-testid="server-offline-banner"
-            className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950"
+            className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-amber-500/12 p-3 text-xs font-semibold text-amber-100"
           >
             <span className="flex items-center gap-2">
               <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -323,12 +323,12 @@ function ServerWorkspaceInner() {
             {tab === "tables" && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="inline-flex rounded-xl border border-tp-border bg-white p-0.5 text-xs font-semibold text-tp-ink">
+                  <div className="inline-flex rounded-xl border border-tp-border bg-[#0f141b] p-0.5 text-xs font-semibold text-tp-ink">
                     <button
                       type="button"
                       onClick={() => setTableFilter("active")}
                       className={`min-h-[36px] rounded-lg px-3 ${
-                        tableFilter === "active" ? "bg-tp-sidebar text-white" : "text-tp-muted"
+                        tableFilter === "active" ? "bg-[#a3ff52] text-[#090c10] font-semibold" : "text-tp-muted"
                       }`}
                     >
                       Active ({activeOrCleaning.length})
@@ -337,7 +337,7 @@ function ServerWorkspaceInner() {
                       type="button"
                       onClick={() => setTableFilter("all")}
                       className={`min-h-[36px] rounded-lg px-3 ${
-                        tableFilter === "all" ? "bg-tp-sidebar text-white" : "text-tp-muted"
+                        tableFilter === "all" ? "bg-[#a3ff52] text-[#090c10] font-semibold" : "text-tp-muted"
                       }`}
                     >
                       All ({tables.length})

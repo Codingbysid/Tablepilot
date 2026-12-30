@@ -27,23 +27,23 @@ export function BottomSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 lg:items-center lg:justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-[2px] lg:items-center lg:justify-end"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onClose}
     >
       <div
-        className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl border border-tp-border bg-white shadow-popover lg:h-full lg:max-h-none lg:max-w-md lg:rounded-l-panel lg:rounded-tr-none"
+        className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl border border-white/15 bg-[#0f141b] text-slate-100 shadow-popover lg:h-full lg:max-h-none lg:max-w-md lg:rounded-l-panel lg:rounded-tr-none"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-tp-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-tp-ink">{title}</h2>
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close panel"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

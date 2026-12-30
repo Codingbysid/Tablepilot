@@ -653,7 +653,7 @@ export default function FloorEditorPage() {
       ) : (
         <div className="flex min-h-0 flex-1 flex-col bg-tp-bg">
           {/* Top Editor Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-tp-border bg-white px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-tp-border bg-[#0f141b] px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-sm font-bold text-tp-ink">Floor-Plan Builder</h1>
               <select
@@ -664,7 +664,7 @@ export default function FloorEditorPage() {
                   setActiveFloor(e.target.value);
                   setSelected([]);
                 }}
-                className="min-h-[34px] rounded-md border border-tp-border bg-white px-2 text-xs font-medium text-tp-ink"
+                className="min-h-[34px] rounded-md border border-tp-border bg-[#0f141b] px-2 text-xs font-medium text-tp-ink"
               >
                 {doc.layout_metadata.floors.map((fl) => (
                   <option key={fl} value={fl}>{fl}</option>
@@ -677,7 +677,7 @@ export default function FloorEditorPage() {
                   data-testid="undo-btn"
                   disabled={history.past.length === 0}
                   onClick={handleUndo}
-                  className="rounded p-1.5 text-tp-ink hover:bg-white disabled:opacity-40"
+                  className="rounded p-1.5 text-tp-ink hover:bg-[#1a2330] disabled:opacity-40"
                 >
                   <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -687,7 +687,7 @@ export default function FloorEditorPage() {
                   data-testid="redo-btn"
                   disabled={history.future.length === 0}
                   onClick={handleRedo}
-                  className="rounded p-1.5 text-tp-ink hover:bg-white disabled:opacity-40"
+                  className="rounded p-1.5 text-tp-ink hover:bg-[#1a2330] disabled:opacity-40"
                 >
                   <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -718,7 +718,7 @@ export default function FloorEditorPage() {
                 aria-label="Toggle grid"
                 onClick={() => setShowGrid((g) => !g)}
                 className={`inline-flex min-h-[32px] items-center gap-1 rounded-md border px-2 text-xs ${
-                  showGrid ? "border-brand-300 bg-brand-50 text-brand-800" : "border-tp-border bg-white text-tp-muted"
+                  showGrid ? "border-[#a3ff52]/40 bg-[#a3ff52]/10 text-[#a3ff52]" : "border-tp-border bg-[#0f141b] text-tp-muted"
                 }`}
               >
                 <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -730,7 +730,7 @@ export default function FloorEditorPage() {
                 aria-label="Toggle snap to grid"
                 onClick={() => setSnapToGrid((s) => !s)}
                 className={`inline-flex min-h-[32px] items-center gap-1 rounded-md border px-2 text-xs ${
-                  snapToGrid ? "border-brand-300 bg-brand-50 text-brand-800" : "border-tp-border bg-white text-tp-muted"
+                  snapToGrid ? "border-[#a3ff52]/40 bg-[#a3ff52]/10 text-[#a3ff52]" : "border-tp-border bg-[#0f141b] text-tp-muted"
                 }`}
               >
                 <Magnet className="h-3.5 w-3.5" aria-hidden="true" />
@@ -772,7 +772,7 @@ export default function FloorEditorPage() {
           </div>
 
           {/* Mobile / Tablet Panel Switcher */}
-          <div className="flex items-center gap-1 border-b border-tp-border bg-white px-3 py-1.5 xl:hidden">
+          <div className="flex items-center gap-1 border-b border-tp-border bg-[#0f141b] px-3 py-1.5 xl:hidden">
             {(
               [
                 ["canvas", "Canvas", <MapIcon key="c" className="h-3.5 w-3.5" />],
@@ -796,12 +796,12 @@ export default function FloorEditorPage() {
           </div>
 
           {errorMsg && (
-            <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-900">
+            <div className="border-b border-rose-400/35 bg-rose-500/12 px-4 py-2 text-xs font-medium text-rose-200">
               {errorMsg}
             </div>
           )}
           {statusMsg && (
-            <div role="status" className="border-b border-brand-200 bg-brand-50 px-4 py-2 text-xs font-medium text-brand-900">
+            <div role="status" className="border-b border-[#a3ff52]/30 bg-[#a3ff52]/10 px-4 py-2 text-xs font-medium text-[#a3ff52]">
               {statusMsg}
             </div>
           )}
@@ -923,7 +923,7 @@ export default function FloorEditorPage() {
                           setSelected([{ type: "table", id: t.client_id }]);
                           setMobilePanel("inspector");
                         }}
-                        className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-white p-3 text-left text-xs"
+                        className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] p-3 text-left text-xs"
                       >
                         <div>
                           <div className="font-bold text-tp-ink">{t.label}</div>
@@ -1008,10 +1008,10 @@ export default function FloorEditorPage() {
             <div
               role="region"
               aria-label="Layout validation issues"
-              className="max-h-48 overflow-y-auto border-t border-tp-border bg-white px-4 py-2 text-xs shadow-panel"
+              className="max-h-48 overflow-y-auto border-t border-tp-border bg-[#0f141b] px-4 py-2 text-xs shadow-panel"
             >
               {issues.length === 0 ? (
-                <div className="py-2 text-emerald-700">No blocking issues or warnings detected.</div>
+                <div className="py-2 text-emerald-300">No blocking issues or warnings detected.</div>
               ) : (
                 <div className="space-y-1">
                   {issues.map((issue) => (
@@ -1032,8 +1032,8 @@ export default function FloorEditorPage() {
                       <span
                         className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                           issue.severity === "error"
-                            ? "bg-red-50 text-red-800"
-                            : "bg-amber-50 text-amber-800"
+                            ? "bg-rose-500/12 text-rose-300"
+                            : "bg-amber-500/12 text-amber-300"
                         }`}
                       >
                         {issue.severity === "error" ? "BLOCKING" : "WARN"}
@@ -1047,7 +1047,7 @@ export default function FloorEditorPage() {
           )}
 
           {/* Bottom Status Bar */}
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-tp-border bg-white px-4 py-1.5 text-[11px] text-tp-muted">
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-tp-border bg-[#0f141b] px-4 py-1.5 text-[11px] text-tp-muted">
             <div className="flex flex-wrap items-center gap-3">
               <span data-testid="builder-total-tables" className="font-semibold text-tp-ink">
                 {totalTables} tables
@@ -1061,10 +1061,10 @@ export default function FloorEditorPage() {
                 onClick={() => setIssuesOpen((o) => !o)}
                 className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
                   blockingCount > 0
-                    ? "bg-red-50 text-red-800"
+                    ? "bg-rose-500/12 text-rose-300"
                     : issues.length > 0
-                      ? "bg-amber-50 text-amber-800"
-                      : "bg-emerald-50 text-emerald-800"
+                      ? "bg-amber-500/12 text-amber-300"
+                      : "bg-emerald-500/12 text-emerald-300"
                 }`}
               >
                 {blockingCount > 0 ? (

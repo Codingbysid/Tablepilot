@@ -18,7 +18,7 @@ interface Commitment {
 
 const SOURCE_LABELS: Record<string, { label: string; cls: string }> = {
   swiggy_dineout: { label: "Swiggy Dineout", cls: "bg-orange-100 text-orange-900" },
-  zomato: { label: "Zomato", cls: "bg-rose-100 text-rose-900" },
+  zomato: { label: "Zomato", cls: "bg-rose-500/20 text-rose-200" },
   district: { label: "District", cls: "bg-purple-100 text-purple-900" },
 };
 
@@ -136,14 +136,14 @@ export function AggregatorReconciliationPanel({
   return (
     <section
       aria-label="External aggregator channels and conflicts"
-      className="space-y-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm"
+      className="space-y-3 rounded-xl border border-white/10 bg-[#0f141b] p-4 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-bold text-stone-900">
+          <h2 className="text-sm font-bold text-slate-100">
             Aggregator Channels (Swiggy Dineout · Zomato · District)
           </h2>
-          <p className="text-xs text-stone-600">
+          <p className="text-xs text-slate-300">
             Conflicts pause online confirmations for the overlapping window until resolved.
           </p>
         </div>
@@ -152,7 +152,7 @@ export function AggregatorReconciliationPanel({
             type="button"
             disabled={busy}
             onClick={() => setShowImport((v) => !v)}
-            className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-medium hover:bg-stone-50"
+            className="rounded-lg border border-white/15 bg-[#0f141b] px-3 py-1.5 font-medium hover:bg-[#1a2330]"
           >
             {showImport ? "Hide Quick-Import" : "Quick-Import Paste"}
           </button>
@@ -168,12 +168,12 @@ export function AggregatorReconciliationPanel({
       </div>
 
       {err && (
-        <div role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-900">
+        <div role="alert" className="rounded border border-rose-400/35 bg-rose-500/12 p-2 text-xs text-rose-200">
           {err}
         </div>
       )}
       {msg && (
-        <div role="status" className="rounded border border-brand-200 bg-brand-50 p-2 text-xs text-brand-900">
+        <div role="status" className="rounded border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-2 text-xs text-[#a3ff52]">
           {msg}
         </div>
       )}
@@ -182,27 +182,27 @@ export function AggregatorReconciliationPanel({
         <div
           role="alert"
           data-testid="external-conflicts-banner"
-          className="space-y-2 rounded-lg border-2 border-red-300 bg-red-50 p-3"
+          className="space-y-2 rounded-lg border-2 border-rose-400/45 bg-rose-500/12 p-3"
         >
-          <p className="text-xs font-bold uppercase tracking-wide text-red-900">
+          <p className="text-xs font-bold uppercase tracking-wide text-rose-200">
             External Conflicts Requiring Reconciliation ({conflicts.length}) — Overlapping Window Paused
           </p>
           {conflicts.map((c) => {
-            const meta = SOURCE_LABELS[c.source] || { label: c.source, cls: "bg-stone-100 text-stone-800" };
+            const meta = SOURCE_LABELS[c.source] || { label: c.source, cls: "bg-[#141b24] text-slate-100" };
             return (
-              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-white p-2.5 text-xs">
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#0f141b] p-2.5 text-xs">
                 <div>
                   <span className={`mr-2 rounded-full px-2 py-0.5 text-[10px] font-semibold ${meta.cls}`}>
                     {meta.label}
                   </span>
                   <strong>{c.external_booking_id}</strong> · {c.guest_name} ({c.party_size})
-                  <p className="mt-0.5 text-red-800">{c.conflict_reason}</p>
+                  <p className="mt-0.5 text-rose-300">{c.conflict_reason}</p>
                 </div>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void resolve(c.id)}
-                  className="min-h-[36px] rounded-lg bg-brand-700 px-3 font-semibold text-white hover:bg-brand-800"
+                  className="min-h-[36px] rounded-lg bg-[#a3ff52] px-3 font-semibold text-[#090c10] font-semibold hover:bg-[#b6ff75]"
                 >
                   Resolve Conflict
                 </button>
@@ -213,8 +213,8 @@ export function AggregatorReconciliationPanel({
       )}
 
       {showImport && (
-        <div className="space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs">
-          <label htmlFor="agg-paste" className="block font-semibold text-stone-800">
+        <div className="space-y-2 rounded-lg border border-white/10 bg-[#090c10] p-3 text-xs">
+          <label htmlFor="agg-paste" className="block font-semibold text-slate-100">
             Paste Swiggy Dineout / Zomato / District notification
           </label>
           <textarea
@@ -222,14 +222,14 @@ export function AggregatorReconciliationPanel({
             rows={4}
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
-            className="w-full rounded border border-stone-300 bg-white p-2 font-mono text-xs"
+            className="w-full rounded border border-white/15 bg-[#0f141b] p-2 font-mono text-xs"
           />
           <div className="flex gap-2">
             <button
               type="button"
               disabled={busy}
               onClick={() => void runPasteImport("PREVIEW")}
-              className="rounded border border-stone-300 bg-white px-3 py-1.5 font-medium"
+              className="rounded border border-white/15 bg-[#0f141b] px-3 py-1.5 font-medium"
             >
               Preview Parse
             </button>
@@ -237,13 +237,13 @@ export function AggregatorReconciliationPanel({
               type="button"
               disabled={busy}
               onClick={() => void runPasteImport("COMMIT")}
-              className="rounded bg-brand-700 px-3 py-1.5 font-semibold text-white"
+              className="rounded bg-[#a3ff52] px-3 py-1.5 font-semibold text-[#090c10] font-semibold"
             >
               Commit Import
             </button>
           </div>
           {preview && (
-            <pre className="overflow-x-auto rounded bg-white p-2 text-[11px] text-stone-800">
+            <pre className="overflow-x-auto rounded bg-[#0f141b] p-2 text-[11px] text-slate-100">
               {JSON.stringify(preview, null, 2)}
             </pre>
           )}

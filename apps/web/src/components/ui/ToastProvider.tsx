@@ -52,10 +52,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           const Icon = t.kind === "success" ? CheckCircle2 : t.kind === "error" ? AlertCircle : Info;
           const tone =
             t.kind === "success"
-              ? "border-emerald-200 bg-white text-emerald-900"
+              ? "border-emerald-400/40 bg-[#0f141b] text-emerald-300"
               : t.kind === "error"
-                ? "border-red-200 bg-white text-red-900"
-                : "border-tp-border bg-white text-tp-ink";
+                ? "border-rose-400/45 bg-[#0f141b] text-rose-300"
+                : "border-white/15 bg-[#0f141b] text-slate-200";
           return (
             <div
               key={t.id}
@@ -64,14 +64,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             >
               <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div className="min-w-0 flex-1 text-xs">
-                <p className="font-semibold text-tp-ink">{t.title}</p>
-                {t.description && <p className="mt-0.5 text-tp-muted">{t.description}</p>}
+                <p className="font-semibold text-slate-100">{t.title}</p>
+                {t.description && <p className="mt-0.5 text-slate-400">{t.description}</p>}
               </div>
               <button
                 type="button"
                 onClick={() => dismiss(t.id)}
                 aria-label="Dismiss notification"
-                className="rounded p-1 text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+                className="rounded p-1 text-slate-400 hover:bg-white/[0.06] hover:text-white"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

@@ -16,10 +16,10 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingState } from "@/components/ui/LoadingState";
 
 const INDICATOR_STYLE: Record<string, string> = {
-  GREEN: "border-emerald-300 bg-emerald-50 text-emerald-900",
-  AMBER: "border-amber-300 bg-amber-50 text-amber-900",
-  RED: "border-red-300 bg-red-50 text-red-900",
-  GREY: "border-slate-300 bg-slate-100 text-slate-700",
+  GREEN: "border-emerald-400/45 bg-emerald-500/12 text-emerald-200",
+  AMBER: "border-amber-400/45 bg-amber-500/12 text-amber-200",
+  RED: "border-rose-400/45 bg-rose-500/12 text-rose-200",
+  GREY: "border-white/15 bg-[#1a2330] text-slate-300",
 };
 
 export default function StaffWorkloadPage() {
@@ -184,7 +184,7 @@ export default function StaffWorkloadPage() {
 
           {errorMsg && <ErrorState title="Staff coordination error" description={errorMsg} />}
           {infoMsg && (
-            <div role="status" className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-xs font-medium text-brand-900">
+            <div role="status" className="rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-3 text-xs font-medium text-[#a3ff52]">
               {infoMsg}
             </div>
           )}
@@ -195,7 +195,7 @@ export default function StaffWorkloadPage() {
               <div
                 key={s.section_code}
                 data-testid={`coord-section-${s.section_code}`}
-                className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-2.5"
+                className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -229,9 +229,9 @@ export default function StaffWorkloadPage() {
           </section>
 
           {/* Proposed Transfers & Shortages */}
-          <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-3">
+          <section className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-bold text-tp-ink">
-              <ArrowRightLeft className="h-4 w-4 text-brand-700" aria-hidden="true" />
+              <ArrowRightLeft className="h-4 w-4 text-[#a3ff52]" aria-hidden="true" />
               Recommendations &amp; Shortages
             </h2>
 
@@ -242,7 +242,7 @@ export default function StaffWorkloadPage() {
                 {coord?.proposed_moves.map((m, i) => (
                   <div
                     key={i}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50 p-3 text-xs text-brand-950"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-3 text-xs text-brand-950"
                   >
                     <span>
                       Move {m.count} server: <strong>{m.from_section} → {m.to_section}</strong> — {m.reason}
@@ -261,7 +261,7 @@ export default function StaffWorkloadPage() {
             )}
 
             {pendingMove && coord && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="staff-transfer-confirm">
+              <div className="rounded-lg border border-amber-400/45 bg-amber-500/12 p-3 text-xs text-amber-100" data-testid="staff-transfer-confirm">
                 {(() => {
                   const from = coord.sections.find((s) => s.section_code === pendingMove.from_section);
                   const to = coord.sections.find((s) => s.section_code === pendingMove.to_section);
@@ -315,7 +315,7 @@ export default function StaffWorkloadPage() {
             {(coord?.uncovered_positions.length || 0) > 0 && (
               <div className="space-y-1.5">
                 {coord?.uncovered_positions.map((u, i) => (
-                  <div key={i} className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-900">
+                  <div key={i} className="flex items-center gap-2 rounded-lg border border-rose-400/35 bg-rose-500/12 p-2.5 text-xs text-rose-200">
                     <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>
                       <strong>{u.section_code} shortage ({u.uncovered_count})</strong> —{" "}
@@ -351,7 +351,7 @@ export default function StaffWorkloadPage() {
           </section>
 
           {/* Employee Roster & Live Reassignment */}
-          <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-3">
+          <section className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-bold text-tp-ink">
                 <Users className="h-4 w-4 text-tp-muted" aria-hidden="true" />
@@ -369,7 +369,7 @@ export default function StaffWorkloadPage() {
                   aria-label="Temporary support section"
                   value={tempSection}
                   onChange={(e) => setTempSection(e.target.value)}
-                  className="min-h-[36px] rounded-lg border border-tp-border bg-white px-2 text-xs"
+                  className="min-h-[36px] rounded-lg border border-tp-border bg-[#0f141b] px-2 text-xs"
                 >
                   {coord?.sections.map((s) => (
                     <option key={s.section_code} value={s.section_code}>
@@ -413,7 +413,7 @@ export default function StaffWorkloadPage() {
                       <td className="py-2 pr-3 font-semibold text-tp-ink">
                         {r.staff_name}
                         {r.reassigned_from_section && (
-                          <span className="ml-1.5 text-[10px] font-normal text-violet-700">
+                          <span className="ml-1.5 text-[10px] font-normal text-violet-300">
                             (from {r.reassigned_from_section})
                           </span>
                         )}
@@ -432,7 +432,7 @@ export default function StaffWorkloadPage() {
                               r.version
                             )
                           }
-                          className="rounded border border-tp-border bg-white px-2 py-1 text-xs"
+                          className="rounded border border-tp-border bg-[#0f141b] px-2 py-1 text-xs"
                         >
                           {coord?.sections.map((s) => (
                             <option key={s.section_code} value={s.section_code}>
@@ -503,7 +503,7 @@ export default function StaffWorkloadPage() {
             </div>
           </section>
 
-          <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-3">
+          <section className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle space-y-3">
             <h2 className="text-sm font-bold text-tp-ink">Outlet roster and invitations</h2>
             <p className="text-xs text-tp-muted">
               Deactivating a staff member revokes outlet access on the next request. Invitations
@@ -625,7 +625,7 @@ export default function StaffWorkloadPage() {
           </section>
 
           {/* Active Service Tasks */}
-          <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle space-y-2.5">
+          <section className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle space-y-2.5">
             <h2 className="text-sm font-bold text-tp-ink">Active Service Tasks ({tasks.length})</h2>
             {tasks.length === 0 ? (
               <p className="text-xs text-tp-muted">No open service tasks.</p>

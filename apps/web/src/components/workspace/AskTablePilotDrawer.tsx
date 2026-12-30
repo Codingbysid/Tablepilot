@@ -64,12 +64,12 @@ export function AskTablePilotDrawer({
   return (
     <BottomSheet open={open} title="Ask TablePilot" onClose={onClose}>
       <div className="flex h-full flex-col gap-4">
-        <div className="rounded-card border border-brand-200 bg-brand-50/70 p-3 text-xs text-brand-900">
+        <div className="rounded-card border border-[#a3ff52]/30 bg-brand-50/70 p-3 text-xs text-[#a3ff52]">
           <div className="flex items-center gap-1.5 font-semibold">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Read-only floor guidance</span>
           </div>
-          <p className="mt-1 text-brand-800">
+          <p className="mt-1 text-[#a3ff52]">
             Answers use live validated floor data with guest contact details hidden. TablePilot
             never modifies bookings or seats guests automatically.
           </p>
@@ -86,7 +86,7 @@ export function AskTablePilotDrawer({
                 type="button"
                 disabled={loading}
                 onClick={() => void ask(q)}
-                className="rounded-lg border border-tp-border bg-white px-2.5 py-1.5 text-left text-xs text-tp-ink hover:border-brand-300 hover:bg-brand-50 disabled:opacity-50"
+                className="rounded-lg border border-tp-border bg-[#0f141b] px-2.5 py-1.5 text-left text-xs text-tp-ink hover:border-[#a3ff52]/45 hover:bg-brand-50 disabled:opacity-50"
               >
                 {q}
               </button>
@@ -97,14 +97,14 @@ export function AskTablePilotDrawer({
         <div className="flex-1 space-y-3 overflow-y-auto">
           {history.map((item, i) => (
             <div key={i} className="space-y-1.5">
-              <p className="ml-auto max-w-[90%] rounded-lg bg-tp-sidebar px-3 py-2 text-xs text-white">
+              <p className="ml-auto max-w-[90%] rounded-lg bg-[#a3ff52] px-3 py-2 text-xs text-[#090c10] font-semibold">
                 {item.q}
               </p>
               <p
                 className={`max-w-[95%] whitespace-pre-wrap rounded-lg border px-3 py-2 text-xs ${
                   item.err
-                    ? "border-amber-200 bg-amber-50 text-amber-900"
-                    : "border-tp-border bg-tp-subtle/60 text-tp-ink"
+                    ? "border-amber-400/35 bg-amber-500/12 text-amber-200"
+                    : "border-tp-border bg-[#141b24]/80 text-tp-ink"
                 }`}
               >
                 {item.a}
@@ -129,7 +129,7 @@ export function AskTablePilotDrawer({
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask about waits, risks, or capacity…"
-            className="min-h-[40px] flex-1 rounded-lg border border-tp-border bg-white px-3 text-xs text-tp-ink"
+            className="min-h-[40px] flex-1 rounded-lg border border-tp-border bg-[#0f141b] px-3 text-xs text-tp-ink"
           />
           <ActionButton
             type="submit"

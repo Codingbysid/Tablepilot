@@ -319,7 +319,7 @@ export default function OwnerDashboardPage() {
           <span>Staff sign-in outlet code:</span>
           <code
             data-testid="outlet-code-badge"
-            className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono font-bold text-indigo-900"
+            className="rounded border border-violet-400/35 bg-violet-500/12 px-1.5 py-0.5 font-mono font-bold text-violet-200"
           >
             {report?.outlet.code || floorSnapshot?.outlet.code}
           </code>
@@ -346,14 +346,14 @@ export default function OwnerDashboardPage() {
                   aria-label="Service date"
                   value={serviceDate || report?.service_date || ""}
                   onChange={(e) => setServiceDate(e.target.value)}
-                  className="min-h-[36px] rounded-lg border border-tp-border bg-white px-2.5 text-tp-ink"
+                  className="min-h-[36px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-tp-ink"
                 />
               </label>
               <select
                 aria-label="Filter by section"
                 value={sectionFilter}
                 onChange={(e) => setSectionFilter(e.target.value)}
-                className="min-h-[36px] rounded-lg border border-tp-border bg-white px-2.5 text-tp-ink"
+                className="min-h-[36px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-tp-ink"
               >
                 <option value="">All sections</option>
                 {(floorSnapshot?.sections || []).map((s) => (
@@ -381,8 +381,8 @@ export default function OwnerDashboardPage() {
                 onClick={() => setTab(id as typeof tab)}
                 className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold transition ${
                   tab === id
-                    ? "bg-tp-sidebar text-white"
-                    : "border border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                    ? "bg-[#a3ff52] text-[#090c10] font-semibold"
+                    : "border border-tp-border bg-[#0f141b] text-tp-ink hover:bg-[#1a2330]"
                 }`}
               >
                 {label}
@@ -392,7 +392,7 @@ export default function OwnerDashboardPage() {
 
           {errorMsg && <ErrorState title="Could not load data" description={errorMsg} />}
           {infoMsg && (
-            <div role="status" className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-xs font-medium text-brand-900">
+            <div role="status" className="rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-3 text-xs font-medium text-[#a3ff52]">
               {infoMsg}
             </div>
           )}
@@ -404,7 +404,7 @@ export default function OwnerDashboardPage() {
                   const m = report.metrics[key];
                   if (!m) return null;
                   return (
-                    <article key={key} className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle">
+                    <article key={key} className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle">
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="text-xs font-medium text-tp-muted">{label}</h2>
                         <StatusBadge
@@ -441,7 +441,7 @@ export default function OwnerDashboardPage() {
               {report.reservation_outcomes && (
                 <section
                   data-testid="reservation-outcomes-section"
-                  className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle"
+                  className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle"
                 >
                   <h2 className="text-sm font-semibold text-tp-ink">Reservation Outcomes &amp; Coverage</h2>
                   <p className="mt-0.5 text-[11px] text-tp-muted">
@@ -459,7 +459,7 @@ export default function OwnerDashboardPage() {
                       ["Unable to honour", report.reservation_outcomes.unable_to_honour],
                       ["Unknown arrival seats", report.reservation_outcomes.unknown_arrival_seats],
                     ].map(([lbl, val]) => (
-                      <div key={String(lbl)} className="rounded-lg border border-tp-border bg-tp-subtle/40 p-2.5">
+                      <div key={String(lbl)} className="rounded-lg border border-tp-border bg-[#141b24]/60 p-2.5">
                         <p className="text-[11px] text-tp-muted">{lbl}</p>
                         <p className="mt-1 tabular-nums text-lg font-bold text-tp-ink">{val}</p>
                       </div>
@@ -468,7 +468,7 @@ export default function OwnerDashboardPage() {
                 </section>
               )}
 
-              <section className="rounded-panel border border-tp-border bg-white p-4 shadow-subtle">
+              <section className="rounded-panel border border-tp-border bg-[#0f141b] p-4 shadow-subtle">
                 <h2 className="text-sm font-semibold text-tp-ink">Channel Breakdown</h2>
                 {!report.channel_breakdown || Object.keys(report.channel_breakdown).length === 0 ? (
                   <p className="mt-1 text-xs text-tp-muted">No seated visits for this period.</p>
@@ -503,7 +503,7 @@ export default function OwnerDashboardPage() {
           )}
 
           {tab === "bills" && (
-            <section className="space-y-4 rounded-panel border border-tp-border bg-white p-5 shadow-subtle">
+            <section className="space-y-4 rounded-panel border border-tp-border bg-[#0f141b] p-5 shadow-subtle">
               <div>
                 <h2 className="text-base font-semibold text-tp-ink">CSV Bill Reconciliation</h2>
                 <p className="text-xs text-tp-muted">
@@ -540,7 +540,7 @@ export default function OwnerDashboardPage() {
                 </ActionButton>
               </div>
               {importResult && (
-                <div className="rounded-lg border border-tp-border bg-tp-subtle/60 p-3 text-xs">
+                <div className="rounded-lg border border-tp-border bg-[#141b24]/80 p-3 text-xs">
                   <p className="font-semibold">
                     {importResult.mode}: {importResult.applied_count} applied, {importResult.noop_count} no-op, {importResult.rejected_count} rejected
                   </p>
@@ -557,7 +557,7 @@ export default function OwnerDashboardPage() {
           )}
 
           {tab === "forecast" && forecast && (
-            <section className="space-y-4 rounded-panel border border-tp-border bg-white p-5 shadow-subtle">
+            <section className="space-y-4 rounded-panel border border-tp-border bg-[#0f141b] p-5 shadow-subtle">
               <div>
                 <h2 className="text-base font-semibold text-tp-ink">90-Minute Demand Baseline</h2>
                 <p className="text-xs text-tp-muted">
@@ -593,7 +593,7 @@ export default function OwnerDashboardPage() {
                         <td className="py-2 pr-3">{b.expected_walkin_covers}</td>
                         <td className="py-2 pr-3 font-semibold">{b.predicted_demand}</td>
                         <td className="py-2 pr-3">{b.projected_seated_covers}</td>
-                        <td className={`py-2 font-semibold ${b.unmet_demand > 0 ? "text-red-700" : "text-tp-muted"}`}>
+                        <td className={`py-2 font-semibold ${b.unmet_demand > 0 ? "text-rose-300" : "text-tp-muted"}`}>
                           {b.unmet_demand}
                         </td>
                       </tr>
@@ -641,7 +641,7 @@ export default function OwnerDashboardPage() {
           )}
 
           {tab === "staffing" && forecast && (
-            <section className="space-y-4 rounded-panel border border-tp-border bg-white p-5 shadow-subtle">
+            <section className="space-y-4 rounded-panel border border-tp-border bg-[#0f141b] p-5 shadow-subtle">
               <div>
                 <h2 className="text-base font-semibold text-tp-ink">
                   Section Workload &amp; Staffing Recommendations
@@ -664,7 +664,7 @@ export default function OwnerDashboardPage() {
                 <div className="space-y-2 border-t border-tp-border pt-3">
                   <h3 className="text-xs font-semibold text-tp-ink">Proposed Reallocations</h3>
                   {forecast.staffing.proposed_moves.map((m, i) => (
-                    <div key={i} className="rounded-lg border border-brand-200 bg-brand-50 p-2.5 text-xs text-brand-900">
+                    <div key={i} className="rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-2.5 text-xs text-[#a3ff52]">
                       Move {m.count} server: <strong>{m.from_section} → {m.to_section}</strong>. {m.reason}
                     </div>
                   ))}
@@ -672,9 +672,9 @@ export default function OwnerDashboardPage() {
               )}
               {forecast.staffing.uncovered_positions.length > 0 && (
                 <div className="space-y-2 border-t border-tp-border pt-3">
-                  <h3 className="text-xs font-semibold text-red-900">Uncovered Positions</h3>
+                  <h3 className="text-xs font-semibold text-rose-200">Uncovered Positions</h3>
                   {forecast.staffing.uncovered_positions.map((u, i) => (
-                    <div key={i} className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-900">
+                    <div key={i} className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-2.5 text-xs text-rose-200">
                       <strong>{u.section_code}</strong>: {u.uncovered_count} uncovered — {u.reason}
                     </div>
                   ))}
@@ -726,7 +726,7 @@ export default function OwnerDashboardPage() {
 
           {tab === "pilot" && (
             <section data-testid="owner-pilot-section" className="space-y-5">
-              <div className="rounded-panel border border-tp-border bg-white p-5 shadow-subtle space-y-4">
+              <div className="rounded-panel border border-tp-border bg-[#0f141b] p-5 shadow-subtle space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-semibold text-tp-ink">Pilot Mode &amp; Pre-Activation Gate</h2>
@@ -737,7 +737,7 @@ export default function OwnerDashboardPage() {
                   {pilotStatus && (
                     <span
                       data-testid="owner-pilot-mode-badge"
-                      className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-900"
+                      className="rounded-full bg-violet-500/20 px-3 py-1 text-xs font-bold text-violet-200"
                     >
                       {pilotStatus.pilot_mode}
                       {pilotStatus.is_synthetic ? " · Synthetic" : ""}
@@ -786,8 +786,8 @@ export default function OwnerDashboardPage() {
                           key={c.key}
                           className={`rounded-lg border p-3 text-xs ${
                             c.passed
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                              : "border-red-200 bg-red-50 text-red-900"
+                              ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-200"
+                              : "border-rose-400/35 bg-rose-500/12 text-rose-200"
                           }`}
                         >
                           <p className="font-semibold">
@@ -801,10 +801,10 @@ export default function OwnerDashboardPage() {
                 )}
               </div>
 
-              <div className="rounded-panel border border-tp-border bg-white p-5 shadow-subtle space-y-3">
+              <div className="rounded-panel border border-tp-border bg-[#0f141b] p-5 shadow-subtle space-y-3">
                 <h2 className="text-base font-semibold text-tp-ink">Baseline vs. Assisted Pilot Metrics</h2>
                 {pilotMetrics?.excluded_from_real_rollups && (
-                  <p className="text-[11px] font-medium text-amber-800">
+                  <p className="text-[11px] font-medium text-amber-300">
                     Synthetic demo outlet — excluded from real restaurant rollups.
                   </p>
                 )}

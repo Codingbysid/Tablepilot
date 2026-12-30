@@ -67,7 +67,7 @@ export function PropertiesPanel({
   return (
     <aside
       aria-label="Object properties inspector"
-      className="flex h-full w-full flex-col border-l border-tp-border bg-white xl:w-[296px] xl:shrink-0"
+      className="flex h-full w-full flex-col border-l border-tp-border bg-[#0f141b] xl:w-[296px] xl:shrink-0"
     >
       <div className="border-b border-tp-border px-3.5 py-2.5">
         <h2 className="text-xs font-bold uppercase tracking-wide text-tp-muted">Properties</h2>
@@ -96,14 +96,14 @@ export function PropertiesPanel({
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-tp-ink">{c.label}</span>
                         <div className="flex items-center gap-1">
-                          <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">
+                          <span className="rounded bg-violet-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
                             {c.effective_seats}p
                           </span>
                           <button
                             type="button"
                             aria-label={`Delete combination ${c.label}`}
                             onClick={() => onDeleteCombo(c.client_id)}
-                            className="rounded p-1 text-tp-muted hover:bg-red-50 hover:text-red-700"
+                            className="rounded p-1 text-tp-muted hover:bg-rose-500/20 hover:text-red-700"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
@@ -131,7 +131,7 @@ export function PropertiesPanel({
         {singleTable && (
           <div className="space-y-3" data-testid="table-properties-form">
             <div className="flex items-center justify-between">
-              <span className="rounded bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-800">
+              <span className="rounded bg-[#a3ff52]/10 px-2 py-0.5 text-[10px] font-semibold text-[#a3ff52]">
                 Operational Table
               </span>
               <div className="flex items-center gap-1">
@@ -139,7 +139,7 @@ export function PropertiesPanel({
                   type="button"
                   aria-label={singleTable.locked ? "Unlock table" : "Lock table"}
                   onClick={() => onUpdateTable(singleTable.client_id, { locked: !singleTable.locked })}
-                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-tp-ink"
+                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-white"
                 >
                   {singleTable.locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Unlock className="h-3.5 w-3.5" aria-hidden="true" />}
                 </button>
@@ -147,7 +147,7 @@ export function PropertiesPanel({
                   type="button"
                   aria-label="Duplicate table"
                   onClick={onDuplicateSelected}
-                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-tp-ink"
+                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-white"
                 >
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -155,7 +155,7 @@ export function PropertiesPanel({
                   type="button"
                   aria-label="Delete table"
                   onClick={onDeleteSelected}
-                  className="rounded border border-tp-border p-1 text-red-700 hover:bg-red-50"
+                  className="rounded border border-tp-border p-1 text-rose-300 hover:bg-rose-500/20"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -223,7 +223,7 @@ export function PropertiesPanel({
                   aria-label="Table shape"
                   value={singleTable.shape}
                   onChange={(e) => onUpdateTable(singleTable.client_id, { shape: e.target.value as TableShape })}
-                  className="w-full rounded-md border border-tp-border bg-white px-2 py-1.5"
+                  className="w-full rounded-md border border-tp-border bg-[#0f141b] px-2 py-1.5"
                 >
                   <option value="rect">Rectangle</option>
                   <option value="square">Square</option>
@@ -239,7 +239,7 @@ export function PropertiesPanel({
                   aria-label="Table floor"
                   value={singleTable.floor_name}
                   onChange={(e) => onUpdateTable(singleTable.client_id, { floor_name: e.target.value })}
-                  className="w-full rounded-md border border-tp-border bg-white px-2 py-1.5"
+                  className="w-full rounded-md border border-tp-border bg-[#0f141b] px-2 py-1.5"
                 >
                   {doc.layout_metadata.floors.map((fl) => (
                     <option key={fl} value={fl}>{fl}</option>
@@ -254,7 +254,7 @@ export function PropertiesPanel({
                 aria-label="Table section"
                 value={singleTable.section_code}
                 onChange={(e) => onUpdateTable(singleTable.client_id, { section_code: e.target.value })}
-                className="w-full rounded-md border border-tp-border bg-white px-2 py-1.5"
+                className="w-full rounded-md border border-tp-border bg-[#0f141b] px-2 py-1.5"
               >
                 {doc.sections.map((s) => (
                   <option key={s.code} value={s.code}>{s.name} ({s.code})</option>
@@ -275,7 +275,7 @@ export function PropertiesPanel({
                     max={5000}
                     value={singleTable.x}
                     onChange={(e) => onUpdateTable(singleTable.client_id, { x: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-16 rounded border border-tp-border bg-white px-1.5 py-1"
+                    className="w-16 rounded border border-tp-border bg-[#0f141b] px-1.5 py-1"
                   />
                 </label>
                 <label className="flex items-center justify-between gap-1">
@@ -287,7 +287,7 @@ export function PropertiesPanel({
                     max={5000}
                     value={singleTable.y}
                     onChange={(e) => onUpdateTable(singleTable.client_id, { y: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-16 rounded border border-tp-border bg-white px-1.5 py-1"
+                    className="w-16 rounded border border-tp-border bg-[#0f141b] px-1.5 py-1"
                   />
                 </label>
                 <label className="flex items-center justify-between gap-1">
@@ -299,7 +299,7 @@ export function PropertiesPanel({
                     max={600}
                     value={singleTable.width}
                     onChange={(e) => onUpdateTable(singleTable.client_id, { width: Math.max(32, Number(e.target.value) || 32) })}
-                    className="w-16 rounded border border-tp-border bg-white px-1.5 py-1"
+                    className="w-16 rounded border border-tp-border bg-[#0f141b] px-1.5 py-1"
                   />
                 </label>
                 <label className="flex items-center justify-between gap-1">
@@ -311,7 +311,7 @@ export function PropertiesPanel({
                     max={400}
                     value={singleTable.height}
                     onChange={(e) => onUpdateTable(singleTable.client_id, { height: Math.max(24, Number(e.target.value) || 24) })}
-                    className="w-16 rounded border border-tp-border bg-white px-1.5 py-1"
+                    className="w-16 rounded border border-tp-border bg-[#0f141b] px-1.5 py-1"
                   />
                 </label>
               </div>
@@ -328,7 +328,7 @@ export function PropertiesPanel({
                       rotation: ((Number(e.target.value) || 0) % 360 + 360) % 360,
                     })
                   }
-                  className="w-20 rounded border border-tp-border bg-white px-1.5 py-1"
+                  className="w-20 rounded border border-tp-border bg-[#0f141b] px-1.5 py-1"
                 />
               </label>
             </div>
@@ -403,7 +403,7 @@ export function PropertiesPanel({
         {singleElement && (
           <div className="space-y-3" data-testid="element-properties-form">
             <div className="flex items-center justify-between">
-              <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+              <span className="rounded bg-[#1a2330] px-2 py-0.5 text-[10px] font-semibold text-slate-300">
                 Non-bookable Element
               </span>
               <div className="flex items-center gap-1">
@@ -411,7 +411,7 @@ export function PropertiesPanel({
                   type="button"
                   aria-label={singleElement.locked ? "Unlock element" : "Lock element"}
                   onClick={() => onUpdateElement(singleElement.id, { locked: !singleElement.locked })}
-                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-tp-ink"
+                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-white"
                 >
                   {singleElement.locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Unlock className="h-3.5 w-3.5" aria-hidden="true" />}
                 </button>
@@ -419,7 +419,7 @@ export function PropertiesPanel({
                   type="button"
                   aria-label="Duplicate element"
                   onClick={onDuplicateSelected}
-                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-tp-ink"
+                  className="rounded border border-tp-border p-1 text-tp-muted hover:text-white"
                 >
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -427,7 +427,7 @@ export function PropertiesPanel({
                   type="button"
                   aria-label="Delete element"
                   onClick={onDeleteSelected}
-                  className="rounded border border-tp-border p-1 text-red-700 hover:bg-red-50"
+                  className="rounded border border-tp-border p-1 text-rose-300 hover:bg-rose-500/20"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -523,7 +523,7 @@ export function PropertiesPanel({
                         { section_code: e.target.value }
                       );
                     }}
-                    className="w-full rounded-md border border-tp-border bg-white px-2 py-1.5"
+                    className="w-full rounded-md border border-tp-border bg-[#0f141b] px-2 py-1.5"
                   >
                     <option value="">Choose section…</option>
                     {doc.sections.map((s) => (
@@ -532,12 +532,12 @@ export function PropertiesPanel({
                   </select>
                 </label>
 
-                <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
-                  <div className="flex items-center gap-1.5 font-semibold text-violet-900">
+                <div className="space-y-2 rounded-lg border border-violet-400/35 bg-violet-50/50 p-3">
+                  <div className="flex items-center gap-1.5 font-semibold text-violet-200">
                     <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Create Approved Combination
                   </div>
-                  <div className="text-[10px] text-violet-800">
+                  <div className="text-[10px] text-violet-300">
                     Members: {selectedTables.map((t) => t.label).join(" + ")}
                   </div>
                   <input
@@ -545,7 +545,7 @@ export function PropertiesPanel({
                     value={comboLabel}
                     onChange={(e) => setComboLabel(e.target.value.toUpperCase())}
                     placeholder={selectedTables.map((t) => t.label).join("+")}
-                    className="w-full rounded-md border border-tp-border bg-white px-2 py-1.5"
+                    className="w-full rounded-md border border-tp-border bg-[#0f141b] px-2 py-1.5"
                   />
                   <label className="flex items-center justify-between gap-2">
                     <span>Effective seats</span>
@@ -556,7 +556,7 @@ export function PropertiesPanel({
                       max={40}
                       value={comboSeats}
                       onChange={(e) => setComboSeats(Math.max(2, Number(e.target.value) || 2))}
-                      className="w-16 rounded-md border border-tp-border bg-white px-2 py-1"
+                      className="w-16 rounded-md border border-tp-border bg-[#0f141b] px-2 py-1"
                     />
                   </label>
                   <p className="text-[10px] text-tp-muted">

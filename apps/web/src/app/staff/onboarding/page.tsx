@@ -159,14 +159,14 @@ export default function OnboardingPage() {
       {outletCode && (
         <div
           data-testid="onboarding-outlet-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-950"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-400/35 bg-violet-500/12 px-3.5 py-2.5 text-xs text-violet-100"
         >
           <div className="space-y-0.5">
             <p className="font-semibold">
               Restaurant Outlet Code:{" "}
               <code
                 data-testid="onboarding-outlet-code"
-                className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-indigo-900"
+                className="rounded bg-[#0f141b] px-1.5 py-0.5 font-mono font-bold text-violet-200"
               >
                 {outletCode}
               </code>
@@ -181,7 +181,7 @@ export default function OnboardingPage() {
           <button
             type="button"
             onClick={() => void copySignInLink()}
-            className="inline-flex items-center gap-1 rounded-md border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-900"
+            className="inline-flex items-center gap-1 rounded-md border border-violet-400/45 bg-[#0f141b] px-2.5 py-1 text-[11px] font-semibold text-violet-200"
           >
             {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
             {copied ? "Copied" : "Copy link"}
@@ -190,13 +190,13 @@ export default function OnboardingPage() {
       )}
 
       {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+        <div role="alert" className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-sm text-rose-200">
           {error}
         </div>
       )}
 
       {activated && outletId ? (
-        <div className="space-y-3 rounded-panel border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950">
+        <div className="space-y-3 rounded-panel border border-emerald-400/35 bg-emerald-500/12 p-5 text-sm text-emerald-100">
           <p className="font-bold">Outlet activated in SHADOW mode</p>
           <p className="text-xs">
             Save your outlet code <strong>{outletCode}</strong> for staff sign-in. You can open your
@@ -205,13 +205,13 @@ export default function OnboardingPage() {
           <div className="flex flex-wrap gap-2">
             <Link
               href={`/staff/${outletId}/floor`}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#a3ff52] px-4 text-sm font-semibold text-[#090c10] font-semibold hover:bg-[#b6ff75]"
             >
               Open Workspace
             </Link>
             <Link
               href={signInHref}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-tp-border bg-white px-4 text-sm font-semibold text-tp-ink hover:bg-tp-subtle"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-tp-border bg-[#0f141b] px-4 text-sm font-semibold text-tp-ink hover:bg-[#1a2330]"
             >
               Staff Sign-In
             </Link>
@@ -221,7 +221,7 @@ export default function OnboardingPage() {
         <>
           {step === 1 && (
             <form
-              className="space-y-3 rounded-panel border border-tp-border bg-white p-4"
+              className="space-y-3 rounded-panel border border-tp-border bg-[#0f141b] p-4"
               onSubmit={(e) => {
                 e.preventDefault();
                 void start();
@@ -264,7 +264,7 @@ export default function OnboardingPage() {
             </form>
           )}
           {step === 2 && (
-            <div className="space-y-3 rounded-panel border border-tp-border bg-white p-4">
+            <div className="space-y-3 rounded-panel border border-tp-border bg-[#0f141b] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-tp-ink">
                   Weekly service calendar ({form.timezone})
@@ -272,7 +272,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   onClick={copyMondayToOpenDays}
-                  className="rounded-md border border-tp-border bg-tp-subtle px-2.5 py-1 text-xs font-medium text-tp-ink hover:bg-white"
+                  className="rounded-md border border-tp-border bg-tp-subtle px-2.5 py-1 text-xs font-medium text-tp-ink hover:bg-[#1a2330]"
                 >
                   Copy Monday to all open days
                 </button>
@@ -316,7 +316,7 @@ export default function OnboardingPage() {
                               )
                             )
                           }
-                          className="rounded border border-tp-border px-2 py-0.5 text-[11px] font-medium text-brand-700"
+                          className="rounded border border-tp-border px-2 py-0.5 text-[11px] font-medium text-[#a3ff52]"
                         >
                           + Add shift
                         </button>
@@ -402,7 +402,7 @@ export default function OnboardingPage() {
                                     )
                                   )
                                 }
-                                className="text-[11px] font-medium text-red-700"
+                                className="text-[11px] font-medium text-rose-300"
                               >
                                 Remove
                               </button>
@@ -412,7 +412,7 @@ export default function OnboardingPage() {
                       </div>
                     )}
                     {shiftNameIssue(d) && (
-                      <p role="alert" data-testid={`shift-name-error-${d.weekday}`} className="pl-2 text-[11px] font-medium text-red-700">
+                      <p role="alert" data-testid={`shift-name-error-${d.weekday}`} className="pl-2 text-[11px] font-medium text-rose-300">
                         {shiftNameIssue(d)}
                       </p>
                     )}
@@ -439,7 +439,7 @@ export default function OnboardingPage() {
             </div>
           )}
           {step === 3 && (
-            <div className="space-y-3 rounded-panel border border-tp-border bg-white p-4">
+            <div className="space-y-3 rounded-panel border border-tp-border bg-[#0f141b] p-4">
               <p className="text-sm text-tp-ink">
                 Create the first published floor. You can refine geometry later in the floor editor.
               </p>
@@ -478,7 +478,7 @@ export default function OnboardingPage() {
             </div>
           )}
           {step === 4 && (
-            <div className="space-y-3 rounded-panel border border-tp-border bg-white p-4">
+            <div className="space-y-3 rounded-panel border border-tp-border bg-[#0f141b] p-4">
               <ActionButton
                 variant="primary"
                 loading={busy}
@@ -496,7 +496,7 @@ export default function OnboardingPage() {
             </div>
           )}
           {step === 5 && (
-            <div className="space-y-3 rounded-panel border border-tp-border bg-white p-4">
+            <div className="space-y-3 rounded-panel border border-tp-border bg-[#0f141b] p-4">
               <p className="text-sm text-tp-ink">Invite hosts, captains, servers and cleaners from Staff after sign-in.</p>
               <ActionButton variant="primary" loading={busy} onClick={() => void saveStep(6, { staff_pending: true })}>
                 Review setup
@@ -504,11 +504,11 @@ export default function OnboardingPage() {
             </div>
           )}
           {step === 6 && (
-            <div className="space-y-3 rounded-panel border border-tp-border bg-white p-4">
+            <div className="space-y-3 rounded-panel border border-tp-border bg-[#0f141b] p-4">
               <p className="text-sm text-tp-ink">
                 Activation checks hours, policy, staff and a published table. Incomplete outlets cannot take live reservations.
               </p>
-              <ul data-testid="onboarding-hours-summary" className="space-y-0.5 rounded-lg border border-tp-border bg-tp-subtle/40 p-3 text-xs text-tp-ink">
+              <ul data-testid="onboarding-hours-summary" className="space-y-0.5 rounded-lg border border-tp-border bg-[#141b24]/60 p-3 text-xs text-tp-ink">
                 {schedule.map((d) => (
                   <li key={d.weekday}>
                     <span className="inline-block w-10 font-semibold">{d.day}</span>

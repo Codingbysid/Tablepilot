@@ -3,15 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
-  AlertTriangle,
   CalendarPlus,
   ClipboardCheck,
-  Clock,
-  LayoutGrid,
   Plus,
   Search,
   UserPlus,
-  Users,
 } from "lucide-react";
 import { API_BASE, ApiError, apiFetch, formatIstTime, newIdempotencyKey } from "@/lib/api";
 import {
@@ -35,7 +31,7 @@ import {
   AddWalkInSheet,
   NewReservationSheet,
 } from "@/components/workspace/QuickEntryModals";
-import { MetricCard } from "@/components/ui/MetricCard";
+import { KpiStatCard } from "@/components/workspace/ui/OpsPrimitives";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
@@ -449,90 +445,101 @@ export default function HostFloorPage() {
         <LoadingState label="Loading live floor…" />
       ) : (
         <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
-          {/* Operational Summary Strip & Primary Actions */}
-          <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center">
-            <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-              <MetricCard
-                label="Occupied"
-                value={metrics ? `${metrics.occupiedTables} / ${metrics.totalTables}` : "—"}
-                icon={<LayoutGrid className="h-3.5 w-3.5" />}
-                tone="info"
+          {/* Operational 5-Card KPI Strip & Primary Actions */}
+          <div className="flex flex-col gap-2.5 xl:flex-row xl:items-stretch">
+            <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+              <KpiStatCard
+                label="Occupied tables"
+                value={metrics ? metrics.occupiedTables : "—"}
+                denominator={metrics ? metrics.totalTables : undefined}
+                sublabel={
+                  metrics
+                    ? `${metrics.cleaningTables} cleaning`
+                    : "Loading…"
+                }
+                accent="occupied"
               />
-              <MetricCard
-                label="Seated Covers"
-                value={metrics ? `${metrics.seatedCovers} / ${metrics.totalSeats}` : "—"}
-                icon={<Users className="h-3.5 w-3.5" />}
+              <KpiStatCard
+                label="Seated covers"
+                value={metrics ? metrics.seatedCovers : "—"}
+                denominator={metrics ? metrics.totalSeats : undefined}
+                sublabel={
+                  metrics && metrics.totalSeats > 0
+                    ? `${Math.round((metrics.seatedCovers / metrics.totalSeats) * 100)}% seats`
+                    : "Capacity"
+                }
+                accent="ready"
               />
-              <MetricCard
-                label="Waiting"
-                value={metrics ? String(metrics.waitingParties) : "—"}
-                icon={<Clock className="h-3.5 w-3.5" />}
-                tone={metrics && metrics.waitingParties > 0 ? "warning" : "neutral"}
+              <KpiStatCard
+                label="Walk-in queue"
+                value={metrics ? metrics.waitingParties : "—"}
+                sublabel={metrics ? `Wait: ${metrics.estWait}` : "No selection"}
+                accent={metrics && metrics.waitingParties > 0 ? "cleaning" : "neutral"}
               />
-              <MetricCard
-                label="Arrivals (30m)"
-                value={metrics ? String(metrics.upcoming30) : "—"}
-                tone="neutral"
+              <KpiStatCard
+                label="Next 30 min"
+                value={metrics ? metrics.upcoming30 : "—"}
+                sublabel={
+                  metrics
+                    ? `${metrics.delayedReservations} delayed`
+                    : "Upcoming arrivals"
+                }
+                accent={metrics && metrics.delayedReservations > 0 ? "protected" : "neutral"}
               />
-              <MetricCard
-                label="Attention"
-                value={metrics ? String(metrics.needsAttention) : "—"}
-                icon={<AlertTriangle className="h-3.5 w-3.5" />}
-                tone={metrics && metrics.needsAttention > 0 ? "danger" : "neutral"}
-              />
-              <MetricCard
-                label="Delayed"
-                value={metrics ? String(metrics.delayedReservations) : "—"}
-                tone={metrics && metrics.delayedReservations > 0 ? "warning" : "neutral"}
-              />
-              <MetricCard
-                label="Cleaning"
-                value={metrics ? String(metrics.cleaningTables) : "—"}
-                tone="neutral"
-              />
-              <MetricCard
-                label="Selected wait"
-                value={metrics ? metrics.estWait : "—"}
-                tone="brand"
+              <KpiStatCard
+                label="Needs attention"
+                value={metrics ? metrics.needsAttention : "—"}
+                sublabel={
+                  metrics
+                    ? metrics.needsAttention > 0
+                      ? "Active overruns / alerts"
+                      : "All clear"
+                    : "Checking…"
+                }
+                accent={metrics && metrics.needsAttention > 0 ? "danger" : "ready"}
               />
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <ActionButton
-                variant="primary"
-                size="md"
-                disabled={writesDisabled}
-                icon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => setWalkInOpen(true)}
-              >
-                Add Walk-in
-              </ActionButton>
-              <ActionButton
-                variant="secondary"
-                size="md"
-                disabled={writesDisabled}
-                icon={<CalendarPlus className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => setNewResOpen(true)}
-              >
-                New Reservation
-              </ActionButton>
-              <ActionButton
-                variant="secondary"
-                size="md"
-                icon={<ClipboardCheck className="h-4 w-4" aria-hidden="true" />}
-                disabled={!snapshot || authRequired}
-                onClick={() => setEosOpen(true)}
-              >
-                End of Service
-              </ActionButton>
-              <ActionButton
-                variant="secondary"
-                size="md"
-                icon={<Search className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => setSearchOpen(true)}
-              >
-                Search
-              </ActionButton>
+            <div className="flex shrink-0 flex-wrap items-center gap-2 xl:flex-col xl:items-stretch xl:justify-center">
+              <div className="flex flex-wrap gap-2">
+                <ActionButton
+                  variant="primary"
+                  size="md"
+                  disabled={writesDisabled}
+                  icon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => setWalkInOpen(true)}
+                >
+                  Add Walk-in
+                </ActionButton>
+                <ActionButton
+                  variant="secondary"
+                  size="md"
+                  disabled={writesDisabled}
+                  icon={<CalendarPlus className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => setNewResOpen(true)}
+                >
+                  New Reservation
+                </ActionButton>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <ActionButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+                  disabled={!snapshot || authRequired}
+                  onClick={() => setEosOpen(true)}
+                >
+                  End of Service
+                </ActionButton>
+                <ActionButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => setSearchOpen(true)}
+                >
+                  Search
+                </ActionButton>
+              </div>
             </div>
           </div>
 
@@ -555,7 +562,7 @@ export default function HostFloorPage() {
           {actionMsg && (
             <div
               role="status"
-              className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-medium text-brand-900"
+              className="rounded-lg border border-[#a3ff52]/35 bg-[#a3ff52]/10 px-3 py-2 text-xs font-medium text-[#a3ff52]"
             >
               {actionMsg}
             </div>
@@ -571,7 +578,7 @@ export default function HostFloorPage() {
             role="tablist"
             aria-label="Host workspace"
             data-testid="host-mobile-tabs"
-            className="grid grid-cols-3 gap-1 rounded-panel border border-tp-border bg-white p-1 md:hidden"
+            className="grid grid-cols-3 gap-1 rounded-panel border border-white/10 bg-[#0f141b] p-1 md:hidden"
           >
             {(
               [
@@ -593,8 +600,8 @@ export default function HostFloorPage() {
                 }}
                 className={`min-h-[44px] rounded-lg px-2 text-sm font-semibold ${
                   mobileHostTab === key
-                    ? "bg-tp-sidebar text-white"
-                    : "text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+                    ? "bg-[#a3ff52]/15 text-[#a3ff52]"
+                    : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
                 }`}
               >
                 {label}
@@ -609,14 +616,14 @@ export default function HostFloorPage() {
             {/* Left Panel: Arrivals, Waiting, Issues */}
             <aside
               aria-label="Arrivals, waitlist, and issues"
-              className={`flex max-h-[calc(100vh-280px)] flex-col rounded-panel border border-tp-border bg-white shadow-subtle md:max-h-[420px] lg:max-h-[calc(100vh-220px)] ${
+              className={`flex max-h-[calc(100vh-280px)] flex-col rounded-panel border border-white/10 bg-[#0f141b] shadow-subtle md:max-h-[420px] lg:max-h-[calc(100vh-220px)] ${
                 isMobileHost && mobileHostTab === "floor" ? "hidden" : "flex"
               }`}
             >
               <div
                 role="tablist"
                 aria-label="Guest lists"
-                className={`grid grid-cols-3 border-b border-tp-border p-1 ${
+                className={`grid grid-cols-3 border-b border-white/10 p-1 ${
                   mobileHostTab === "alerts" ? "hidden md:grid" : "grid"
                 }`}
               >
@@ -635,8 +642,8 @@ export default function HostFloorPage() {
                     onClick={() => setLeftTab(key)}
                     className={`min-h-[34px] rounded-lg px-2 text-xs font-semibold transition ${
                       leftTab === key
-                        ? "bg-tp-sidebar text-white"
-                        : "text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+                        ? "bg-[#a3ff52]/15 text-[#a3ff52]"
+                        : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
                     }`}
                   >
                     {label} ({snapshot ? count : "—"})
@@ -645,10 +652,10 @@ export default function HostFloorPage() {
               </div>
 
                 {leftTab !== "issues" && mobileHostTab !== "alerts" && (
-                <div className="border-b border-tp-border p-2">
+                <div className="border-b border-white/10 p-2">
                   <div className="relative">
                     <Search
-                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-tp-muted"
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
                       aria-hidden="true"
                     />
                     <input
@@ -657,7 +664,7 @@ export default function HostFloorPage() {
                       onChange={(e) => setRailQuery(e.target.value)}
                       placeholder="Filter name or ref…"
                       aria-label="Filter guest list"
-                      className="min-h-[34px] w-full rounded-lg border border-tp-border bg-tp-subtle/50 pl-8 pr-2.5 text-xs text-tp-ink"
+                      className="min-h-[34px] w-full rounded-lg border border-white/10 bg-[#090c10] pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500"
                     />
                   </div>
                 </div>
@@ -715,7 +722,7 @@ export default function HostFloorPage() {
                   <div className="space-y-2">
                     {commandCentre && commandCentre.recommendations.length > 0 && (
                       <div className="space-y-2" data-testid="reassignment-proposals-list">
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-indigo-800">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-violet-300">
                           Reassignment Proposals ({commandCentre.recommendations.length})
                         </p>
                         {commandCentre.recommendations.map((rec) => {
@@ -727,17 +734,17 @@ export default function HostFloorPage() {
                             <div
                               key={rec.id}
                               data-testid={`reassignment-card-${rec.id}`}
-                              className="rounded-card border border-indigo-200 bg-indigo-50 p-2.5 text-xs text-indigo-950"
+                              className="rounded-card border border-violet-400/35 bg-violet-500/10 p-2.5 text-xs text-slate-100"
                             >
                               <div className="flex items-center justify-between gap-1">
-                                <span className="font-bold">
-                                  {rec.risk_level} · -{rec.estimated_delay_reduction_minutes}m
+                                <span className="font-bold text-violet-200">
+                                  {rec.risk_level} · <span className="text-[#a3ff52]">-{rec.estimated_delay_reduction_minutes}m</span>
                                 </span>
-                                <span className="rounded bg-white px-1.5 py-0.5 text-[9px] font-semibold text-indigo-800">
+                                <span className="rounded border border-white/10 bg-[#090c10] px-1.5 py-0.5 text-[9px] font-semibold text-slate-300">
                                   {rec.evidence_mode === "EMPIRICAL_SURVIVAL" ? "Empirical" : "Rules"}
                                 </span>
                               </div>
-                              <p className="mt-1">{rec.explanation}</p>
+                              <p className="mt-1 text-slate-300">{rec.explanation}</p>
                               <div className="mt-2 flex flex-wrap gap-1.5">
                                 <ActionButton
                                   size="sm"
@@ -796,17 +803,22 @@ export default function HostFloorPage() {
                             data-testid={`smart-alert-${sa.state.toLowerCase()}`}
                             className={`rounded-card border p-2.5 text-xs ${
                               sa.severity === "critical"
-                                ? "border-red-200 bg-red-50 text-red-900"
-                                : "border-amber-200 bg-amber-50 text-amber-950"
+                                ? "border-rose-400/35 bg-rose-500/12 text-rose-100"
+                                : "border-amber-400/35 bg-amber-500/12 text-amber-100"
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <p className="font-semibold">{sa.title}</p>
-                              <span className="shrink-0 rounded bg-white/80 px-1.5 py-0.5 text-[9px] font-bold">
+                              <span className="shrink-0 rounded border border-white/15 bg-[#090c10]/70 px-1.5 py-0.5 text-[9px] font-bold">
                                 {sa.state === "OPEN" ? "ACTIVE" : `${sa.state} · ACTIVE`}
                               </span>
                             </div>
-                            <p className="mt-0.5">{sa.message}</p>
+                            <p className="mt-0.5 text-slate-300">{sa.message}</p>
+                            {sa.state !== "OPEN" && (
+                              <p className="mt-1 text-[10px] font-medium text-amber-300">
+                                Issue active — not resolved
+                              </p>
+                            )}
                             <div className="mt-2 flex gap-1.5">
                               {sa.state !== "ACKNOWLEDGED" && (
                                 <button
@@ -818,7 +830,7 @@ export default function HostFloorPage() {
                                     });
                                     await loadFloor();
                                   }}
-                                  className="rounded border border-current/25 bg-white/80 px-2 py-0.5 text-[10px] font-semibold"
+                                  className="rounded border border-white/20 bg-[#090c10]/70 px-2 py-0.5 text-[10px] font-semibold text-slate-100 hover:bg-white/10"
                                 >
                                   Acknowledge
                                 </button>
@@ -833,7 +845,7 @@ export default function HostFloorPage() {
                                     });
                                     await loadFloor();
                                   }}
-                                  className="rounded border border-current/25 bg-white/80 px-2 py-0.5 text-[10px] font-semibold"
+                                  className="rounded border border-white/20 bg-[#090c10]/70 px-2 py-0.5 text-[10px] font-semibold text-slate-100 hover:bg-white/10"
                                 >
                                   Snooze 10m
                                 </button>
@@ -857,14 +869,14 @@ export default function HostFloorPage() {
                           key={idx}
                           className={`rounded-card border p-2.5 text-xs ${
                             a.severity === "high"
-                              ? "border-red-200 bg-red-50 text-red-900"
-                              : "border-amber-200 bg-amber-50 text-amber-950"
+                              ? "border-rose-400/35 bg-rose-500/12 text-rose-100"
+                              : "border-amber-400/35 bg-amber-500/12 text-amber-100"
                           }`}
                         >
                           <p className="font-semibold">{a.title || a.table_label || "Alert"}</p>
-                          <p className="mt-0.5">{a.message}</p>
+                          <p className="mt-0.5 text-slate-300">{a.message}</p>
                           {a.recommended_action && (
-                            <p className="mt-1 font-medium">Next: {a.recommended_action}</p>
+                            <p className="mt-1 font-medium text-[#a3ff52]">Next: {a.recommended_action}</p>
                           )}
                         </div>
                       ))
@@ -898,7 +910,7 @@ export default function HostFloorPage() {
             {/* Right Panel: Contextual Actions (Desktop XL+) */}
             <aside
               aria-label="Contextual actions"
-              className="hidden flex-col rounded-panel border border-tp-border bg-white p-4 shadow-subtle xl:flex"
+              className="hidden flex-col rounded-panel border border-white/10 bg-[#0f141b] p-4 shadow-subtle xl:flex"
             >
               <ContextPanel
                 selectedTable={selectedTable}
@@ -1035,29 +1047,29 @@ export default function HostFloorPage() {
         }}
       >
         {priorityOverride && (
-          <div className="space-y-3 text-xs text-tp-ink">
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
-              <p className="font-semibold text-amber-950">
+          <div className="space-y-3 text-xs text-slate-200">
+            <div className="rounded-lg border border-amber-400/35 bg-amber-500/12 p-3">
+              <p className="font-semibold text-amber-200">
                 Displaced earlier waiting {priorityOverride.displacedParties.length === 1 ? "party" : "parties"}
               </p>
-              <ul className="mt-1.5 space-y-1 text-amber-950">
+              <ul className="mt-1.5 space-y-1 text-amber-100">
                 {priorityOverride.displacedParties.map((p) => (
                   <li key={p.queue_entry_id} className="flex flex-wrap items-center justify-between gap-1">
                     <span>
                       <strong>{p.guest_display_name}</strong> ({p.party_size}p · {p.reference_code})
                     </span>
-                    <span className="tabular-nums text-[11px] opacity-80">
+                    <span className="tp-mono-num text-[11px] opacity-80">
                       Joined {formatIstTime(p.joined_at)}
                     </span>
                   </li>
                 ))}
               </ul>
             </div>
-            <p className="rounded-lg border border-tp-border bg-tp-subtle/60 p-2.5 text-[11px] text-tp-muted">
+            <p className="rounded-lg border border-white/10 bg-[#141b24] p-2.5 text-[11px] text-slate-300">
               Queue priority overrides are audited and cannot bypass occupied tables, cleaning,
               closures, verified accessibility requirements, or protected reservations.
             </p>
-            <label htmlFor="priority-override-reason" className="block font-semibold text-tp-ink">
+            <label htmlFor="priority-override-reason" className="block font-semibold text-slate-100">
               Override reason (required)
               <input
                 id="priority-override-reason"
@@ -1067,7 +1079,7 @@ export default function HostFloorPage() {
                 value={overrideReason}
                 onChange={(e) => setOverrideReason(e.target.value)}
                 placeholder="e.g. Earlier party stepped away briefly"
-                className="mt-1 min-h-[40px] w-full rounded-lg border border-tp-border px-3 text-sm font-normal"
+                className="mt-1 min-h-[40px] w-full rounded-lg border border-white/15 bg-[#090c10] px-3 text-sm font-normal text-slate-100 placeholder:text-slate-500"
               />
             </label>
           </div>

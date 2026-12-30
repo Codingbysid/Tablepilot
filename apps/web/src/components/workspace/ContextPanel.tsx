@@ -87,7 +87,7 @@ export function ContextPanel({
         <div className="flex h-full flex-col gap-4" data-testid="context-panel-booking">
           <div className="flex items-start justify-between gap-2 border-b border-tp-border pb-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-700">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-300">
                 Reservation
               </p>
               <h2 className="text-base font-bold text-tp-ink">{b.guest_display_name}</h2>
@@ -99,7 +99,7 @@ export function ContextPanel({
               type="button"
               onClick={onClearSelection}
               aria-label="Clear selection"
-              className="rounded-lg p-1.5 text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+              className="rounded-lg p-1.5 text-tp-muted hover:bg-[#1a2330] hover:text-white"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -117,7 +117,7 @@ export function ContextPanel({
           </div>
 
           {b.assigned_table_labels && b.assigned_table_labels.length > 0 && (
-            <div className="rounded-lg border border-violet-200 bg-violet-50 p-2.5 text-xs text-violet-900">
+            <div className="rounded-lg border border-violet-400/35 bg-violet-500/12 p-2.5 text-xs text-violet-200">
               Protected table: <strong>{b.assigned_table_labels.join(" + ")}</strong>
             </div>
           )}
@@ -131,7 +131,7 @@ export function ContextPanel({
                 {b.required_features.map((f) => (
                   <span
                     key={f}
-                    className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-800"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#a3ff52]/30 bg-[#a3ff52]/10 px-2.5 py-0.5 text-xs font-semibold text-[#a3ff52]"
                   >
                     {f === "step_free" && <Accessibility className="h-3 w-3" aria-hidden="true" />}
                     {formatFeatureLabel(f)}
@@ -142,14 +142,14 @@ export function ContextPanel({
           )}
 
           {b.service_notes && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950">
+            <div className="rounded-lg border border-amber-400/35 bg-amber-500/12 p-2.5 text-xs text-amber-100">
               <p className="font-semibold">Guest note</p>
               <p className="mt-0.5">{b.service_notes}</p>
             </div>
           )}
 
           {recommendation && (
-            <div className="rounded-lg border border-tp-border bg-tp-subtle/60 p-3 text-xs">
+            <div className="rounded-lg border border-tp-border bg-[#141b24]/80 p-3 text-xs">
               <p className="font-semibold text-tp-ink">Table guidance</p>
               <p className="mt-1 text-tp-muted">{recommendation.plain_summary || recommendation.explanation}</p>
             </div>
@@ -240,7 +240,7 @@ export function ContextPanel({
       <div className="flex h-full flex-col gap-4" data-testid="context-panel-queue">
         <div className="flex items-start justify-between gap-2 border-b border-tp-border pb-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">
               Waitlist Party
             </p>
             <h2 className="text-base font-bold text-tp-ink">{q.guest_display_name}</h2>
@@ -252,7 +252,7 @@ export function ContextPanel({
             type="button"
             onClick={onClearSelection}
             aria-label="Clear selection"
-            className="rounded-lg p-1.5 text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+            className="rounded-lg p-1.5 text-tp-muted hover:bg-[#1a2330] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -290,7 +290,7 @@ export function ContextPanel({
         </div>
 
         {summary && (
-          <div className="rounded-lg border border-tp-border bg-tp-subtle/60 p-3 text-xs text-tp-ink">
+          <div className="rounded-lg border border-tp-border bg-[#141b24]/80 p-3 text-xs text-tp-ink">
             {summary}
           </div>
         )}
@@ -300,7 +300,7 @@ export function ContextPanel({
             {(q.required_features || []).map((f) => (
               <span
                 key={f}
-                className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-800"
+                className="inline-flex items-center gap-1 rounded-full border border-[#a3ff52]/30 bg-[#a3ff52]/10 px-2.5 py-0.5 text-xs font-semibold text-[#a3ff52]"
               >
                 {f === "step_free" && <Accessibility className="h-3 w-3" aria-hidden="true" />}
                 {formatFeatureLabel(f)}
@@ -323,8 +323,8 @@ export function ContextPanel({
                     onClick={() => onSelectTable(match.id)}
                     className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                       selectedTable?.id === match.id
-                        ? "border-brand-700 bg-brand-700 text-white"
-                        : "border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100"
+                        ? "border-[#a3ff52]/70 bg-[#a3ff52] text-[#090c10] font-semibold"
+                        : "border-[#a3ff52]/30 bg-[#a3ff52]/10 text-[#a3ff52] hover:bg-[#a3ff52]/20"
                     }`}
                   >
                     {match.label} ({match.seats})
@@ -340,7 +340,7 @@ export function ContextPanel({
             <div
               role="alert"
               data-testid="priority-blocked-alert"
-              className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+              className="rounded-lg border border-amber-400/45 bg-amber-500/12 p-3 text-xs text-amber-100"
             >
               <p className="font-semibold">Earlier waiting party has priority</p>
               <ul className="mt-1 list-disc pl-4 space-y-0.5">
@@ -368,7 +368,7 @@ export function ContextPanel({
             </ActionButton>
           )}
           {q.state === "WAITING" && selectedTable && !target && recommendation && (
-            <p role="status" className="text-sm text-amber-900">
+            <p role="status" className="text-sm text-amber-200">
               {selectedTable.label} is unavailable for this party. Select a compatible table.
             </p>
           )}
@@ -422,7 +422,7 @@ export function ContextPanel({
             <ActionButton
               variant="secondary"
               size="sm"
-              className="w-full text-red-700 hover:bg-red-50"
+              className="w-full text-rose-300 hover:bg-rose-500/20"
               disabled={writesDisabled}
               loading={busy}
               onClick={() => void onRunAction("queue_close_left", { queue_entry_id: q.id })}
@@ -478,14 +478,14 @@ export function ContextPanel({
             type="button"
             onClick={onClearSelection}
             aria-label="Clear selection"
-            className="rounded-lg p-1.5 text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+            className="rounded-lg p-1.5 text-tp-muted hover:bg-[#1a2330] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         {selectedTable.next_commitment && (
-          <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-xs text-violet-900">
+          <div className="rounded-lg border border-violet-400/35 bg-violet-500/12 p-3 text-xs text-violet-200">
             <div className="flex items-center gap-1.5 font-semibold">
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{selectedTable.upcoming_protect_label || "Protected reservation"}</span>
@@ -501,7 +501,7 @@ export function ContextPanel({
         )}
 
         {selectedTable.closure_reason && (
-          <div className="rounded-lg border border-slate-300 bg-slate-100 p-3 text-xs text-slate-800">
+          <div className="rounded-lg border border-white/15 bg-[#1a2330] p-3 text-xs text-slate-200">
             <p className="font-semibold">Temporarily closed</p>
             <p className="mt-0.5">{selectedTable.closure_reason}</p>
           </div>
@@ -529,8 +529,8 @@ export function ContextPanel({
               <div
                 className={`rounded-lg border p-3 text-xs ${
                   s.notes_acknowledged
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                    : "border-amber-300 bg-amber-50 text-amber-950"
+                    ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-200"
+                    : "border-amber-400/45 bg-amber-500/12 text-amber-100"
                 }`}
               >
                 <p className="font-semibold">
@@ -572,8 +572,8 @@ export function ContextPanel({
                       }
                       className={`min-h-[34px] rounded-lg border px-2.5 text-xs font-medium transition ${
                         s.meal_stage === stage
-                          ? "border-brand-700 bg-brand-700 text-white"
-                          : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                          ? "border-[#a3ff52]/70 bg-[#a3ff52] text-[#090c10] font-semibold"
+                          : "border-tp-border bg-[#0f141b] text-tp-ink hover:bg-[#1a2330]"
                       } disabled:opacity-60`}
                     >
                       {formatStageLabel(stage)}
@@ -593,7 +593,7 @@ export function ContextPanel({
                     id="move-dest"
                     value={moveDestId}
                     onChange={(e) => setMoveDestId(e.target.value)}
-                    className="min-h-[36px] flex-1 rounded-lg border border-tp-border bg-white px-2 text-xs"
+                    className="min-h-[36px] flex-1 rounded-lg border border-tp-border bg-[#0f141b] px-2 text-xs"
                   >
                     <option value="">Choose destination…</option>
                     {tables
@@ -656,7 +656,7 @@ export function ContextPanel({
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-tp-border bg-tp-subtle/50 p-3 text-xs text-tp-muted">
+          <div className="rounded-lg border border-tp-border bg-[#141b24]/70 p-3 text-xs text-tp-muted">
             {selectedTable.status_label}
           </div>
         )}
@@ -686,7 +686,7 @@ export function ContextPanel({
             <ActionButton
               variant="secondary"
               size="sm"
-              className="w-full text-red-700 hover:bg-red-50"
+              className="w-full text-rose-300 hover:bg-rose-500/20"
               disabled={writesDisabled}
               onClick={() => setConfirmCloseOpen(true)}
             >
@@ -754,8 +754,8 @@ export function ContextPanel({
                 key={idx}
                 className={`rounded-lg border p-2.5 text-xs ${
                   a.severity === "high"
-                    ? "border-red-200 bg-red-50/80 text-red-900"
-                    : "border-amber-200 bg-amber-50/80 text-amber-950"
+                    ? "border-rose-400/35 bg-red-50/80 text-rose-200"
+                    : "border-amber-400/35 bg-amber-50/80 text-amber-100"
                 }`}
               >
                 <div className="flex items-start gap-1.5">
@@ -772,8 +772,8 @@ export function ContextPanel({
       )}
 
       {recommendation && recommendation.has_active_target && (
-        <section className="rounded-card border border-brand-200 bg-brand-50/70 p-3 text-xs">
-          <div className="flex items-center gap-1.5 font-semibold text-brand-900">
+        <section className="rounded-card border border-[#a3ff52]/30 bg-brand-50/70 p-3 text-xs">
+          <div className="flex items-center gap-1.5 font-semibold text-[#a3ff52]">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Next seating guidance</span>
           </div>
@@ -793,7 +793,7 @@ export function ContextPanel({
           Tables nearing reset
         </p>
         {nearingReset.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 p-3 text-xs text-tp-muted">
+          <div className="flex items-center gap-2 rounded-lg border border-tp-border bg-[#141b24]/70 p-3 text-xs text-tp-muted">
             <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
             <span>No tables currently cleaning or finishing.</span>
           </div>
@@ -804,7 +804,7 @@ export function ContextPanel({
                 <button
                   type="button"
                   onClick={() => onSelectTable(t.id)}
-                  className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-white px-3 py-2 text-left text-xs hover:border-brand-300 hover:bg-tp-subtle/50"
+                  className="flex w-full items-center justify-between rounded-lg border border-tp-border bg-[#0f141b] px-3 py-2 text-left text-xs hover:border-[#a3ff52]/45 hover:bg-tp-subtle/50"
                 >
                   <span className="font-semibold text-tp-ink">
                     {t.label}{" "}

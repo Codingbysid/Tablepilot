@@ -3,34 +3,130 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light;
-  --tp-bg: #f7f8fa;
-  --tp-surface: #ffffff;
-  --tp-subtle: #f1f5f9;
-  --tp-ink: #101828;
-  --tp-muted: #475467;
-  --tp-border: #e2e8f0;
-  --tp-brand: #0f766e;
-  --tp-brand-hover: #115e59;
-  --tp-sidebar: #101828;
-  --tp-success: #15803d;
-  --tp-warning: #b45309;
-  --tp-danger: #b91c1c;
-  --tp-info: #1d4ed8;
-  --tp-reserved: #7c3aed;
+  color-scheme: dark;
+
+  /* Core Obsidian Surfaces (Figma) */
+  --tp-bg: #090c10;
+  --tp-surface: #0f141b;
+  --tp-surface-elevated: #141b24;
+  --tp-surface-hover: #1a2330;
+  --tp-subtle: #141b24;
+  --tp-border: rgba(255, 255, 255, 0.08);
+  --tp-border-strong: rgba(255, 255, 255, 0.14);
+
+  /* Typography */
+  --tp-text-primary: #f1f5f9;
+  --tp-text-secondary: #94a3b8;
+  --tp-text-muted: #64748b;
+  --tp-ink: #f1f5f9;
+  --tp-muted: #94a3b8;
+
+  /* Signature Electric-Lime Brand Accent (Figma) */
+  --tp-lime: #a3ff52;
+  --tp-lime-hover: #b6ff75;
+  --tp-lime-ink: #090c10;
+  --tp-lime-tint: rgba(163, 255, 82, 0.11);
+  --tp-lime-border: rgba(163, 255, 82, 0.32);
+  --tp-brand: #a3ff52;
+  --tp-brand-hover: #b6ff75;
+  --tp-sidebar: #0f141b;
+
+  /* Semantic Operational States (v0 + Figma harmonized) */
+  --tp-ready: #34d399;
+  --tp-ready-bg: rgba(16, 185, 129, 0.12);
+  --tp-ready-border: rgba(52, 211, 153, 0.32);
+  --tp-success: #34d399;
+
+  --tp-occupied: #38bdf8;
+  --tp-occupied-bg: rgba(14, 165, 233, 0.12);
+  --tp-occupied-border: rgba(56, 189, 248, 0.32);
+  --tp-info: #38bdf8;
+
+  --tp-protected: #a78bfa;
+  --tp-protected-bg: rgba(139, 92, 246, 0.13);
+  --tp-protected-border: rgba(167, 139, 250, 0.34);
+  --tp-reserved: #a78bfa;
+
+  --tp-cleaning: #fbbf24;
+  --tp-cleaning-bg: rgba(245, 158, 11, 0.12);
+  --tp-cleaning-border: rgba(251, 191, 36, 0.34);
+  --tp-warning: #fbbf24;
+
+  --tp-danger: #fb7185;
+  --tp-danger-bg: rgba(244, 63, 94, 0.14);
+  --tp-danger-border: rgba(251, 113, 133, 0.38);
+
+  --tp-closed: #64748b;
+  --tp-closed-bg: rgba(100, 116, 139, 0.14);
+  --tp-closed-border: rgba(148, 163, 184, 0.22);
 }
 
 html,
 body {
   background-color: var(--tp-bg);
-  color: var(--tp-ink);
+  color: var(--tp-text-primary);
+  color-scheme: dark;
   font-family: Inter, Geist, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     Roboto, sans-serif;
   overflow-x: clip;
 }
 
+.tp-dark-shell {
+  background-color: var(--tp-bg);
+  color: var(--tp-text-primary);
+  color-scheme: dark;
+}
+
+.tp-card {
+  background-color: var(--tp-surface);
+  border: 1px solid var(--tp-border);
+  border-radius: 0.75rem;
+}
+
+.tp-card-elevated {
+  background-color: var(--tp-surface-elevated);
+  border: 1px solid var(--tp-border-strong);
+  border-radius: 0.75rem;
+}
+
+.tp-btn-lime {
+  background-color: var(--tp-lime);
+  color: var(--tp-lime-ink);
+  font-weight: 600;
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+.tp-btn-lime:hover:not(:disabled) {
+  background-color: var(--tp-lime-hover);
+}
+.tp-btn-lime:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tp-btn-ghost {
+  background-color: var(--tp-surface-elevated);
+  border: 1px solid var(--tp-border-strong);
+  color: var(--tp-text-primary);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.tp-btn-ghost:hover:not(:disabled) {
+  background-color: var(--tp-surface-hover);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.tp-mono-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dark theme baseline harmonization for native form controls */
+input,
+select,
+textarea {
+  color-scheme: dark;
+}
+
 :focus-visible {
-  outline: 2px solid var(--tp-brand);
+  outline: 2px solid var(--tp-lime);
   outline-offset: 2px;
 }
 

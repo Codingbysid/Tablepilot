@@ -525,7 +525,7 @@ export function BuilderCanvas({
       onWheel={handleWheel}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDrop}
-      className={`relative flex flex-1 items-center justify-center overflow-hidden bg-[#F1F5F9] ${
+      className={`relative flex flex-1 items-center justify-center overflow-hidden bg-[#090c10] ${
         toolMode === "pan" ? "cursor-grab active:cursor-grabbing" : "cursor-default"
       }`}
     >
@@ -544,11 +544,11 @@ export function BuilderCanvas({
           transformOrigin: "center center",
           touchAction: "none",
         }}
-        className="h-full max-h-[calc(100vh-180px)] w-full select-none rounded-lg border border-tp-border bg-white shadow-subtle"
+        className="h-full max-h-[calc(100vh-180px)] w-full select-none rounded-lg border border-tp-border bg-[#0f141b] shadow-subtle"
       >
         <defs>
           <pattern id="tp-builder-grid" width={GRID_SIZE} height={GRID_SIZE} patternUnits="userSpaceOnUse">
-            <path d={`M ${GRID_SIZE} 0 L 0 0 0 ${GRID_SIZE}`} fill="none" stroke="#E2E8F0" strokeWidth={0.7} />
+            <path d={`M ${GRID_SIZE} 0 L 0 0 0 ${GRID_SIZE}`} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={0.7} />
           </pattern>
         </defs>
 
@@ -570,10 +570,10 @@ export function BuilderCanvas({
 
         {/* Smart alignment guides */}
         {guides.x !== undefined && (
-          <line x1={guides.x} y1={0} x2={guides.x} y2={viewBox.height} stroke="#0F766E" strokeWidth={1.2} strokeDasharray="4 3" pointerEvents="none" />
+          <line x1={guides.x} y1={0} x2={guides.x} y2={viewBox.height} stroke="#A3FF52" strokeWidth={1.2} strokeDasharray="4 3" pointerEvents="none" />
         )}
         {guides.y !== undefined && (
-          <line x1={0} y1={guides.y} x2={viewBox.width} y2={guides.y} stroke="#0F766E" strokeWidth={1.2} strokeDasharray="4 3" pointerEvents="none" />
+          <line x1={0} y1={guides.y} x2={viewBox.width} y2={guides.y} stroke="#A3FF52" strokeWidth={1.2} strokeDasharray="4 3" pointerEvents="none" />
         )}
 
         {/* Non-bookable structural/restaurant/accessibility elements */}
@@ -582,16 +582,16 @@ export function BuilderCanvas({
           const isSel = selectedElementIds.has(el.id);
           const fill =
             el.category === "accessibility"
-              ? "#ECFDF5"
+              ? "rgba(16, 185, 129, 0.14)"
               : el.category === "restaurant"
-                ? "#F8FAFC"
-                : "#E2E8F0";
+                ? "#141b24"
+                : "#1a2330";
           const stroke =
             el.category === "accessibility"
-              ? "#15803D"
+              ? "#34D399"
               : el.category === "restaurant"
-                ? "#64748B"
-                : "#475569";
+                ? "rgba(255,255,255,0.22)"
+                : "rgba(255,255,255,0.16)";
 
           return (
             <g
@@ -619,7 +619,7 @@ export function BuilderCanvas({
                 textAnchor="middle"
                 fontSize={10}
                 fontWeight={600}
-                fill="#334155"
+                fill="#CBD5E1"
                 pointerEvents="none"
               >
                 {el.label}
@@ -652,8 +652,8 @@ export function BuilderCanvas({
               width={44}
               height={18}
               rx={9}
-              fill="#F5F3FF"
-              stroke="#7C3AED"
+              fill="#1e1b4b"
+              stroke="#A78BFA"
               strokeWidth={1}
             />
             <text
@@ -662,7 +662,7 @@ export function BuilderCanvas({
               textAnchor="middle"
               fontSize={9}
               fontWeight={700}
-              fill="#5B21B6"
+              fill="#DDD6FE"
             >
               {ln.combo.effective_seats}p
             </text>
@@ -673,9 +673,9 @@ export function BuilderCanvas({
         {floorTables.map((raw) => {
           const t = getEffTable(raw);
           const isSel = selectedTableIds.has(t.client_id);
-          const secColor = sectionColors.get(t.section_code) || "#0F766E";
-          const fill = !t.active ? "#F1F5F9" : isSel ? "#F0FDFA" : "#FFFFFF";
-          const stroke = isSel ? "#0F766E" : !t.active ? "#94A3B8" : secColor;
+          const secColor = sectionColors.get(t.section_code) || "#38BDF8";
+          const fill = !t.active ? "#141b24" : isSel ? "rgba(163, 255, 82, 0.14)" : "#141b24";
+          const stroke = isSel ? "#A3FF52" : !t.active ? "#475569" : secColor;
           const cx = t.x + t.width / 2;
           const cy = t.y + t.height / 2;
 
@@ -717,7 +717,7 @@ export function BuilderCanvas({
                 textAnchor="middle"
                 fontSize={12}
                 fontWeight={700}
-                fill="#101828"
+                fill="#F1F5F9"
                 pointerEvents="none"
               >
                 {t.label}
@@ -727,7 +727,7 @@ export function BuilderCanvas({
                 y={cy + 13}
                 textAnchor="middle"
                 fontSize={10}
-                fill="#475467"
+                fill="#94A3B8"
                 pointerEvents="none"
               >
                 {t.seats}p · {t.section_code}

@@ -249,8 +249,8 @@ export default function WaitlistPage() {
                 onClick={() => setFilter(key)}
                 className={`min-h-[36px] rounded-full px-3 text-xs font-semibold transition ${
                   filter === key
-                    ? "bg-tp-sidebar text-white"
-                    : "border border-tp-border bg-white text-tp-muted hover:text-tp-ink"
+                    ? "bg-[#a3ff52] text-[#090c10] font-semibold"
+                    : "border border-tp-border bg-[#0f141b] text-tp-muted hover:text-[#090c10] font-semibold"
                 }`}
               >
                 {label}
@@ -283,8 +283,8 @@ export default function WaitlistPage() {
                 return (
                   <div
                     key={q.id}
-                    className={`flex flex-col gap-3 rounded-panel border bg-white p-3.5 shadow-subtle sm:flex-row sm:items-center sm:justify-between ${
-                      longWait || repeatedSkip ? "border-amber-300" : "border-tp-border"
+                    className={`flex flex-col gap-3 rounded-panel border bg-[#0f141b] p-3.5 shadow-subtle sm:flex-row sm:items-center sm:justify-between ${
+                      longWait || repeatedSkip ? "border-amber-400/45" : "border-tp-border"
                     }`}
                   >
                     <div className="min-w-0 flex-1 space-y-1.5">
@@ -295,7 +295,7 @@ export default function WaitlistPage() {
                         onSelect={() => void openEntryDetail(q)}
                       />
                       {(longWait || repeatedSkip) && (
-                        <p className="inline-flex items-center gap-1 px-1 text-[11px] font-semibold text-amber-800">
+                        <p className="inline-flex items-center gap-1 px-1 text-[11px] font-semibold text-amber-300">
                           <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                           {longWait ? `Waited ${q.elapsed_wait_minutes}m` : ""}
                           {longWait && repeatedSkip ? " · " : ""}
@@ -389,7 +389,7 @@ export default function WaitlistPage() {
               <div className="space-y-4">
                 {dirty && <p role="status" className="text-sm">Save changes before offering a table.</p>}
                 {selectedEntry && (
-                  <div className="rounded-lg border border-tp-border bg-tp-subtle/60 p-3 text-xs text-tp-ink">
+                  <div className="rounded-lg border border-tp-border bg-[#141b24]/80 p-3 text-xs text-tp-ink">
                     <p>
                       Current status:{" "}
                       <strong>
@@ -423,8 +423,8 @@ export default function WaitlistPage() {
                   </div>
                 )}
                 {!dirty && entryRec && entryRec.revision === revision && (
-                  <div className="rounded-lg border border-brand-200 bg-brand-50/70 p-3 text-xs">
-                    <p className="font-semibold text-brand-900">Compatible table guidance</p>
+                  <div className="rounded-lg border border-[#a3ff52]/30 bg-brand-50/70 p-3 text-xs">
+                    <p className="font-semibold text-[#a3ff52]">Compatible table guidance</p>
                     <p className="mt-1 text-tp-ink">
                       {entryRec.explanation || entryRec.plain_summary}
                     </p>
@@ -478,7 +478,7 @@ export default function WaitlistPage() {
                   }}>Withdraw offer for review</ActionButton>
                 ) : <form onSubmit={(e) => void saveEntryEdit(e)} className="space-y-3">
                   {editErr && (
-                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+                    <div role="alert" className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-xs text-rose-200">
                       {editErr}
                     </div>
                   )}
@@ -502,7 +502,7 @@ export default function WaitlistPage() {
                       className="mt-1 min-h-[40px] w-full rounded-lg border border-tp-border px-3 text-sm"
                     />
                   </label>
-                  <label className="flex min-h-[40px] items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 px-3 text-xs font-medium text-tp-ink">
+                  <label className="flex min-h-[40px] items-center gap-2 rounded-lg border border-tp-border bg-[#141b24]/70 px-3 text-xs font-medium text-tp-ink">
                     <input
                       type="checkbox"
                       checked={editStepFree}

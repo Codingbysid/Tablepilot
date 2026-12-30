@@ -367,13 +367,13 @@ export default function ReservationsPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-lg border border-tp-border bg-white p-0.5">
+              <div className="inline-flex rounded-lg border border-tp-border bg-[#0f141b] p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
                   aria-pressed={viewMode === "list"}
                   className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-3 text-xs font-semibold ${
-                    viewMode === "list" ? "bg-tp-sidebar text-white" : "text-tp-muted"
+                    viewMode === "list" ? "bg-[#a3ff52] text-[#090c10] font-semibold" : "text-tp-muted"
                   }`}
                 >
                   <List className="h-3.5 w-3.5" aria-hidden="true" />
@@ -384,7 +384,7 @@ export default function ReservationsPage() {
                   onClick={() => setViewMode("timeline")}
                   aria-pressed={viewMode === "timeline"}
                   className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-3 text-xs font-semibold ${
-                    viewMode === "timeline" ? "bg-tp-sidebar text-white" : "text-tp-muted"
+                    viewMode === "timeline" ? "bg-[#a3ff52] text-[#090c10] font-semibold" : "text-tp-muted"
                   }`}
                 >
                   <GanttChartSquare className="h-3.5 w-3.5" aria-hidden="true" />
@@ -418,7 +418,7 @@ export default function ReservationsPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 rounded-card border border-tp-border bg-white p-3">
+          <div className="flex flex-wrap items-center gap-2 rounded-card border border-tp-border bg-[#0f141b] p-3">
             <div className="relative min-w-[180px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tp-muted" />
               <input
@@ -434,13 +434,13 @@ export default function ReservationsPage() {
               aria-label="Service date"
               value={serviceDate || data?.service_date || ""}
               onChange={(e) => setServiceDate(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-white px-2.5 text-xs"
+              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs"
             />
             <select
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-white px-2.5 text-xs font-medium"
+              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium"
             >
               <option value="ALL">All statuses</option>
               <option value="CONFIRMED">Confirmed</option>
@@ -455,7 +455,7 @@ export default function ReservationsPage() {
               aria-label="Filter by source"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-white px-2.5 text-xs font-medium"
+              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium"
             >
               <option value="ALL">All sources</option>
               <option value="WEB">Direct Web</option>
@@ -469,7 +469,7 @@ export default function ReservationsPage() {
               aria-label="Filter by section"
               value={sectionFilter}
               onChange={(e) => setSectionFilter(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-tp-border bg-white px-2.5 text-xs font-medium"
+              className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium"
             >
               <option value="">All sections</option>
               {(snapshot?.sections || []).map((s) => (
@@ -531,7 +531,7 @@ export default function ReservationsPage() {
                     <div
                       key={b.id}
                       data-testid="mobile-reservation-card"
-                      className="rounded-panel border border-tp-border bg-white p-3.5 shadow-subtle"
+                      className="rounded-panel border border-tp-border bg-[#0f141b] p-3.5 shadow-subtle"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -573,7 +573,7 @@ export default function ReservationsPage() {
                                 openEdit(b);
                               }
                             }}
-                            className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white disabled:opacity-50"
+                            className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-lg bg-[#a3ff52] px-3 text-xs font-semibold text-[#090c10] font-semibold disabled:opacity-50"
                           >
                             {primaryLabel}
                           </button>
@@ -581,7 +581,7 @@ export default function ReservationsPage() {
                         <button
                           type="button"
                           onClick={() => setMobileMoreTarget(b)}
-                          className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-tp-border bg-white px-4 text-xs font-semibold text-tp-ink"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-tp-border bg-[#0f141b] px-4 text-xs font-semibold text-tp-ink"
                         >
                           More
                         </button>
@@ -592,9 +592,9 @@ export default function ReservationsPage() {
               </div>
 
               {/* Desktop / Tablet Table (>=768px) */}
-              <div className="hidden overflow-x-auto rounded-panel border border-tp-border bg-white shadow-subtle md:block">
+              <div className="hidden overflow-x-auto rounded-panel border border-tp-border bg-[#0f141b] shadow-subtle md:block">
                 <table className="w-full text-left text-xs">
-                <thead className="border-b border-tp-border bg-tp-subtle/60 text-tp-muted">
+                <thead className="border-b border-tp-border bg-[#141b24]/80 text-tp-muted">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Guest</th>
                     <th className="px-4 py-3 font-semibold">Time</th>
@@ -682,7 +682,7 @@ export default function ReservationsPage() {
                             <ActionButton
                               size="sm"
                               variant="secondary"
-                              className="text-red-700"
+                              className="text-rose-300"
                               disabled={writesDisabled}
                               onClick={() => setCancelTarget(b)}
                             >
@@ -769,7 +769,7 @@ export default function ReservationsPage() {
                   {(mobileMoreTarget.status === "CONFIRMED" || mobileMoreTarget.status === "CHECKED_IN") && (
                     <ActionButton
                       variant="secondary"
-                      className="min-h-[44px] w-full text-red-700"
+                      className="min-h-[44px] w-full text-rose-300"
                       disabled={writesDisabled}
                       onClick={() => {
                         const target = mobileMoreTarget;
@@ -820,7 +820,7 @@ export default function ReservationsPage() {
                   <div
                     role="alert"
                     data-testid="reservation-conflict-banner"
-                    className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+                    className="space-y-2 rounded-lg border border-amber-400/45 bg-amber-500/12 p-3 text-xs text-amber-100"
                   >
                     <p className="font-semibold">This reservation changed on another device.</p>
                     <ul className="list-disc pl-4">
@@ -841,7 +841,7 @@ export default function ReservationsPage() {
                   </div>
                 )}
                 {editErr && (
-                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+                  <div role="alert" className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-xs text-rose-200">
                     {editErr}
                   </div>
                 )}
@@ -933,7 +933,7 @@ export default function ReservationsPage() {
               <div
                 role="alert"
                 data-testid="cancel-conflict-banner"
-                className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+                className="space-y-2 rounded-lg border border-amber-400/45 bg-amber-500/12 p-3 text-xs text-amber-100"
               >
                 <p className="font-semibold">This reservation changed on another device.</p>
                 <ul className="list-disc pl-4">
@@ -980,7 +980,7 @@ export default function ReservationsPage() {
               <div
                 role="alert"
                 data-testid="noshow-conflict-banner"
-                className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+                className="space-y-2 rounded-lg border border-amber-400/45 bg-amber-500/12 p-3 text-xs text-amber-100"
               >
                 <p className="font-semibold">This reservation changed on another device.</p>
                 <ul className="list-disc pl-4">

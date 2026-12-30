@@ -32,23 +32,23 @@ export function NotificationCenter({
                 key={idx}
                 className={`rounded-card border p-3 text-xs ${
                   isHigh
-                    ? "border-red-200 bg-red-50/70"
-                    : "border-amber-200 bg-amber-50/70"
+                    ? "border-rose-400/35 bg-rose-500/12"
+                    : "border-amber-400/35 bg-amber-500/12"
                 }`}
               >
                 <div className="flex items-start gap-2">
                   {isHigh ? (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
                   ) : (
-                    <Bell className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                    <Bell className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-tp-ink">
+                    <p className="font-semibold text-slate-100">
                       {a.title || a.table_label || "Attention needed"}
                     </p>
-                    <p className="mt-0.5 text-tp-muted">{a.message}</p>
+                    <p className="mt-0.5 text-slate-300">{a.message}</p>
                     {a.recommended_action && (
-                      <p className="mt-1 font-medium text-tp-ink">
+                      <p className="mt-1 font-medium text-[#a3ff52]">
                         Next step: {a.recommended_action}
                       </p>
                     )}

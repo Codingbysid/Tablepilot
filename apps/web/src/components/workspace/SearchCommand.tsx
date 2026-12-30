@@ -78,14 +78,14 @@ export function SearchCommand({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-16 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-4 pt-16 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-label="Search guests, reservations, and tables"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-panel border border-tp-border bg-white shadow-popover"
+        className="w-full max-w-xl overflow-hidden rounded-panel border border-tp-border bg-[#0f141b] shadow-popover"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-tp-border px-4 py-3">
@@ -102,7 +102,7 @@ export function SearchCommand({
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="rounded p-1 text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+            className="rounded p-1 text-tp-muted hover:bg-[#1a2330] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -129,7 +129,7 @@ export function SearchCommand({
                         onSelectBooking(b);
                         onClose();
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-tp-subtle"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#1a2330]"
                     >
                       <span className="flex items-center gap-2">
                         <Calendar className="h-3.5 w-3.5 text-violet-600" aria-hidden="true" />
@@ -160,7 +160,7 @@ export function SearchCommand({
                         onSelectQueue(e);
                         onClose();
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-tp-subtle"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#1a2330]"
                     >
                       <span className="flex items-center gap-2">
                         <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
@@ -191,10 +191,10 @@ export function SearchCommand({
                         onSelectTable(t.id);
                         onClose();
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-tp-subtle"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#1a2330]"
                     >
                       <span className="flex items-center gap-2">
-                        <LayoutGrid className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
+                        <LayoutGrid className="h-3.5 w-3.5 text-[#a3ff52]" aria-hidden="true" />
                         <strong className="text-tp-ink">{t.label}</strong>
                         <span className="text-tp-muted">· {t.section_name}</span>
                       </span>

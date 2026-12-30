@@ -83,7 +83,7 @@ export function DevToolsDrawer({
     <>
       <BottomSheet open={open} title={`Testing Workspace · ${outletCode}`} onClose={onClose}>
         <div className="space-y-5">
-          <div className="rounded-card border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <div className="rounded-card border border-amber-400/35 bg-amber-500/12 p-3 text-xs text-amber-200">
             <div className="flex items-center gap-1.5 font-semibold">
               <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Non-production controls</span>
@@ -94,7 +94,7 @@ export function DevToolsDrawer({
             </p>
           </div>
 
-          <section className="space-y-2 rounded-card border border-tp-border bg-white p-3.5">
+          <section className="space-y-2 rounded-card border border-tp-border bg-[#0f141b] p-3.5">
             <h3 className="flex items-center gap-1.5 text-xs font-semibold text-tp-ink">
               <Clock className="h-3.5 w-3.5 text-tp-muted" aria-hidden="true" />
               Demo Clock
@@ -123,7 +123,7 @@ export function DevToolsDrawer({
             </div>
           </section>
 
-          <section className="space-y-2 rounded-card border border-tp-border bg-white p-3.5">
+          <section className="space-y-2 rounded-card border border-tp-border bg-[#0f141b] p-3.5">
             <h3 className="text-xs font-semibold text-tp-ink">Partner Conflict Simulator</h3>
             <p className="text-xs text-tp-muted">
               Send a synthetic overlapping District reservation to test conflict reconciliation.
@@ -138,7 +138,7 @@ export function DevToolsDrawer({
             </ActionButton>
           </section>
 
-          <section className="rounded-card border border-tp-border bg-white p-3">
+          <section className="rounded-card border border-tp-border bg-[#0f141b] p-3">
             <h3 className="mb-2 text-xs font-semibold text-tp-ink">WhatsApp Simulator</h3>
             <WhatsAppDrawer outletId={outletId} onChanged={onChanged} />
           </section>

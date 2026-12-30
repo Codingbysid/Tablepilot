@@ -6,15 +6,15 @@ type Size = "sm" | "md" | "touch";
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    "bg-brand-700 text-white hover:bg-brand-800 border border-brand-700 shadow-subtle",
+    "bg-[#a3ff52] text-[#090c10] hover:bg-[#b6ff75] border border-[#a3ff52] font-semibold shadow-subtle",
   secondary:
-    "bg-white text-tp-ink border border-tp-border hover:bg-tp-subtle",
+    "bg-[#141b24] text-slate-100 border border-white/15 hover:bg-[#1a2330] hover:border-white/25",
   danger:
-    "bg-red-700 text-white hover:bg-red-800 border border-red-700 shadow-subtle",
+    "bg-rose-600 text-white hover:bg-rose-500 border border-rose-500/80 shadow-subtle",
   warning:
-    "bg-amber-700 text-white hover:bg-amber-800 border border-amber-700 shadow-subtle",
+    "bg-amber-500 text-[#090c10] hover:bg-amber-400 border border-amber-400 font-semibold shadow-subtle",
   ghost:
-    "bg-transparent text-tp-muted border border-transparent hover:bg-tp-subtle hover:text-tp-ink",
+    "bg-transparent text-slate-300 border border-transparent hover:bg-white/[0.06] hover:text-white",
 };
 
 const SIZE_CLASSES: Record<Size, string> = {

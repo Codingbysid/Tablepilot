@@ -93,32 +93,32 @@ export function EndOfServiceModal({
   return (
     <BottomSheet open={open} onClose={onClose} title="End-of-Service Review">
       <div data-testid="end-of-service-modal" className="space-y-4 text-xs">
-        {loading && !data && <p className="text-tp-muted">Loading shift status…</p>}
-        {err && <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-red-800">{err}</p>}
-        {msg && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-900">{msg}</p>}
+        {loading && !data && <p className="text-slate-400">Loading shift status…</p>}
+        {err && <p className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-2 text-rose-200">{err}</p>}
+        {msg && <p className="rounded-lg border border-emerald-400/35 bg-emerald-500/12 p-2 text-emerald-200">{msg}</p>}
         {data && (
           <>
-            <div className="rounded-lg border border-tp-border bg-tp-subtle/50 p-3">
+            <div className="rounded-lg border border-white/10 bg-[#141b24] p-3">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-tp-ink">
+                <span className="font-semibold text-slate-100">
                   {data.service_date} · {data.shift_name}
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                     data.ready_to_close
-                      ? "bg-emerald-100 text-emerald-900"
-                      : "bg-amber-100 text-amber-900"
+                      ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-300"
+                      : "border-amber-400/35 bg-amber-500/15 text-amber-300"
                   }`}
                 >
                   {data.ready_to_close ? "All clear" : "Open items remain"}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-tp-muted">
+              <p className="mt-1 text-[11px] text-slate-400">
                 Recording closeout logs an audited snapshot and never auto-cancels reservations or marks guests as no-shows.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2">
               {[
                 ["Waiting parties", data.counts.waiting_parties],
                 ["Open reservations", data.counts.unresolved_reservations],
@@ -128,23 +128,23 @@ export function EndOfServiceModal({
                 ["Cleaning tables", data.counts.cleaning_tables],
                 ["External conflicts", data.counts.external_conflicts],
               ].map(([lbl, cnt]) => (
-                <div key={String(lbl)} className="rounded-lg border border-tp-border bg-white p-2.5">
-                  <p className="text-[10px] text-tp-muted">{lbl}</p>
-                  <p className="text-base font-bold text-tp-ink tabular-nums">{cnt}</p>
+                <div key={String(lbl)} className="rounded-lg border border-white/10 bg-[#090c10] p-2.5">
+                  <p className="text-[10px] text-slate-400">{lbl}</p>
+                  <p className="tp-mono-num text-base font-bold text-slate-100">{cnt}</p>
                 </div>
               ))}
             </div>
 
             {data.items.waiting_parties.length > 0 && (
               <div className="space-y-1">
-                <p className="font-semibold text-tp-ink">Unclosed waiting parties</p>
-                <ul className="divide-y divide-tp-border rounded-lg border border-tp-border bg-white">
+                <p className="font-semibold text-slate-100">Unclosed waiting parties</p>
+                <ul className="divide-y divide-white/10 rounded-lg border border-white/10 bg-[#090c10]">
                   {data.items.waiting_parties.map((w) => (
-                    <li key={w.id} className="flex items-center justify-between px-3 py-1.5">
+                    <li key={w.id} className="flex items-center justify-between px-3 py-1.5 text-slate-200">
                       <span>
                         {w.guest_display_name} ({w.party_size}p · {w.reference_code})
                       </span>
-                      <span className="text-[10px] font-semibold text-amber-800">{w.state}</span>
+                      <span className="text-[10px] font-semibold text-amber-300">{w.state}</span>
                     </li>
                   ))}
                 </ul>
@@ -153,14 +153,14 @@ export function EndOfServiceModal({
 
             {data.items.unresolved_reservations.length > 0 && (
               <div className="space-y-1">
-                <p className="font-semibold text-tp-ink">Unresolved reservations</p>
-                <ul className="max-h-40 divide-y divide-tp-border overflow-y-auto rounded-lg border border-tp-border bg-white">
+                <p className="font-semibold text-slate-100">Unresolved reservations</p>
+                <ul className="max-h-40 divide-y divide-white/10 overflow-y-auto rounded-lg border border-white/10 bg-[#090c10]">
                   {data.items.unresolved_reservations.map((r) => (
-                    <li key={r.id} className="flex items-center justify-between px-3 py-1.5">
+                    <li key={r.id} className="flex items-center justify-between px-3 py-1.5 text-slate-200">
                       <span>
                         {r.guest_display_name} ({r.party_size}p · {r.scheduled_label})
                       </span>
-                      <span className={`text-[10px] font-semibold ${r.is_late ? "text-red-700" : "text-tp-muted"}`}>
+                      <span className={`text-[10px] font-semibold ${r.is_late ? "text-rose-300" : "text-slate-400"}`}>
                         {r.is_late ? "LATE · " : ""}
                         {r.status}
                       </span>
@@ -171,8 +171,8 @@ export function EndOfServiceModal({
             )}
 
             {canClose && (
-              <div className="space-y-2 border-t border-tp-border pt-3">
-                <label className="block font-semibold text-tp-ink" htmlFor="eos-notes">
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <label className="block font-semibold text-slate-100" htmlFor="eos-notes">
                   Closeout notes
                 </label>
                 <textarea
@@ -181,7 +181,7 @@ export function EndOfServiceModal({
                   onChange={(e) => setNotes(e.target.value)}
                   rows={2}
                   placeholder="Handover notes, unresolved guests, or follow-ups…"
-                  className="w-full rounded-lg border border-tp-border p-2 text-xs"
+                  className="w-full rounded-lg border border-white/15 bg-[#090c10] p-2 text-xs text-slate-100 placeholder:text-slate-500"
                 />
                 <div className="flex justify-end gap-2">
                   <ActionButton variant="secondary" onClick={onClose}>

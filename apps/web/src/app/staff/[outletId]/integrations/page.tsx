@@ -94,7 +94,7 @@ export default function IntegrationHealthPage() {
               <strong>{health?.pending_reconciliation ?? 0}</strong>
             </p>
           </div>
-          <div className="overflow-x-auto rounded-panel border border-tp-border bg-white shadow-subtle">
+          <div className="overflow-x-auto rounded-panel border border-tp-border bg-[#0f141b] shadow-subtle">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-tp-border text-xs text-tp-muted">

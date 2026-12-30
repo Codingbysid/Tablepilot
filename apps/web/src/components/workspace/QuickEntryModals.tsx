@@ -255,7 +255,7 @@ export function AddWalkInSheet({
     <BottomSheet open={open} title="Add Walk-in" onClose={onClose}>
       <div className="space-y-4">
         {errMsg && (
-          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+          <div role="alert" className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-xs text-rose-200">
             {errMsg}
           </div>
         )}
@@ -263,7 +263,7 @@ export function AddWalkInSheet({
           <div
             role="alert"
             data-testid="priority-blocked-alert"
-            className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+            className="rounded-lg border border-amber-400/45 bg-amber-500/12 p-3 text-xs text-amber-100"
           >
             <p className="font-semibold">Earlier waiting party has priority</p>
             <ul className="mt-1 list-disc pl-4 space-y-0.5">
@@ -300,8 +300,8 @@ export function AddWalkInSheet({
                 onClick={() => setPartySize(n)}
                 className={`min-h-[42px] rounded-lg border text-sm font-semibold transition ${
                   partySize === n
-                    ? "border-brand-700 bg-brand-700 text-white"
-                    : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                    ? "border-[#a3ff52]/70 bg-[#a3ff52] text-[#090c10] font-semibold"
+                    : "border-tp-border bg-[#0f141b] text-tp-ink hover:bg-[#1a2330]"
                 }`}
               >
                 {n}
@@ -312,8 +312,8 @@ export function AddWalkInSheet({
               onClick={() => setPartySize(9)}
               className={`min-h-[42px] rounded-lg border text-sm font-semibold transition ${
                 partySize >= 9
-                  ? "border-brand-700 bg-brand-700 text-white"
-                  : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                  ? "border-[#a3ff52]/70 bg-[#a3ff52] text-[#090c10] font-semibold"
+                  : "border-tp-border bg-[#0f141b] text-tp-ink hover:bg-[#1a2330]"
               }`}
             >
               9+
@@ -327,17 +327,17 @@ export function AddWalkInSheet({
             data-testid="walkin-live-preview"
             className={`space-y-2 rounded-card border p-3 text-xs ${
               preview.can_seat_now
-                ? "border-emerald-200 bg-emerald-50/70"
+                ? "border-emerald-400/35 bg-emerald-500/12"
                 : preview.outside_service_hours
-                  ? "border-red-200 bg-red-50/70"
-                  : "border-amber-200 bg-amber-50/70"
+                  ? "border-rose-400/35 bg-rose-500/12"
+                  : "border-amber-400/35 bg-amber-500/12"
             }`}
           >
             <div className="flex items-center gap-1.5 font-semibold text-tp-ink">
               {preview.can_seat_now ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-300" aria-hidden="true" />
               ) : (
-                <Clock className="h-4 w-4 text-amber-700" aria-hidden="true" />
+                <Clock className="h-4 w-4 text-amber-300" aria-hidden="true" />
               )}
               <span>
                 {preview.queue_allows_immediate && preview.wait_estimate.action === "SEAT_NOW"
@@ -366,7 +366,7 @@ export function AddWalkInSheet({
                   id="walkin-table-choice"
                   value={selectedChoice}
                   onChange={(e) => setSelectedChoice(e.target.value)}
-                  className="min-h-[38px] w-full rounded-lg border border-tp-border bg-white px-2.5 text-xs font-medium text-tp-ink"
+                  className="min-h-[38px] w-full rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs font-medium text-tp-ink"
                 >
                   {allOptions.map((opt) => {
                     const val =
@@ -417,17 +417,17 @@ export function AddWalkInSheet({
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 px-2.5 text-xs font-medium text-tp-ink">
+          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-[#141b24]/70 px-2.5 text-xs font-medium text-tp-ink">
             <input
               type="checkbox"
               checked={stepFree}
               onChange={(e) => setStepFree(e.target.checked)}
               className="h-4 w-4 accent-brand-700"
             />
-            <Accessibility className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
+            <Accessibility className="h-3.5 w-3.5 text-[#a3ff52]" aria-hidden="true" />
             <span>Step-free</span>
           </label>
-          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 px-2.5 text-xs font-medium text-tp-ink">
+          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-[#141b24]/70 px-2.5 text-xs font-medium text-tp-ink">
             <input
               type="checkbox"
               checked={highChair}
@@ -443,7 +443,7 @@ export function AddWalkInSheet({
             aria-label="Preferred section"
             value={preferredSection}
             onChange={(e) => setPreferredSection(e.target.value)}
-            className="min-h-[38px] rounded-lg border border-tp-border bg-white px-2.5 text-xs"
+            className="min-h-[38px] rounded-lg border border-tp-border bg-[#0f141b] px-2.5 text-xs"
           >
             <option value="">Any section</option>
             {sections.length > 0 ? (
@@ -590,7 +590,7 @@ export function NewReservationSheet({
     <BottomSheet open={open} title="New Reservation" onClose={onClose}>
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         {errMsg && (
-          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+          <div role="alert" className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-xs text-rose-200">
             {errMsg}
           </div>
         )}
@@ -670,7 +670,7 @@ export function NewReservationSheet({
           </div>
         </div>
 
-        <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-tp-subtle/50 px-3 text-xs font-medium text-tp-ink">
+        <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-tp-border bg-[#141b24]/70 px-3 text-xs font-medium text-tp-ink">
           <input
             type="checkbox"
             checked={stepFree}

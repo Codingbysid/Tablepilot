@@ -20,41 +20,41 @@ type BadgeTone =
 
 const TONE_MAP: Record<BadgeTone, { cls: string; label?: string; Icon?: React.ComponentType<{ className?: string }> }> = {
   AVAILABLE: {
-    cls: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    cls: "border-emerald-400/35 bg-emerald-500/12 text-emerald-300",
     label: "Available",
     Icon: CheckCircle2,
   },
   OCCUPIED: {
-    cls: "border-blue-200 bg-blue-50 text-blue-800",
+    cls: "border-sky-400/35 bg-sky-500/12 text-sky-300",
     label: "Occupied",
     Icon: Users,
   },
   RESERVED: {
-    cls: "border-violet-200 bg-violet-50 text-violet-800",
+    cls: "border-violet-400/35 bg-violet-500/14 text-violet-300",
     label: "Reserved",
     Icon: Clock,
   },
   CLEANING: {
-    cls: "border-amber-200 bg-amber-50 text-amber-900",
+    cls: "border-amber-400/35 bg-amber-500/12 text-amber-300",
     label: "Cleaning",
     Icon: Sparkles,
   },
   OVERRUNNING: {
-    cls: "border-red-200 bg-red-50 text-red-800",
+    cls: "border-rose-400/40 bg-rose-500/14 text-rose-300",
     label: "Running over",
     Icon: AlertTriangle,
   },
   CLOSED: {
-    cls: "border-slate-300 bg-slate-100 text-slate-700",
+    cls: "border-slate-500/30 bg-slate-500/15 text-slate-300",
     label: "Closed",
     Icon: Ban,
   },
-  SUCCESS: { cls: "border-emerald-200 bg-emerald-50 text-emerald-800" },
-  WARNING: { cls: "border-amber-200 bg-amber-50 text-amber-900" },
-  DANGER: { cls: "border-red-200 bg-red-50 text-red-800" },
-  INFO: { cls: "border-blue-200 bg-blue-50 text-blue-800" },
-  NEUTRAL: { cls: "border-tp-border bg-tp-subtle text-tp-muted" },
-  PURPLE: { cls: "border-violet-200 bg-violet-50 text-violet-800" },
+  SUCCESS: { cls: "border-emerald-400/35 bg-emerald-500/12 text-emerald-300" },
+  WARNING: { cls: "border-amber-400/35 bg-amber-500/12 text-amber-300" },
+  DANGER: { cls: "border-rose-400/40 bg-rose-500/14 text-rose-300" },
+  INFO: { cls: "border-sky-400/35 bg-sky-500/12 text-sky-300" },
+  NEUTRAL: { cls: "border-white/10 bg-white/[0.05] text-slate-300" },
+  PURPLE: { cls: "border-violet-400/35 bg-violet-500/14 text-violet-300" },
 };
 
 export function StatusBadge({

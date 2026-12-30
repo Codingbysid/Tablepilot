@@ -142,14 +142,14 @@ export function ReservationImportModal({
   return (
     <BottomSheet open={open} onClose={onClose} title="Import Existing Reservations (CSV)">
       <div data-testid="reservation-import-modal" className="space-y-4 text-xs">
-        <p className="text-tp-muted">
+        <p className="text-slate-400">
           Upload or paste CSV rows. Conflicts and unsupported requirements are never silently confirmed
-          or dropped — they route to <strong>Needs Review</strong>.
+          or dropped — they route to <strong className="text-slate-100">Needs Review</strong>.
         </p>
 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="csv-upload-input" className="font-semibold text-tp-ink">
+            <label htmlFor="csv-upload-input" className="font-semibold text-slate-100">
               CSV File or Paste
             </label>
             <input
@@ -157,7 +157,7 @@ export function ReservationImportModal({
               type="file"
               accept=".csv,text/csv"
               onChange={handleFile}
-              className="text-[11px]"
+              className="text-[11px] text-slate-300"
             />
           </div>
           <textarea
@@ -169,7 +169,7 @@ export function ReservationImportModal({
             }}
             rows={5}
             placeholder={`${SAMPLE_HEADER}\nEXT-1,PHONE,Priya Nair,+919845011122,2027-01-09,20:00,4,CONFIRMED,,step_free,Window if possible,`}
-            className="w-full rounded-lg border border-tp-border p-2 font-mono text-[11px]"
+            className="w-full rounded-lg border border-white/15 bg-[#090c10] p-2 font-mono text-[11px] text-slate-100 placeholder:text-slate-500"
           />
           <div className="flex flex-wrap justify-end gap-2">
             <ActionButton variant="secondary" disabled={!csvText.trim()} loading={busy} onClick={() => void runPreview()}>
@@ -183,27 +183,27 @@ export function ReservationImportModal({
           </div>
         </div>
 
-        {err && <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-red-800">{err}</p>}
+        {err && <p className="rounded-lg border border-rose-400/35 bg-rose-500/12 p-2 text-rose-200">{err}</p>}
         {doneMsg && (
           <p
             data-testid="csv-import-result"
-            className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-900"
+            className="rounded-lg border border-emerald-400/35 bg-emerald-500/12 p-2 text-emerald-200"
           >
             {doneMsg}
           </p>
         )}
 
         {preview && (
-          <div data-testid="csv-import-preview" className="space-y-2 rounded-lg border border-tp-border bg-tp-subtle/40 p-3">
+          <div data-testid="csv-import-preview" className="space-y-2 rounded-lg border border-white/10 bg-[#141b24] p-3">
             <div className="flex flex-wrap gap-3 font-semibold">
-              <span className="text-emerald-800">Valid: {preview.counts.valid}</span>
-              <span className="text-amber-800">Conflict (Needs Review): {preview.counts.conflict}</span>
-              <span className="text-tp-muted">Duplicate: {preview.counts.duplicate}</span>
-              <span className="text-red-700">Invalid: {preview.counts.invalid}</span>
+              <span className="text-emerald-300">Valid: {preview.counts.valid}</span>
+              <span className="text-amber-300">Conflict (Needs Review): {preview.counts.conflict}</span>
+              <span className="text-slate-400">Duplicate: {preview.counts.duplicate}</span>
+              <span className="text-rose-300">Invalid: {preview.counts.invalid}</span>
             </div>
-            <div className="max-h-48 overflow-y-auto rounded border border-tp-border bg-white">
-              <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-tp-border bg-tp-subtle">
+            <div className="max-h-48 overflow-y-auto rounded border border-white/10 bg-[#090c10]">
+              <table className="w-full text-left text-[11px] text-slate-200">
+                <thead className="border-b border-white/10 bg-[#141b24] text-slate-400">
                   <tr>
                     <th className="px-2 py-1">#</th>
                     <th className="px-2 py-1">Guest</th>
@@ -211,10 +211,10 @@ export function ReservationImportModal({
                     <th className="px-2 py-1">Reason</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-tp-border">
+                <tbody className="divide-y divide-white/10">
                   {preview.rows.map((r) => (
                     <tr key={r.row_number}>
-                      <td className="px-2 py-1">{r.row_number}</td>
+                      <td className="tp-mono-num px-2 py-1">{r.row_number}</td>
                       <td className="px-2 py-1">{r.guest_display_name || "—"}</td>
                       <td className="px-2 py-1 font-semibold">
                         {r.outcome === "PREVIEW_VALID"
@@ -223,7 +223,7 @@ export function ReservationImportModal({
                           ? "Needs Review"
                           : r.outcome}
                       </td>
-                      <td className="px-2 py-1 text-tp-muted">{r.reason}</td>
+                      <td className="px-2 py-1 text-slate-400">{r.reason}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -233,15 +233,15 @@ export function ReservationImportModal({
         )}
 
         {history.length > 0 && (
-          <div className="space-y-1 border-t border-tp-border pt-3">
-            <p className="font-semibold text-tp-ink">Recent Imports</p>
-            <ul className="divide-y divide-tp-border rounded-lg border border-tp-border bg-white text-[11px]">
+          <div className="space-y-1 border-t border-white/10 pt-3">
+            <p className="font-semibold text-slate-100">Recent Imports</p>
+            <ul className="divide-y divide-white/10 rounded-lg border border-white/10 bg-[#090c10] text-[11px] text-slate-200">
               {history.slice(0, 5).map((h) => (
                 <li key={h.id} className="flex items-center justify-between px-2.5 py-1.5">
                   <span className="truncate font-medium">
                     {h.source_filename || "CSV import"} · {h.status}
                   </span>
-                  <span className="shrink-0 text-tp-muted">
+                  <span className="shrink-0 text-slate-400">
                     {h.confirmed_count} ok / {h.needs_review_count} review / {h.duplicate_count} dup
                   </span>
                 </li>

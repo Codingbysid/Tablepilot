@@ -74,23 +74,23 @@ export function WhatsAppDrawer({
   return (
     <section
       aria-label="WhatsApp simulator and status"
-      className="rounded-xl border border-stone-200 bg-white shadow-sm"
+      className="rounded-xl border border-white/10 bg-[#0f141b] shadow-sm"
     >
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left text-sm font-semibold text-stone-900"
+        className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left text-sm font-semibold text-slate-100"
       >
         <span>
           WhatsApp Receptionist &amp; Simulator (Non-Prod)
           {data && data.escalated_count > 0 && (
-            <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
+            <span className="ml-2 rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-300">
               {data.escalated_count} escalated
             </span>
           )}
         </span>
-        <span className="text-xs font-normal text-stone-600">
+        <span className="text-xs font-normal text-slate-300">
           {data
             ? `Cap: ${data.usage_cap.used_count}/${data.usage_cap.limit_count} · Opted-in: ${data.consents.opted_in}`
             : open
@@ -102,13 +102,13 @@ export function WhatsAppDrawer({
       {open && (
         <div className="space-y-3 border-t border-stone-100 p-4 text-xs">
           {errorMsg && (
-            <div role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-red-900">
+            <div role="alert" className="rounded border border-rose-400/35 bg-rose-500/12 p-2 text-rose-200">
               {errorMsg}
             </div>
           )}
 
           {data && (
-            <div className="flex flex-wrap gap-3 text-[11px] text-stone-700">
+            <div className="flex flex-wrap gap-3 text-[11px] text-slate-200">
               <span>Period: <strong>{data.period_month}</strong></span>
               <span>Usage cap: <strong>{data.usage_cap.used_count} / {data.usage_cap.limit_count}</strong></span>
               <span>Opted in: <strong>{data.consents.opted_in}</strong></span>
@@ -121,7 +121,7 @@ export function WhatsAppDrawer({
               type="button"
               disabled={busy}
               onClick={() => void sendSim("Book for 4 on 2027-01-09 at 21:30 step-free")}
-              className="rounded border border-stone-300 bg-stone-50 px-2 py-1 hover:bg-stone-100"
+              className="rounded border border-white/15 bg-[#090c10] px-2 py-1 hover:bg-[#1a2330]"
             >
               Try: Book 4 @ 21:30 step-free
             </button>
@@ -129,7 +129,7 @@ export function WhatsAppDrawer({
               type="button"
               disabled={busy}
               onClick={() => void sendSim("YES")}
-              className="rounded border border-brand-300 bg-brand-50 px-2 py-1 text-brand-900 hover:bg-brand-100"
+              className="rounded border border-[#a3ff52]/40 bg-[#a3ff52]/10 px-2 py-1 text-[#a3ff52] hover:bg-[#a3ff52]/20"
             >
               Reply: YES
             </button>
@@ -137,7 +137,7 @@ export function WhatsAppDrawer({
               type="button"
               disabled={busy}
               onClick={() => void sendSim("STOP")}
-              className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900 hover:bg-amber-100"
+              className="rounded border border-amber-400/45 bg-amber-500/12 px-2 py-1 text-amber-200 hover:bg-amber-500/25"
             >
               Reply: STOP
             </button>
@@ -145,7 +145,7 @@ export function WhatsAppDrawer({
               type="button"
               disabled={busy}
               onClick={() => void sendSim("I have a severe peanut allergy, need human")}
-              className="rounded border border-red-300 bg-red-50 px-2 py-1 text-red-900 hover:bg-red-100"
+              className="rounded border border-rose-400/45 bg-rose-500/12 px-2 py-1 text-rose-200 hover:bg-red-100"
             >
               Test: Escalate
             </button>
@@ -162,36 +162,36 @@ export function WhatsAppDrawer({
               aria-label="Simulated guest phone"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="min-h-[38px] w-full rounded border border-stone-300 px-2 sm:w-40"
+              className="min-h-[38px] w-full rounded border border-white/15 px-2 sm:w-40"
             />
             <input
               aria-label="Simulated WhatsApp message"
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Type a WhatsApp message..."
-              className="min-h-[38px] flex-1 rounded border border-stone-300 px-2"
+              className="min-h-[38px] flex-1 rounded border border-white/15 px-2"
             />
             <button
               type="submit"
               disabled={busy || !text.trim()}
-              className="min-h-[38px] rounded bg-brand-700 px-3 font-semibold text-white disabled:opacity-50"
+              className="min-h-[38px] rounded bg-[#a3ff52] px-3 font-semibold text-[#090c10] font-semibold disabled:opacity-50"
             >
               Send
             </button>
           </form>
 
           {data && data.messages.length > 0 && (
-            <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-stone-200 bg-stone-50 p-2.5">
+            <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-white/10 bg-[#090c10] p-2.5">
               {data.messages.map((m, idx) => (
                 <div
                   key={idx}
                   className={`rounded p-2 ${
                     m.direction === "INBOUND"
-                      ? "bg-white text-stone-900"
-                      : "bg-brand-50 text-brand-950"
+                      ? "bg-[#0f141b] text-slate-100"
+                      : "bg-[#a3ff52]/10 text-brand-950"
                   }`}
                 >
-                  <p className="text-[10px] font-semibold uppercase text-stone-500">
+                  <p className="text-[10px] font-semibold uppercase text-slate-400">
                     {m.direction} · {m.delivery_status}
                   </p>
                   <p className="whitespace-pre-wrap">{m.body}</p>

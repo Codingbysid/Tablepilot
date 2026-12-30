@@ -98,10 +98,12 @@ export function ApplicationShell({
 
   return (
     <ToastProvider>
-      <div className="flex min-h-screen w-full bg-tp-bg text-tp-ink">
+      <div className="tp-dark-shell flex min-h-screen w-full bg-[#090c10] text-slate-100">
         <Sidebar
           outletId={outletId}
           role={effectiveRole}
+          employeeName={identity?.display_name || "Staff"}
+          pilotMode={pilotMode}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
           alertCount={alerts.length}
@@ -138,8 +140,8 @@ export function ApplicationShell({
               data-testid="pilot-mode-banner"
               className={`flex items-center justify-center gap-2 border-b px-3 py-1 text-[11px] font-semibold ${
                 pilotMode === "SHADOW"
-                  ? "border-amber-200 bg-amber-50 text-amber-900"
-                  : "border-indigo-200 bg-indigo-50 text-indigo-900"
+                  ? "border-amber-400/25 bg-amber-500/10 text-amber-200"
+                  : "border-violet-400/25 bg-violet-500/10 text-violet-200"
               }`}
             >
               <span>
@@ -154,19 +156,19 @@ export function ApplicationShell({
             <main className="flex flex-1 items-center justify-center p-6">
               <div
                 role="alert"
-                className="w-full max-w-md rounded-panel border border-tp-border bg-white p-6 text-center shadow-panel"
+                className="w-full max-w-md rounded-panel border border-white/15 bg-[#0f141b] p-6 text-center shadow-popover"
               >
-                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-red-700">
+                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-rose-400/35 bg-rose-500/15 text-rose-300">
                   <Lock className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <h1 className="text-lg font-semibold text-tp-ink">Staff sign-in required</h1>
-                <p className="mt-1 text-sm text-tp-muted">
+                <h1 className="text-lg font-semibold text-slate-100">Staff sign-in required</h1>
+                <p className="mt-1 text-sm text-slate-400">
                   Your session has expired or is unavailable. Sign in again to view live outlet
                   data.
                 </p>
                 <Link
                   href="/staff/login"
-                  className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800"
+                  className="tp-btn-lime mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-lg px-4 text-sm"
                 >
                   Sign in again
                 </Link>

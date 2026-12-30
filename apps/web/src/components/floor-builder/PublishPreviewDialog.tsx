@@ -30,9 +30,9 @@ export function PublishPreviewDialog({
       aria-modal="true"
       aria-label="Publish floor layout preview"
       data-testid="publish-preview-dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
     >
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-panel border border-tp-border bg-white shadow-panel">
+      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-panel border border-tp-border bg-[#0f141b] shadow-panel">
         <div className="flex items-center justify-between border-b border-tp-border px-5 py-3.5">
           <div>
             <h2 className="text-base font-bold text-tp-ink">
@@ -46,7 +46,7 @@ export function PublishPreviewDialog({
             type="button"
             aria-label="Close publish preview"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-tp-muted hover:bg-tp-surface2 hover:text-tp-ink"
+            className="rounded-lg p-1.5 text-tp-muted hover:bg-tp-surface2 hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -61,27 +61,27 @@ export function PublishPreviewDialog({
             </div>
             <div className="rounded-lg border border-tp-border bg-tp-bg p-2.5">
               <div className="text-[10px] font-medium uppercase text-tp-muted">Seats After</div>
-              <div className="mt-0.5 text-lg font-bold text-brand-700">{preview.total_seats_after}</div>
+              <div className="mt-0.5 text-lg font-bold text-[#a3ff52]">{preview.total_seats_after}</div>
             </div>
             <div className="rounded-lg border border-tp-border bg-tp-bg p-2.5">
               <div className="text-[10px] font-medium uppercase text-tp-muted">Added</div>
-              <div className="mt-0.5 text-lg font-bold text-emerald-700">+{preview.tables_added.length}</div>
+              <div className="mt-0.5 text-lg font-bold text-emerald-300">+{preview.tables_added.length}</div>
             </div>
             <div className="rounded-lg border border-tp-border bg-tp-bg p-2.5">
               <div className="text-[10px] font-medium uppercase text-tp-muted">Removed</div>
-              <div className="mt-0.5 text-lg font-bold text-red-700">-{preview.tables_removed.length}</div>
+              <div className="mt-0.5 text-lg font-bold text-rose-300">-{preview.tables_removed.length}</div>
             </div>
           </div>
 
           {dirty && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            <div className="flex items-start gap-2 rounded-lg border border-amber-400/35 bg-amber-500/12 p-3 text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Save your latest unsaved changes before publishing this layout.</span>
             </div>
           )}
 
           {preview.blocking_errors.length > 0 && (
-            <div className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 p-3 text-red-900">
+            <div className="space-y-1.5 rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-rose-200">
               <div className="flex items-center gap-1.5 font-semibold">
                 <XCircle className="h-4 w-4" aria-hidden="true" />
                 Blocking Issues ({preview.blocking_errors.length})
@@ -95,14 +95,14 @@ export function PublishPreviewDialog({
           )}
 
           {preview.blocking_errors.length === 0 && (
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 font-medium text-emerald-900">
+            <div className="flex items-center gap-2 rounded-lg border border-emerald-400/35 bg-emerald-500/12 p-3 font-medium text-emerald-200">
               <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               All protected reservations and active dining sessions remain valid.
             </div>
           )}
 
           {preview.warnings.length > 0 && (
-            <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            <div className="space-y-1 rounded-lg border border-amber-400/35 bg-amber-500/12 p-3 text-amber-200">
               <div className="font-semibold">Warnings</div>
               <ul className="list-disc pl-5">
                 {preview.warnings.map((w, i) => (
@@ -117,7 +117,7 @@ export function PublishPreviewDialog({
               <h3 className="mb-1 font-semibold text-tp-ink">Tables Added</h3>
               <div className="flex flex-wrap gap-1.5">
                 {preview.tables_added.map((t) => (
-                  <span key={t.label} className="rounded bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800">
+                  <span key={t.label} className="rounded bg-emerald-500/12 px-2 py-0.5 font-medium text-emerald-300">
                     {t.label} ({t.seats}p · {t.section_code})
                   </span>
                 ))}
@@ -130,7 +130,7 @@ export function PublishPreviewDialog({
               <h3 className="mb-1 font-semibold text-tp-ink">Tables Removed</h3>
               <div className="flex flex-wrap gap-1.5">
                 {preview.tables_removed.map((t) => (
-                  <span key={t.label} className="rounded bg-red-50 px-2 py-0.5 font-medium text-red-800">
+                  <span key={t.label} className="rounded bg-rose-500/12 px-2 py-0.5 font-medium text-rose-300">
                     {t.label} ({t.seats}p · {t.section_code})
                   </span>
                 ))}
@@ -162,7 +162,7 @@ export function PublishPreviewDialog({
                     <span>
                       <span className="font-semibold text-tp-ink">{b.reference_code}</span> · {b.guest_display_name} ({b.party_size}p)
                     </span>
-                    <span className="rounded bg-violet-50 px-1.5 py-0.5 font-medium text-violet-800">
+                    <span className="rounded bg-violet-500/12 px-1.5 py-0.5 font-medium text-violet-300">
                       {b.table_label}
                     </span>
                   </div>
@@ -211,9 +211,9 @@ export function VersionHistoryDialog({
       aria-modal="true"
       aria-label="Floor version history"
       data-testid="version-history-dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
     >
-      <div className="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-panel border border-tp-border bg-white shadow-panel">
+      <div className="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-panel border border-tp-border bg-[#0f141b] shadow-panel">
         <div className="flex items-center justify-between border-b border-tp-border px-5 py-3.5">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-tp-muted" aria-hidden="true" />
@@ -223,7 +223,7 @@ export function VersionHistoryDialog({
             type="button"
             aria-label="Close version history"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-tp-muted hover:bg-tp-surface2 hover:text-tp-ink"
+            className="rounded-lg p-1.5 text-tp-muted hover:bg-tp-surface2 hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -240,10 +240,10 @@ export function VersionHistoryDialog({
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                       v.status === "PUBLISHED"
-                        ? "bg-emerald-50 text-emerald-800"
+                        ? "bg-emerald-500/12 text-emerald-300"
                         : v.status === "DRAFT"
-                          ? "bg-amber-50 text-amber-800"
-                          : "bg-slate-100 text-slate-700"
+                          ? "bg-amber-500/12 text-amber-300"
+                          : "bg-[#1a2330] text-slate-300"
                     }`}
                   >
                     {v.status}

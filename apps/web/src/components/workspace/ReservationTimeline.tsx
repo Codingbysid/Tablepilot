@@ -31,18 +31,18 @@ export interface TimelineRow {
 }
 
 const BLOCK_STYLES: Record<string, string> = {
-  BOOKING: "bg-violet-100 border-violet-300 text-violet-900",
-  HOLD: "bg-violet-50 border-dashed border-violet-300 text-violet-800",
-  VISIT: "bg-blue-100 border-blue-300 text-blue-900",
-  CLEANING: "bg-amber-100 border-amber-300 text-amber-900",
-  CLOSURE: "bg-slate-200 border-slate-400 text-slate-800",
-  OFFER: "bg-emerald-100 border-emerald-300 text-emerald-900",
+  BOOKING: "bg-violet-500/20 border-violet-400/45 text-violet-100",
+  HOLD: "bg-violet-500/10 border-dashed border-violet-400/45 text-violet-200",
+  VISIT: "bg-sky-500/20 border-sky-400/45 text-sky-100",
+  CLEANING: "bg-amber-500/20 border-amber-400/45 text-amber-100",
+  CLOSURE: "bg-slate-600/30 border-slate-500/50 text-slate-200",
+  OFFER: "bg-emerald-500/20 border-emerald-400/45 text-emerald-100",
 };
 
 const RISK_RING: Record<string, string> = {
-  CRITICAL: "ring-2 ring-red-500 border-red-500",
-  BLOCKED: "ring-2 ring-red-600 border-red-600",
-  AT_RISK: "ring-2 ring-amber-500 border-amber-500",
+  CRITICAL: "ring-2 ring-rose-500 border-rose-400",
+  BLOCKED: "ring-2 ring-rose-500 border-rose-400",
+  AT_RISK: "ring-2 ring-amber-400 border-amber-400",
 };
 
 function naturalTableCompare(a: string, b: string): number {
@@ -91,19 +91,19 @@ export function ReservationTimeline({
     <div className="space-y-2">
       <div
         data-testid="reservation-timeline"
-        className="overflow-x-auto rounded-panel border border-tp-border bg-white shadow-subtle"
+        className="overflow-x-auto rounded-panel border border-white/10 bg-[#0f141b] shadow-subtle"
       >
         <div className="min-w-[900px]">
           {/* Header row */}
-          <div className="sticky top-0 z-20 flex border-b border-tp-border bg-tp-subtle/60 text-[10px] font-semibold text-tp-muted">
-            <div className="sticky left-0 z-10 w-32 shrink-0 border-r border-tp-border bg-tp-subtle px-3 py-2">
+          <div className="sticky top-0 z-20 flex border-b border-white/10 bg-[#141b24] text-[10px] font-semibold text-slate-400">
+            <div className="sticky left-0 z-10 w-32 shrink-0 border-r border-white/10 bg-[#141b24] px-3 py-2">
               Table
             </div>
             <div className="relative flex flex-1">
               {slots.map((s) => (
                 <div
                   key={s.start_utc}
-                  className="flex-1 border-r border-tp-border/60 px-1 py-2 text-center tabular-nums"
+                  className="tp-mono-num flex-1 border-r border-white/[0.06] px-1 py-2 text-center"
                 >
                   {s.label.replace(":00 ", " ").replace(":30 ", ":30")}
                 </div>
@@ -112,27 +112,27 @@ export function ReservationTimeline({
           </div>
 
           {/* Table rows (naturally sorted: T1, T2, ..., T10) */}
-          <div className="divide-y divide-tp-border">
+          <div className="divide-y divide-white/[0.08]">
             {sortedRows.map((row) => (
               <div key={row.table_id} className="flex items-stretch text-xs" data-testid={`timeline-row-${row.label}`}>
-                <div className="sticky left-0 z-10 flex w-32 shrink-0 flex-col justify-center border-r border-tp-border bg-white px-3 py-2">
-                  <span className="font-bold text-tp-ink">
+                <div className="sticky left-0 z-10 flex w-32 shrink-0 flex-col justify-center border-r border-white/10 bg-[#0f141b] px-3 py-2">
+                  <span className="font-bold text-slate-100">
                     {row.label}{" "}
-                    <span className="font-normal text-tp-muted">({row.seats}p)</span>
+                    <span className="font-normal text-slate-400">({row.seats}p)</span>
                   </span>
-                  <span className="truncate text-[10px] text-tp-muted">{row.section_name}</span>
+                  <span className="truncate text-[10px] text-slate-500">{row.section_name}</span>
                 </div>
-                <div className="relative h-12 flex-1 bg-tp-bg/40">
+                <div className="relative h-12 flex-1 bg-[#090c10]">
                   {nowPct > 0 && nowPct < 100 && (
                     <div
                       aria-hidden="true"
                       style={{ left: `${nowPct}%` }}
-                      className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-red-600/70"
+                      className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-[#a3ff52]/80"
                     />
                   )}
                   <div className="absolute inset-0 flex">
                     {slots.map((s) => (
-                      <div key={s.start_utc} className="flex-1 border-r border-tp-border/40" />
+                      <div key={s.start_utc} className="flex-1 border-r border-white/[0.04]" />
                     ))}
                   </div>
                   {row.blocks.map((b, i) => {
@@ -141,7 +141,7 @@ export function ReservationTimeline({
                     if (bEnd <= bStart) return null;
                     const leftPct = ((bStart - startMs) / totalMs) * 100;
                     const widthPct = Math.max(3, ((bEnd - bStart) / totalMs) * 100);
-                    const cls = BLOCK_STYLES[b.type] || "bg-slate-100 border-slate-300 text-slate-800";
+                    const cls = BLOCK_STYLES[b.type] || "bg-slate-600/30 border-slate-500/40 text-slate-200";
                     const riskInfo = b.type === "BOOKING" ? riskByBookingId?.[b.owner_id] : undefined;
                     const effectiveRisk = b.risk_level || riskInfo?.risk_level;
                     const ringCls = effectiveRisk ? RISK_RING[effectiveRisk] || "" : "";
@@ -158,11 +158,11 @@ export function ReservationTimeline({
                           }
                         }}
                         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                        className={`absolute top-1.5 bottom-1.5 z-20 flex items-center gap-1 truncate rounded-md border px-1.5 text-left text-[10px] font-semibold transition hover:brightness-95 ${cls} ${ringCls}`}
+                        className={`absolute top-1.5 bottom-1.5 z-20 flex items-center gap-1 truncate rounded-md border px-1.5 text-left text-[10px] font-semibold transition hover:brightness-110 ${cls} ${ringCls}`}
                       >
                         <span className="truncate">{b.label}</span>
                         {effectiveRisk && effectiveRisk !== "SAFE" && effectiveRisk !== "WATCH" && (
-                          <span className="shrink-0 rounded bg-red-600 px-1 text-[9px] font-bold text-white">
+                          <span className="shrink-0 rounded bg-rose-500 px-1 text-[9px] font-bold text-white">
                             !
                           </span>
                         )}
@@ -181,17 +181,17 @@ export function ReservationTimeline({
           data-testid="timeline-block-popover"
           role="dialog"
           aria-label="Timeline block details"
-          className="flex items-start justify-between gap-3 rounded-lg border border-tp-border bg-white p-3 text-xs shadow-sm"
+          className="flex items-start justify-between gap-3 rounded-lg border border-white/15 bg-[#141b24] p-3 text-xs text-slate-200 shadow-panel"
         >
           <div className="space-y-0.5">
-            <p className="font-bold text-tp-ink">
+            <p className="font-bold text-slate-100">
               {detailBlock.rowLabel} · {detailBlock.block.type.replaceAll("_", " ")}
             </p>
-            <p className="text-tp-muted">
+            <p className="text-slate-300">
               {detailBlock.block.label}
               {detailBlock.block.reference_code ? ` (${detailBlock.block.reference_code})` : ""}
             </p>
-            <p className="text-[11px] text-tp-muted">
+            <p className="tp-mono-num text-[11px] text-slate-400">
               Window: {detailBlock.block.start_label} – {detailBlock.block.end_label}
             </p>
           </div>

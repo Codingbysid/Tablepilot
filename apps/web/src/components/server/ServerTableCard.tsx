@@ -82,30 +82,30 @@ export function ServerTableCard({
   );
 
   const cardCls = darkMode
-    ? "border-slate-700 bg-slate-900 text-slate-100"
-    : "border-tp-border bg-white text-tp-ink";
+    ? "border-slate-700 bg-[#141b24] text-slate-100"
+    : "border-tp-border bg-[#0f141b] text-tp-ink";
   const mutedCls = darkMode ? "text-slate-400" : "text-tp-muted";
 
   const stateBadgeCls =
     vstate === "OVERRUNNING"
       ? darkMode
         ? "bg-red-950 text-red-200 border-red-800"
-        : "bg-red-50 text-red-800 border-red-200"
+        : "bg-rose-500/12 text-rose-300 border-rose-400/35"
       : vstate === "CLEANING"
         ? darkMode
           ? "bg-amber-950 text-amber-200 border-amber-800"
-          : "bg-amber-50 text-amber-900 border-amber-200"
+          : "bg-amber-500/12 text-amber-200 border-amber-400/35"
         : vstate === "OCCUPIED"
           ? darkMode
             ? "bg-blue-950 text-blue-200 border-blue-800"
-            : "bg-blue-50 text-blue-800 border-blue-200"
+            : "bg-sky-500/12 text-sky-300 border-sky-400/35"
           : vstate === "RESERVED"
             ? darkMode
               ? "bg-violet-950 text-violet-200 border-violet-800"
-              : "bg-violet-50 text-violet-800 border-violet-200"
+              : "bg-violet-500/12 text-violet-300 border-violet-400/35"
             : darkMode
               ? "bg-emerald-950 text-emerald-200 border-emerald-800"
-              : "bg-emerald-50 text-emerald-800 border-emerald-200";
+              : "bg-emerald-500/12 text-emerald-300 border-emerald-400/35";
 
   return (
     <article
@@ -144,7 +144,7 @@ export function ServerTableCard({
           className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
             darkMode
               ? "border-violet-800 bg-violet-950/60 text-violet-200"
-              : "border-violet-200 bg-violet-50 text-violet-900"
+              : "border-violet-400/35 bg-violet-500/12 text-violet-200"
           }`}
         >
           <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -178,10 +178,10 @@ export function ServerTableCard({
                 s.notes_acknowledged
                   ? darkMode
                     ? "border-emerald-800 bg-emerald-950/50 text-emerald-200"
-                    : "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-emerald-400/35 bg-emerald-500/12 text-emerald-200"
                   : darkMode
                     ? "border-amber-700 bg-amber-950/60 text-amber-100"
-                    : "border-amber-300 bg-amber-50 text-amber-950"
+                    : "border-amber-400/45 bg-amber-500/12 text-amber-100"
               }`}
             >
               <div className="flex items-center gap-1.5 font-semibold">
@@ -232,7 +232,7 @@ export function ServerTableCard({
                       s.version
                     )
                   }
-                  className="inline-flex min-h-[52px] w-full items-center justify-center rounded-xl bg-brand-700 px-4 text-base font-bold text-white hover:bg-brand-800 disabled:opacity-50"
+                  className="inline-flex min-h-[52px] w-full items-center justify-center rounded-xl bg-[#a3ff52] px-4 text-base font-bold text-[#090c10] font-semibold hover:bg-[#b6ff75] disabled:opacity-50"
                 >
                   {t.stages[nextStage] || nextStage}
                 </button>
@@ -257,7 +257,7 @@ export function ServerTableCard({
                   className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold ${
                     darkMode
                       ? "border-slate-700 bg-slate-800 text-slate-100"
-                      : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                      : "border-tp-border bg-[#0f141b] text-tp-ink hover:bg-[#1a2330]"
                   } disabled:opacity-50`}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -270,7 +270,7 @@ export function ServerTableCard({
                   className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold ${
                     darkMode
                       ? "border-slate-700 bg-slate-800 text-slate-100"
-                      : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                      : "border-tp-border bg-[#0f141b] text-tp-ink hover:bg-[#1a2330]"
                   } disabled:opacity-50`}
                 >
                   <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -283,7 +283,7 @@ export function ServerTableCard({
                   className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold ${
                     darkMode
                       ? "border-amber-800 bg-amber-950/60 text-amber-200"
-                      : "border-amber-300 bg-amber-50 text-amber-900"
+                      : "border-amber-400/45 bg-amber-500/12 text-amber-200"
                   } disabled:opacity-50`}
                 >
                   <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -339,8 +339,8 @@ export function ServerTableCard({
                   }}
                   className={`min-h-[48px] rounded-xl border px-4 text-left text-sm font-semibold ${
                     s.meal_stage === st
-                      ? "border-brand-700 bg-brand-700 text-white"
-                      : "border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+                      ? "border-[#a3ff52]/70 bg-[#a3ff52] text-[#090c10] font-semibold"
+                      : "border-tp-border bg-[#0f141b] text-tp-ink hover:bg-[#1a2330]"
                   }`}
                 >
                   {t.stages[st] || st}

@@ -9,52 +9,52 @@ import {
   type FloorTable,
   type TableVisualState,
 } from "@/lib/workspaceTypes";
-import { TableCard } from "@/components/workspace/TableCard";
+import { TableFloorCard } from "@/components/workspace/ui/OpsPrimitives";
 
 const STATE_STYLE: Record<
   TableVisualState,
   { fill: string; stroke: string; badgeBg: string; badgeText: string; shortLabel: string }
 > = {
   AVAILABLE: {
-    fill: "#ECFDF5",
-    stroke: "#15803D",
-    badgeBg: "#DCFCE7",
-    badgeText: "#166534",
-    shortLabel: "Available",
+    fill: "rgba(16, 185, 129, 0.14)",
+    stroke: "#34D399",
+    badgeBg: "rgba(16, 185, 129, 0.22)",
+    badgeText: "#6EE7B7",
+    shortLabel: "Ready",
   },
   OCCUPIED: {
-    fill: "#EFF6FF",
-    stroke: "#1D4ED8",
-    badgeBg: "#DBEAFE",
-    badgeText: "#1E40AF",
+    fill: "rgba(14, 165, 233, 0.14)",
+    stroke: "#38BDF8",
+    badgeBg: "rgba(14, 165, 233, 0.22)",
+    badgeText: "#7DD3FC",
     shortLabel: "Occupied",
   },
   RESERVED: {
-    fill: "#F5F3FF",
-    stroke: "#7C3AED",
-    badgeBg: "#EDE9FE",
-    badgeText: "#5B21B6",
-    shortLabel: "Reserved",
+    fill: "rgba(139, 92, 246, 0.16)",
+    stroke: "#A78BFA",
+    badgeBg: "rgba(139, 92, 246, 0.26)",
+    badgeText: "#C4B5FD",
+    shortLabel: "Protected",
   },
   CLEANING: {
-    fill: "#FFFBEB",
-    stroke: "#B45309",
-    badgeBg: "#FEF3C7",
-    badgeText: "#92400E",
+    fill: "rgba(245, 158, 11, 0.14)",
+    stroke: "#FBBF24",
+    badgeBg: "rgba(245, 158, 11, 0.22)",
+    badgeText: "#FCD34D",
     shortLabel: "Cleaning",
   },
   OVERRUNNING: {
-    fill: "#FEF2F2",
-    stroke: "#B91C1C",
-    badgeBg: "#FEE2E2",
-    badgeText: "#991B1B",
-    shortLabel: "Overrunning",
+    fill: "rgba(244, 63, 94, 0.20)",
+    stroke: "#FB7185",
+    badgeBg: "rgba(244, 63, 94, 0.30)",
+    badgeText: "#FDA4AF",
+    shortLabel: "Overrun",
   },
   CLOSED: {
-    fill: "#F1F5F9",
+    fill: "rgba(100, 116, 139, 0.16)",
     stroke: "#64748B",
-    badgeBg: "#E2E8F0",
-    badgeText: "#334155",
+    badgeBg: "rgba(100, 116, 139, 0.24)",
+    badgeText: "#CBD5E1",
     shortLabel: "Closed",
   },
 };
@@ -184,17 +184,17 @@ export function FloorCanvas({
   };
 
   return (
-    <div className="flex h-full min-h-[400px] flex-col rounded-panel border border-tp-border bg-white shadow-subtle">
+    <div className="flex h-full min-h-[400px] flex-col rounded-panel border border-white/10 bg-[#0f141b] shadow-subtle">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-tp-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by section">
           <button
             type="button"
             onClick={() => { setSectionFilter("ALL"); resetView(); }}
-            className={`min-h-[32px] rounded-full px-2.5 text-xs font-medium transition ${
+            className={`min-h-[32px] rounded-full border px-2.5 text-xs font-medium transition ${
               sectionFilter === "ALL"
-                ? "bg-tp-sidebar text-white"
-                : "bg-tp-subtle text-tp-muted hover:text-tp-ink"
+                ? "border-[#a3ff52]/40 bg-[#a3ff52]/15 text-[#a3ff52]"
+                : "border-white/10 bg-[#141b24] text-slate-300 hover:border-white/20 hover:text-white"
             }`}
           >
             All sections ({tables.length})
@@ -206,10 +206,10 @@ export function FloorCanvas({
                 key={sec.code}
                 type="button"
                 onClick={() => { setSectionFilter(sec.code); resetView(); }}
-                className={`min-h-[32px] rounded-full px-2.5 text-xs font-medium transition ${
+                className={`min-h-[32px] rounded-full border px-2.5 text-xs font-medium transition ${
                   sectionFilter === sec.code
-                    ? "bg-tp-sidebar text-white"
-                    : "bg-tp-subtle text-tp-muted hover:text-tp-ink"
+                    ? "border-[#a3ff52]/40 bg-[#a3ff52]/15 text-[#a3ff52]"
+                    : "border-white/10 bg-[#141b24] text-slate-300 hover:border-white/20 hover:text-white"
                 }`}
               >
                 {sec.name} ({count})
@@ -223,7 +223,7 @@ export function FloorCanvas({
             aria-label="Filter by table status"
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); resetView(); }}
-            className="min-h-[32px] rounded-lg border border-tp-border bg-white px-2 text-xs font-medium text-tp-ink"
+            className="min-h-[32px] rounded-lg border border-white/10 bg-[#141b24] px-2 text-xs font-medium text-slate-200"
           >
             <option value="ALL">All statuses</option>
             <option value="AVAILABLE">Available</option>
@@ -234,13 +234,13 @@ export function FloorCanvas({
             <option value="CLOSED">Closed</option>
           </select>
 
-          <div className="inline-flex rounded-lg border border-tp-border bg-tp-subtle p-0.5">
+          <div className="inline-flex rounded-lg border border-white/10 bg-[#090c10] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode("map")}
               aria-pressed={viewMode === "map"}
               className={`inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 text-xs font-medium ${
-                viewMode === "map" ? "bg-white text-tp-ink shadow-subtle" : "text-tp-muted"
+                viewMode === "map" ? "bg-[#1a2330] text-[#a3ff52]" : "text-slate-400 hover:text-slate-200"
               }`}
             >
               <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -251,7 +251,7 @@ export function FloorCanvas({
               onClick={() => setViewMode("list")}
               aria-pressed={viewMode === "list"}
               className={`inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 text-xs font-medium ${
-                viewMode === "list" ? "bg-white text-tp-ink shadow-subtle" : "text-tp-muted"
+                viewMode === "list" ? "bg-[#1a2330] text-[#a3ff52]" : "text-slate-400 hover:text-slate-200"
               }`}
             >
               <List className="h-3.5 w-3.5" aria-hidden="true" />
@@ -262,14 +262,14 @@ export function FloorCanvas({
       </div>
 
       {readOnlyNotice && (
-        <div className="border-b border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-900">
+        <div className="border-b border-violet-400/25 bg-violet-500/10 px-3 py-1.5 text-xs font-medium text-violet-200">
           {readOnlyNotice}
         </div>
       )}
 
       {/* Map Canvas or Keyboard-Accessible List */}
       {viewMode === "map" ? (
-        <div className="relative flex-1 overflow-hidden bg-[#F8FAFC]">
+        <div className="relative flex-1 overflow-hidden bg-[#090c10]">
           <div
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -300,19 +300,20 @@ export function FloorCanvas({
                     width={zone.maxX - zone.minX + 32}
                     height={zone.maxY - zone.minY + 46}
                     rx={14}
-                    fill="#FFFFFF"
-                    stroke="#E2E8F0"
+                    fill="#0F141B"
+                    stroke="rgba(255,255,255,0.10)"
                     strokeWidth={1.2}
                     strokeDasharray="4 4"
                   />
                   <text
                     x={zone.minX - 4}
                     y={zone.minY - 12}
-                    fontSize={12}
+                    fontSize={11}
                     fontWeight={700}
-                    fill="#475467"
+                    fill="#94A3B8"
+                    style={{ letterSpacing: "0.06em" }}
                   >
-                    {zone.name} · {zone.count} tables
+                    {zone.name.toUpperCase()} · {zone.count} TABLES
                   </text>
                 </g>
               ))}
@@ -367,7 +368,7 @@ export function FloorCanvas({
                         height={t.height + 8}
                         rx={t.shape === "circle" ? Math.max(t.width, t.height) / 2 : 14}
                         fill="none"
-                        stroke="#0F766E"
+                        stroke="#A3FF52"
                         strokeWidth={2.5}
                         strokeDasharray="5 3"
                       />
@@ -379,7 +380,7 @@ export function FloorCanvas({
                         rx={t.width / 2}
                         ry={t.height / 2}
                         fill={st.fill}
-                        stroke={isSelected ? "#0F766E" : st.stroke}
+                        stroke={isSelected ? "#A3FF52" : st.stroke}
                         strokeWidth={isSelected ? 3.2 : 1.5}
                       />
                     ) : (
@@ -390,7 +391,7 @@ export function FloorCanvas({
                         height={t.height}
                         rx={t.shape === "booth" ? 16 : 10}
                         fill={st.fill}
-                        stroke={isSelected ? "#0F766E" : st.stroke}
+                        stroke={isSelected ? "#A3FF52" : st.stroke}
                         strokeWidth={isSelected ? 3.2 : 1.5}
                       />
                     )}
@@ -417,7 +418,7 @@ export function FloorCanvas({
                       y={t.y + 20}
                       fontSize={12.5}
                       fontWeight={700}
-                      fill="#101828"
+                      fill="#F1F5F9"
                     >
                       {t.label}
                     </text>
@@ -427,7 +428,7 @@ export function FloorCanvas({
                       textAnchor="end"
                       fontSize={10}
                       fontWeight={600}
-                      fill="#475467"
+                      fill="#94A3B8"
                     >
                       {t.seats}p
                     </text>
@@ -445,7 +446,7 @@ export function FloorCanvas({
                       y={t.y + t.height - 10}
                       fontSize={8.5}
                       fontWeight={500}
-                      fill="#475467"
+                      fill="#94A3B8"
                     >
                       {isStepFree ? "Step-free · " : ""}
                       {t.seats} seats
@@ -459,28 +460,28 @@ export function FloorCanvas({
           </div>
 
           {overview && (
-            <div className="absolute inset-x-2 top-2 pointer-events-none text-center text-xs text-tp-muted">
+            <div className="pointer-events-none absolute inset-x-2 top-2 text-center text-xs text-slate-400">
               Overview shows table ID and status. Zoom in for times and capacity.
             </div>
           )}
           {/* Zoom controls */}
-          <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-lg border border-tp-border bg-white/95 p-1 shadow-subtle">
+          <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-lg border border-white/15 bg-[#0f141b]/95 p-1 shadow-panel backdrop-blur">
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
               aria-label="Zoom out"
-              className="flex h-11 w-11 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
+              className="flex h-11 w-11 items-center justify-center rounded text-slate-200 hover:bg-white/[0.08]"
             >
               <Minus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            <span className="min-w-[40px] text-center tabular-nums text-[11px] font-medium text-tp-muted">
+            <span className="tp-mono-num min-w-[40px] text-center text-[11px] font-medium text-slate-300">
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
               onClick={() => setZoom((z) => Math.min(3.5, Number((z + 0.15).toFixed(2))))}
               aria-label="Zoom in"
-              className="flex h-11 w-11 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
+              className="flex h-11 w-11 items-center justify-center rounded text-slate-200 hover:bg-white/[0.08]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -488,48 +489,88 @@ export function FloorCanvas({
               type="button"
               onClick={resetView}
               aria-label="Fit floor to screen"
-              className="flex h-11 w-11 items-center justify-center rounded text-tp-ink hover:bg-tp-subtle"
+              className="flex h-11 w-11 items-center justify-center rounded text-slate-200 hover:bg-white/[0.08]"
             >
               <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
       ) : (
-        <div className="grid flex-1 grid-cols-1 gap-2 overflow-y-auto p-3 sm:grid-cols-2">
-          {filteredTables.map((t) => (
-            <TableCard
-              key={t.id}
-              table={t}
-              selected={t.id === selectedTableId}
-              recommended={recommendedSet.has(t.id)}
-              dimmed={dimIncompatible && !recommendedSet.has(t.id) && t.id !== selectedTableId}
-              onSelect={onSelectTable}
-            />
-          ))}
+        <div className="flex-1 space-y-5 overflow-y-auto bg-[#090c10] p-3">
+          {sectionZones.map((zone, idx) => {
+            const zoneTables = filteredTables.filter((t) => t.section_code === zone.code);
+            return (
+              <div key={zone.code} className="space-y-2.5">
+                <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+                  <h3 className="tp-mono-num text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+                    {String(idx + 1).padStart(2, "0")} {zone.name} · {zoneTables.length} tables
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                  {zoneTables.map((t) => {
+                    const overrunMins =
+                      t.session?.overrun_flagged && t.session.elapsed_minutes != null
+                        ? Math.max(1, t.session.elapsed_minutes - 75)
+                        : null;
+                    return (
+                      <TableFloorCard
+                        key={t.id}
+                        testId={`table-card-${t.label}`}
+                        label={t.label}
+                        seats={t.seats}
+                        state={t.physical_state}
+                        selected={t.id === selectedTableId}
+                        verifiedFeatures={t.verified_features}
+                        guestName={t.session ? `Party of ${t.session.party_size}` : null}
+                        partySize={t.session?.party_size ?? null}
+                        mealStage={t.session?.meal_stage ?? null}
+                        elapsedMinutes={t.session?.elapsed_minutes ?? null}
+                        overrunMinutes={overrunMins}
+                        unacknowledgedNotesCount={
+                          t.session?.service_notes && !t.session.notes_acknowledged ? 1 : 0
+                        }
+                        protectedBooking={
+                          t.next_commitment
+                            ? {
+                                guestName: t.next_commitment.guest_display_name || "Reserved",
+                                partySize: t.next_commitment.party_size ?? 0,
+                                promisedTime: t.next_commitment.local_start_label,
+                              }
+                            : null
+                        }
+                        closureReason={t.closure_reason}
+                        onClick={() => onSelectTable(t.id)}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
       {/* Persistent legend: text + symbol, not colour alone */}
-      <div className="flex flex-wrap items-center gap-3 border-t border-tp-border px-3 py-2 text-[11px] text-tp-muted">
+      <div className="flex flex-wrap items-center gap-3 border-t border-white/10 bg-[#0f141b] px-3 py-2 text-[11px] text-slate-400">
         {(
           [
-            ["AVAILABLE", "○"],
-            ["OCCUPIED", "●"],
-            ["RESERVED", "◇"],
-            ["CLEANING", "◌"],
-            ["OVERRUNNING", "!"],
-            ["CLOSED", "×"],
+            ["AVAILABLE", "○", "text-emerald-300"],
+            ["OCCUPIED", "●", "text-sky-300"],
+            ["RESERVED", "◇", "text-violet-300"],
+            ["CLEANING", "◌", "text-amber-300"],
+            ["OVERRUNNING", "!", "text-rose-400"],
+            ["CLOSED", "×", "text-slate-400"],
           ] as const
-        ).map(([k, mark]) => (
+        ).map(([k, mark, color]) => (
           <span key={k} className="inline-flex items-center gap-1.5">
-            <span className="font-bold text-tp-ink" aria-hidden="true">
+            <span className={`font-bold ${color}`} aria-hidden="true">
               {mark}
             </span>
             <span>{STATE_STYLE[k].shortLabel}</span>
           </span>
         ))}
         <span className="inline-flex items-center gap-1.5">
-          <span className="font-bold text-tp-ink" aria-hidden="true">
+          <span className="font-bold text-[#a3ff52]" aria-hidden="true">
             ★
           </span>
           <span>Recommended</span>

@@ -23,10 +23,10 @@ export function ConnectionStatus({
         : "Offline / stale";
   const cls =
     syncState === "live"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-300"
       : syncState === "polling"
-        ? "border-amber-200 bg-amber-50 text-amber-900"
-        : "border-red-200 bg-red-50 text-red-800";
+        ? "border-amber-400/35 bg-amber-500/12 text-amber-300"
+        : "border-rose-400/40 bg-rose-500/14 text-rose-300";
 
   const Icon = syncState === "stale" ? WifiOff : Wifi;
 
@@ -39,7 +39,7 @@ export function ConnectionStatus({
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>{label}</span>
         {lastSyncedAt && (
-          <span className="tabular-nums font-normal opacity-80">
+          <span className="tp-mono-num font-normal opacity-80">
             · {formatIstTime(lastSyncedAt)}
           </span>
         )}
@@ -48,7 +48,7 @@ export function ConnectionStatus({
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-red-200 bg-white px-2 text-[11px] font-semibold text-red-800 hover:bg-red-50"
+          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25"
         >
           <RefreshCw className="h-3 w-3" aria-hidden="true" />
           Retry

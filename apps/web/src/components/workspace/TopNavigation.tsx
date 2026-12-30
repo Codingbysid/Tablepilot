@@ -54,11 +54,11 @@ export function TopNavigation({
   const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-[56px] flex-wrap items-center justify-between gap-2 border-b border-tp-border bg-white px-3 py-2 sm:px-4">
+    <header className="sticky top-0 z-30 flex min-h-[56px] flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0f141b]/95 px-3 py-2 backdrop-blur sm:px-4">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <div className="min-w-0">
           {organizationName && (
-            <p className="hidden truncate text-[10px] font-medium uppercase tracking-wide text-tp-muted lg:block">
+            <p className="hidden truncate text-[10px] font-medium uppercase tracking-wide text-slate-400 lg:block">
               {organizationName}
             </p>
           )}
@@ -72,7 +72,7 @@ export function TopNavigation({
           />
         </div>
 
-        <span className="hidden h-5 w-px bg-tp-border sm:block" aria-hidden="true" />
+        <span className="hidden h-5 w-px bg-white/10 sm:block" aria-hidden="true" />
 
         <ShiftSelector
           shiftName={shiftName}
@@ -82,7 +82,7 @@ export function TopNavigation({
 
         <span
           data-testid="outlet-clock"
-          className="hidden tabular-nums text-xs font-semibold text-tp-ink lg:inline"
+          className="tp-mono-num hidden rounded-md border border-white/10 bg-[#141b24] px-2 py-1 text-[11px] font-semibold text-slate-200 lg:inline"
         >
           {localTimeIso ? `${formatIstTime(localTimeIso)} IST` : "—"}
         </span>
@@ -96,7 +96,7 @@ export function TopNavigation({
             type="button"
             onClick={onOpenSearch}
             aria-label="Search guests, reservations, and tables"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-tp-border bg-white px-2.5 text-xs font-medium text-tp-muted hover:bg-tp-subtle hover:text-tp-ink"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/10 bg-[#141b24] px-2.5 text-xs font-medium text-slate-300 hover:border-white/20 hover:bg-[#1a2330] hover:text-white"
           >
             <Search className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden xl:inline">Search</span>
@@ -107,7 +107,7 @@ export function TopNavigation({
           type="button"
           onClick={onOpenAssistant}
           data-testid="ask-tablepilot-toggle"
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-2.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 px-2.5 text-xs font-semibold text-[#a3ff52] hover:bg-[#a3ff52]/20"
         >
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">Ask TablePilot</span>
@@ -117,11 +117,11 @@ export function TopNavigation({
           type="button"
           onClick={onOpenAlerts}
           aria-label={`Open alerts (${alertCount})`}
-          className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-tp-border bg-white text-tp-ink hover:bg-tp-subtle"
+          className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#141b24] text-slate-200 hover:bg-[#1a2330]"
         >
           <Bell className="h-4 w-4" aria-hidden="true" />
           {alertCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white tabular-nums">
+            <span className="tp-mono-num absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
               {alertCount}
             </span>
           )}
@@ -134,18 +134,18 @@ export function TopNavigation({
             data-testid="dev-tools-toggle"
             aria-label="Open testing tools"
             title="Non-production testing workspace"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-400/35 bg-amber-500/12 text-amber-300 hover:bg-amber-500/20"
           >
             <Wrench className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
 
-        <div className="hidden items-center gap-2 border-l border-tp-border pl-2 xl:flex">
+        <div className="hidden items-center gap-2 border-l border-white/10 pl-2 xl:flex">
           <div className="text-right leading-tight">
-            <p className="max-w-[120px] truncate text-xs font-semibold text-tp-ink">
+            <p className="max-w-[120px] truncate text-xs font-semibold text-slate-100">
               {employeeName}
             </p>
-            <p className="text-[10px] font-medium text-tp-muted">{roleLabel}</p>
+            <p className="text-[10px] font-medium text-slate-400">{roleLabel}</p>
           </div>
         </div>
       </div>

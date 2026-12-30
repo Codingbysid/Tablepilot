@@ -135,17 +135,17 @@ export default function ManageBookingPage() {
 
   return (
     <main className="mx-auto max-w-xl px-4 py-6 sm:px-6">
-      <Link href="/" className="text-xs font-medium text-brand-700 hover:underline">
+      <Link href="/" className="text-xs font-medium text-[#a3ff52] hover:underline">
         ← Home
       </Link>
-      <h1 className="mt-2 text-2xl font-bold text-stone-900">Manage Reservation</h1>
+      <h1 className="mt-2 text-2xl font-bold text-slate-100">Manage Reservation</h1>
 
-      {loading && <p className="mt-4 text-sm text-stone-600">Loading your booking...</p>}
+      {loading && <p className="mt-4 text-sm text-slate-300">Loading your booking...</p>}
 
       {errorMsg && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+          className="mt-4 rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-sm text-rose-200"
         >
           {errorMsg}
         </div>
@@ -153,33 +153,33 @@ export default function ManageBookingPage() {
       {infoMsg && (
         <div
           role="status"
-          className="mt-4 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900"
+          className="mt-4 rounded-lg border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-3 text-sm text-[#a3ff52]"
         >
           {infoMsg}
         </div>
       )}
 
       {booking && (
-        <section className="mt-4 space-y-5 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
+        <section className="mt-4 space-y-5 rounded-xl border border-white/10 bg-[#0f141b] p-5 shadow-sm">
           <div className="flex items-start justify-between gap-2 border-b border-stone-100 pb-3">
             <div>
-              <p className="text-xs font-semibold text-stone-500">
+              <p className="text-xs font-semibold text-slate-400">
                 Reference {booking.reference_code}
               </p>
-              <h2 className="text-lg font-bold text-stone-900">
+              <h2 className="text-lg font-bold text-slate-100">
                 {formatIstDateTime(booking.scheduled_start_utc)}
               </h2>
-              <p className="text-xs text-stone-600">
+              <p className="text-xs text-slate-300">
                 {booking.party_size} guests · v{booking.version}
               </p>
             </div>
             <span
               className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
                 booking.status === "CONFIRMED"
-                  ? "bg-brand-100 text-brand-800"
+                  ? "bg-[#a3ff52]/15 text-[#a3ff52]"
                   : booking.status === "CANCELLED"
-                    ? "bg-stone-200 text-stone-700"
-                    : "bg-amber-100 text-amber-900"
+                    ? "bg-[#1a2330] text-slate-200"
+                    : "bg-amber-500/20 text-amber-200"
               }`}
             >
               {booking.status}
@@ -187,7 +187,7 @@ export default function ManageBookingPage() {
           </div>
 
           {booking.status === "CHECKED_IN" ? (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="rounded-lg border border-amber-400/35 bg-amber-500/12 p-3 text-sm text-amber-200">
               You are already checked in. Please speak with the host desk for any
               changes or cancellations.
             </p>
@@ -195,14 +195,14 @@ export default function ManageBookingPage() {
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="edit-size" className="block text-sm font-medium text-stone-800">
+                  <label htmlFor="edit-size" className="block text-sm font-medium text-slate-100">
                     Party size
                   </label>
                   <select
                     id="edit-size"
                     value={partySize}
                     onChange={(e) => setPartySize(Number(e.target.value))}
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f141b] px-3 text-sm"
                   >
                     {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                       <option key={n} value={n}>
@@ -212,7 +212,7 @@ export default function ManageBookingPage() {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="edit-time" className="block text-sm font-medium text-stone-800">
+                  <label htmlFor="edit-time" className="block text-sm font-medium text-slate-100">
                     Time (IST)
                   </label>
                   <input
@@ -221,12 +221,12 @@ export default function ManageBookingPage() {
                     step={900}
                     value={localTime}
                     onChange={(e) => setLocalTime(e.target.value)}
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 px-3 text-sm"
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 px-3 text-sm"
                   />
                 </div>
               </div>
 
-              <label className="flex min-h-[36px] items-center gap-2 text-sm text-stone-800">
+              <label className="flex min-h-[36px] items-center gap-2 text-sm text-slate-100">
                 <input
                   type="checkbox"
                   checked={stepFree}
@@ -237,7 +237,7 @@ export default function ManageBookingPage() {
               </label>
 
               <div>
-                <label htmlFor="edit-notes" className="block text-sm font-medium text-stone-800">
+                <label htmlFor="edit-notes" className="block text-sm font-medium text-slate-100">
                   Service / allergy notes
                 </label>
                 <textarea
@@ -245,7 +245,7 @@ export default function ManageBookingPage() {
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-lg border border-white/15 px-3 py-2 text-sm"
                 />
               </div>
 
@@ -253,7 +253,7 @@ export default function ManageBookingPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[44px] flex-1 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
+                  className="min-h-[44px] flex-1 rounded-lg bg-[#a3ff52] px-4 py-2 text-sm font-semibold text-[#090c10] font-semibold hover:bg-[#b6ff75] disabled:opacity-50"
                 >
                   {saving ? "Updating..." : "Save Change Atomically"}
                 </button>
@@ -261,12 +261,12 @@ export default function ManageBookingPage() {
                   type="button"
                   disabled={saving}
                   onClick={handleCancel}
-                  className="min-h-[44px] rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  className="min-h-[44px] rounded-lg border border-rose-400/45 bg-[#0f141b] px-4 py-2 text-sm font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                 >
                   Cancel Booking
                 </button>
               </div>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-slate-400">
                 Failed changes never cancel or alter your existing confirmed booking.
               </p>
             </form>

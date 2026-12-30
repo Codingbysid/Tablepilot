@@ -208,25 +208,25 @@ export default function BookOutletPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-6 sm:px-6">
       <div className="mb-4 flex items-center justify-between gap-2">
-        <Link href="/" className="text-xs font-medium text-brand-700 hover:underline">
+        <Link href="/" className="text-xs font-medium text-[#a3ff52] hover:underline">
           ← Home
         </Link>
         <Link
           href={`/queue/${slug}`}
-          className="text-xs font-medium text-stone-600 hover:text-stone-900 hover:underline"
+          className="text-xs font-medium text-slate-300 hover:text-white hover:underline"
         >
           Walk-in waitlist
         </Link>
       </div>
 
       <header className="mb-6 space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#a3ff52]">
           {availability?.outlet.code || slug.toUpperCase()} · Asia/Kolkata
         </p>
-        <h1 className="text-2xl font-bold text-stone-900">
+        <h1 className="text-2xl font-bold text-slate-100">
           {availability?.outlet.name || "Reserve a table"}
         </h1>
-        <p className="text-xs text-stone-600">
+        <p className="text-xs text-slate-300">
           Online holds last 3 minutes. Dining window is 75 min + 10 min reset. Need
           help? {availability?.outlet.support_contact || "Contact front desk"}.
         </p>
@@ -235,7 +235,7 @@ export default function BookOutletPage() {
       {errorMsg && (
         <div
           role="alert"
-          className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+          className="mb-4 rounded-lg border border-rose-400/35 bg-rose-500/12 p-3 text-sm text-rose-200"
         >
           {errorMsg}
         </div>
@@ -244,55 +244,55 @@ export default function BookOutletPage() {
       {confirmed ? (
         <section
           aria-live="polite"
-          className="space-y-4 rounded-xl border border-brand-200 bg-brand-50 p-5"
+          className="space-y-4 rounded-xl border border-[#a3ff52]/30 bg-[#a3ff52]/10 p-5"
         >
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-brand-800">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#a3ff52]">
               Booking Confirmed
             </p>
-            <h2 className="mt-1 text-xl font-bold text-stone-900">
+            <h2 className="mt-1 text-xl font-bold text-slate-100">
               Reference: {confirmed.reference_code}
             </h2>
           </div>
           <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-xs text-stone-600">When (local time)</dt>
-              <dd className="font-medium text-stone-900">
+              <dt className="text-xs text-slate-300">When (local time)</dt>
+              <dd className="font-medium text-slate-100">
                 {formatIstDateTime(confirmed.scheduled_start_utc)}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-stone-600">Party size</dt>
-              <dd className="font-medium text-stone-900">{confirmed.party_size} guests</dd>
+              <dt className="text-xs text-slate-300">Party size</dt>
+              <dd className="font-medium text-slate-100">{confirmed.party_size} guests</dd>
             </div>
             <div>
-              <dt className="text-xs text-stone-600">Guaranteed features</dt>
-              <dd className="font-medium text-stone-900">
+              <dt className="text-xs text-slate-300">Guaranteed features</dt>
+              <dd className="font-medium text-slate-100">
                 {confirmed.required_features.length > 0
                   ? confirmed.required_features.join(", ")
                   : "Standard seating"}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-stone-600">Notifications</dt>
-              <dd className="font-medium text-stone-900">
+              <dt className="text-xs text-slate-300">Notifications</dt>
+              <dd className="font-medium text-slate-100">
                 Simulated locally (no message sent)
               </dd>
             </div>
           </dl>
 
           {manageUrl && (
-            <div className="rounded-lg border border-brand-200 bg-white p-3">
-              <p className="text-xs font-semibold text-stone-800">
+            <div className="rounded-lg border border-[#a3ff52]/30 bg-[#0f141b] p-3">
+              <p className="text-xs font-semibold text-slate-100">
                 Save your private management link
               </p>
-              <p className="mt-1 text-xs text-stone-600">
+              <p className="mt-1 text-xs text-slate-300">
                 Keep this link available to edit or cancel before check-in. No app
                 install required.
               </p>
               <Link
                 href={manageUrl}
-                className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
+                className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#a3ff52] px-4 py-2 text-sm font-semibold text-[#090c10] font-semibold hover:bg-[#b6ff75]"
               >
                 Manage Booking
               </Link>
@@ -306,34 +306,34 @@ export default function BookOutletPage() {
               setHold(null);
               void loadAvailability();
             }}
-            className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-50"
+            className="min-h-[44px] rounded-lg border border-white/15 bg-[#0f141b] px-4 py-2 text-sm font-medium text-slate-100 hover:bg-[#1a2330]"
           >
             Make another reservation
           </button>
         </section>
       ) : hold ? (
-        <section className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
+        <section className="space-y-4 rounded-xl border border-white/10 bg-[#0f141b] p-5 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-stone-100 pb-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+              <p className="text-xs font-semibold uppercase tracking-wide text-amber-300">
                 Table Held · Pending Confirmation
               </p>
-              <h2 className="text-lg font-bold text-stone-900">
+              <h2 className="text-lg font-bold text-slate-100">
                 {formatIstDateTime(hold.scheduled_start_utc)}
               </h2>
-              <p className="text-xs text-stone-600">
+              <p className="text-xs text-slate-300">
                 {hold.party_size} guests · Hold ref {hold.reference_code}
               </p>
             </div>
             <div
               role="timer"
               aria-live="polite"
-              className="rounded-lg bg-amber-50 px-3 py-1.5 text-center"
+              className="rounded-lg bg-amber-500/12 px-3 py-1.5 text-center"
             >
-              <span className="block text-[10px] font-semibold uppercase text-amber-800">
+              <span className="block text-[10px] font-semibold uppercase text-amber-300">
                 Hold expires in
               </span>
-              <span className="font-mono text-base font-bold text-amber-900">
+              <span className="font-mono text-base font-bold text-amber-200">
                 {Math.floor(secondsLeft / 60)}:
                 {String(secondsLeft % 60).padStart(2, "0")}
               </span>
@@ -341,7 +341,7 @@ export default function BookOutletPage() {
           </div>
 
           {hold.relaxed_preferences.length > 0 && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+            <p className="rounded-lg border border-amber-400/35 bg-amber-500/12 p-2.5 text-xs text-amber-200">
               Preference relaxed: {hold.relaxed_preferences.join(", ")}. Your required
               accessibility features are still guaranteed.
             </p>
@@ -349,7 +349,7 @@ export default function BookOutletPage() {
 
           <form onSubmit={handleConfirm} className="space-y-4">
             <div>
-              <label htmlFor="guest-name" className="block text-sm font-medium text-stone-800">
+              <label htmlFor="guest-name" className="block text-sm font-medium text-slate-100">
                 Display name
               </label>
               <input
@@ -359,13 +359,13 @@ export default function BookOutletPage() {
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
                 placeholder="e.g. Meera Iyer"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 px-3 text-sm"
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 px-3 text-sm"
               />
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <label htmlFor="contact-method" className="block text-sm font-medium text-stone-800">
+                <label htmlFor="contact-method" className="block text-sm font-medium text-slate-100">
                   Contact method
                 </label>
                 <select
@@ -374,7 +374,7 @@ export default function BookOutletPage() {
                   onChange={(e) =>
                     setContactMethod(e.target.value as "phone" | "email" | "whatsapp")
                   }
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f141b] px-3 text-sm"
                 >
                   <option value="phone">Phone</option>
                   <option value="email">Email</option>
@@ -382,7 +382,7 @@ export default function BookOutletPage() {
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="contact-value" className="block text-sm font-medium text-stone-800">
+                <label htmlFor="contact-value" className="block text-sm font-medium text-slate-100">
                   Contact detail
                 </label>
                 <input
@@ -392,13 +392,13 @@ export default function BookOutletPage() {
                   value={contactValue}
                   onChange={(e) => setContactValue(e.target.value)}
                   placeholder="+91 90000 00000"
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 px-3 text-sm"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 px-3 text-sm"
                 />
               </div>
             </div>
 
-            <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs text-stone-700">
-              <p className="font-semibold text-stone-900">Service policy</p>
+            <div className="rounded-lg border border-white/10 bg-[#090c10] p-3 text-xs text-slate-200">
+              <p className="font-semibold text-slate-100">Service policy</p>
               <p className="mt-1">
                 Early check-in opens 15 minutes before your slot. After 10 minutes late
                 the host reviews the table before releasing it. Allergy notes require
@@ -410,14 +410,14 @@ export default function BookOutletPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-[44px] flex-1 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
+                className="min-h-[44px] flex-1 rounded-lg bg-[#a3ff52] px-4 py-2 text-sm font-semibold text-[#090c10] font-semibold hover:bg-[#b6ff75] disabled:opacity-50"
               >
                 {submitting ? "Confirming..." : "Confirm Booking"}
               </button>
               <button
                 type="button"
                 onClick={() => setHold(null)}
-                className="min-h-[44px] rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800"
+                className="min-h-[44px] rounded-lg border border-white/15 bg-[#0f141b] px-4 py-2 text-sm font-medium text-slate-100"
               >
                 Change time
               </button>
@@ -428,11 +428,11 @@ export default function BookOutletPage() {
         <div className="space-y-6">
           <section
             aria-label="Search criteria"
-            className="space-y-4 rounded-xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5"
+            className="space-y-4 rounded-xl border border-white/10 bg-[#0f141b] p-4 shadow-sm sm:p-5"
           >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="service-date" className="block text-sm font-medium text-stone-800">
+                <label htmlFor="service-date" className="block text-sm font-medium text-slate-100">
                   Date
                 </label>
                 <input
@@ -440,18 +440,18 @@ export default function BookOutletPage() {
                   type="date"
                   value={serviceDate}
                   onChange={(e) => setServiceDate(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 px-3 text-sm"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 px-3 text-sm"
                 />
               </div>
               <div>
-                <label htmlFor="party-size" className="block text-sm font-medium text-stone-800">
+                <label htmlFor="party-size" className="block text-sm font-medium text-slate-100">
                   Party size
                 </label>
                 <select
                   id="party-size"
                   value={partySize}
                   onChange={(e) => setPartySize(Number(e.target.value))}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-stone-300 bg-white px-3 text-sm"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f141b] px-3 text-sm"
                 >
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
                     <option key={n} value={n}>
@@ -462,11 +462,11 @@ export default function BookOutletPage() {
               </div>
             </div>
 
-            <fieldset className="rounded-lg border border-brand-200 bg-brand-50/50 p-3">
-              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-brand-800">
+            <fieldset className="rounded-lg border border-[#a3ff52]/30 bg-brand-50/50 p-3">
+              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-[#a3ff52]">
                 Required access &amp; seating features (mandatory)
               </legend>
-              <p className="mb-2 text-xs text-stone-600">
+              <p className="mb-2 text-xs text-slate-300">
                 Verified requirements are strictly enforced and never overridden by
                 preferences.
               </p>
@@ -474,7 +474,7 @@ export default function BookOutletPage() {
                 {REQUIRED_OPTIONS.map((opt) => (
                   <label
                     key={opt.id}
-                    className="flex min-h-[36px] items-center gap-2 text-sm text-stone-900"
+                    className="flex min-h-[36px] items-center gap-2 text-sm text-slate-100"
                   >
                     <input
                       type="checkbox"
@@ -482,13 +482,13 @@ export default function BookOutletPage() {
                       onChange={() =>
                         toggleItem(requiredFeatures, setRequiredFeatures, opt.id)
                       }
-                      className="h-4 w-4 rounded border-stone-400 text-brand-700"
+                      className="h-4 w-4 rounded border-stone-400 text-[#a3ff52]"
                     />
                     {opt.label}
                   </label>
                 ))}
                 <div className="pt-1">
-                  <label htmlFor="custom-req" className="block text-xs text-stone-600">
+                  <label htmlFor="custom-req" className="block text-xs text-slate-300">
                     Other requirement (escalates to staff)
                   </label>
                   <input
@@ -497,24 +497,24 @@ export default function BookOutletPage() {
                     value={customReq}
                     onChange={(e) => setCustomReq(e.target.value)}
                     placeholder="e.g. wheelchair_lift"
-                    className="mt-1 min-h-[40px] w-full rounded-lg border border-stone-300 bg-white px-3 text-xs"
+                    className="mt-1 min-h-[40px] w-full rounded-lg border border-white/15 bg-[#0f141b] px-3 text-xs"
                   />
                 </div>
               </div>
             </fieldset>
 
-            <fieldset className="rounded-lg border border-stone-200 bg-stone-50 p-3">
-              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-stone-700">
+            <fieldset className="rounded-lg border border-white/10 bg-[#090c10] p-3">
+              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-200">
                 Optional seating preferences
               </legend>
-              <p className="mb-2 text-xs text-stone-600">
+              <p className="mb-2 text-xs text-slate-300">
                 May be relaxed with clear disclosure if unavailable.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 {PREFERENCE_OPTIONS.map((opt) => (
                   <label
                     key={opt.id}
-                    className="flex min-h-[36px] items-center gap-2 text-sm text-stone-800"
+                    className="flex min-h-[36px] items-center gap-2 text-sm text-slate-100"
                   >
                     <input
                       type="checkbox"
@@ -522,7 +522,7 @@ export default function BookOutletPage() {
                       onChange={() =>
                         toggleItem(optionalPrefs, setOptionalPrefs, opt.id)
                       }
-                      className="h-4 w-4 rounded border-stone-400 text-brand-700"
+                      className="h-4 w-4 rounded border-stone-400 text-[#a3ff52]"
                     />
                     {opt.label}
                   </label>
@@ -531,7 +531,7 @@ export default function BookOutletPage() {
             </fieldset>
 
             <div>
-              <label htmlFor="service-notes" className="block text-sm font-medium text-stone-800">
+              <label htmlFor="service-notes" className="block text-sm font-medium text-slate-100">
                 Allergy or service notes (requires staff acknowledgement)
               </label>
               <textarea
@@ -540,9 +540,9 @@ export default function BookOutletPage() {
                 value={serviceNotes}
                 onChange={(e) => setServiceNotes(e.target.value)}
                 placeholder="Share severe allergies or assistance notes"
-                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-lg border border-white/15 px-3 py-2 text-sm"
               />
-              <p className="mt-1 text-xs text-stone-600">
+              <p className="mt-1 text-xs text-slate-300">
                 Important: the app cannot guarantee food safety. Staff must acknowledge
                 allergy notes before service.
               </p>
@@ -558,16 +558,16 @@ export default function BookOutletPage() {
 
           <section aria-labelledby="slots-heading" className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 id="slots-heading" className="text-base font-semibold text-stone-900">
+              <h2 id="slots-heading" className="text-base font-semibold text-slate-100">
                 Available times ({serviceDate})
               </h2>
-              {loading && <span className="text-xs text-stone-500">Checking...</span>}
+              {loading && <span className="text-xs text-slate-400">Checking...</span>}
             </div>
 
             {availability?.needs_staff_review ? (
               <div
                 role="status"
-                className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+                className="rounded-xl border border-amber-400/45 bg-amber-500/12 p-4 text-sm text-amber-100"
               >
                 <p className="font-semibold">Staff confirmation needed</p>
                 <p className="mt-1 text-xs">
@@ -582,7 +582,7 @@ export default function BookOutletPage() {
                 </p>
               </div>
             ) : availability && availability.slots.length === 0 ? (
-              <div className="rounded-xl border border-stone-200 bg-white p-4 text-sm text-stone-700">
+              <div className="rounded-xl border border-white/10 bg-[#0f141b] p-4 text-sm text-slate-200">
                 No online slots available for this date and requirement combination.
                 Try another date, smaller party size, or contact{" "}
                 {availability.outlet.support_contact}.
@@ -595,17 +595,17 @@ export default function BookOutletPage() {
                     type="button"
                     disabled={submitting}
                     onClick={() => handleSelectSlot(slot)}
-                    className="flex min-h-[56px] flex-col items-start justify-center rounded-xl border border-stone-200 bg-white px-3 py-2 text-left transition hover:border-brand-600 hover:bg-brand-50 disabled:opacity-50"
+                    className="flex min-h-[56px] flex-col items-start justify-center rounded-xl border border-white/10 bg-[#0f141b] px-3 py-2 text-left transition hover:border-[#a3ff52]/60 hover:bg-brand-50 disabled:opacity-50"
                   >
-                    <span className="text-sm font-semibold text-stone-900">
+                    <span className="text-sm font-semibold text-slate-100">
                       {slot.local_time} IST
                     </span>
                     {slot.disclosure ? (
-                      <span className="mt-0.5 text-[11px] leading-tight text-amber-800">
+                      <span className="mt-0.5 text-[11px] leading-tight text-amber-300">
                         {slot.disclosure}
                       </span>
                     ) : (
-                      <span className="mt-0.5 text-[11px] text-brand-700">
+                      <span className="mt-0.5 text-[11px] text-[#a3ff52]">
                         All options matched
                       </span>
                     )}

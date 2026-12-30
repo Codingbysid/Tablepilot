@@ -32,8 +32,8 @@ export function ServerProfilePanel({
   onSignOut: () => void;
 }) {
   const cardCls = darkMode
-    ? "border-slate-700 bg-slate-900 text-slate-100"
-    : "border-tp-border bg-white text-tp-ink";
+    ? "border-slate-700 bg-[#141b24] text-slate-100"
+    : "border-tp-border bg-[#0f141b] text-tp-ink";
   const mutedCls = darkMode ? "text-slate-400" : "text-tp-muted";
 
   return (
@@ -97,10 +97,10 @@ export function ServerProfilePanel({
                 onClick={() => onChangeLocale(code)}
                 className={`min-h-[44px] rounded-xl border text-xs font-bold ${
                   locale === code
-                    ? "border-brand-700 bg-brand-700 text-white"
+                    ? "border-[#a3ff52]/70 bg-[#a3ff52] text-[#090c10] font-semibold"
                     : darkMode
                       ? "border-slate-700 bg-slate-800 text-slate-200"
-                      : "border-tp-border bg-white text-tp-ink"
+                      : "border-tp-border bg-[#0f141b] text-tp-ink"
                 }`}
               >
                 {label}
@@ -113,7 +113,7 @@ export function ServerProfilePanel({
       <button
         type="button"
         onClick={onSignOut}
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-red-300 bg-red-50 text-sm font-bold text-red-900 hover:bg-red-100"
+        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-rose-400/45 bg-rose-500/12 text-sm font-bold text-rose-200 hover:bg-red-100"
       >
         <LogOut className="h-4 w-4" aria-hidden="true" />
         {t.signOut}
